@@ -212,7 +212,8 @@ def _cookie(name: str, value: str, path: str, max_age: int) -> str:
 # "unrecorded" (they considered it but didn't draw or say it) and "misread" are the ones that test the coaching.
 FEEDBACK_REASONS = {"accurate", "helpful", "unrecorded", "misread", "wrong", "confusing", "other"}
 GENERAL_REASONS = {"bug", "idea", "beta", "other"}  # the site-wide feedback form
-PUZZLE_REASONS = {"wrong_answer", "two_answers", "unclear", "bad_quote", "good", "other"}  # a puzzle or drill
+PUZZLE_REASONS = {"wrong_answer", "two_answers", "unclear", "bad_engine", "misleading", "bad_quote", "bad_arrow",
+                  "difficulty", "technical", "good", "other"}  # a puzzle, drill or one of your own positions
 PLAYER = re.compile(r"^[a-z0-9_-]{2,30}$")
 
 
@@ -252,12 +253,22 @@ def feedback(event: dict) -> dict:
 
 def puzzle_feedback(event: dict, f: dict) -> dict:
     """'The answer is wrong' (or 'a great one') about a published puzzle or drill: kept privately to check the set."""
-    pid, reason = str(f.get("id") or ""), f.get("reason")
-    if reason not in PUZZLE_REASONS or pid not in puzzle_ids():
+    pid, reason, uid = str(f.get("id") or ""), f.get("reason"), signed_in(event)
+    if reason not in PUZZLE_REASONS:
         return reply(400, {"error": "bad report"})
+    engine = None
+    if pid.startswith(("mine:", "sample:")):  # one of your own positions (only yours), or the sample game's
+        ex = _exercise(uid or "", pid)[0] if (uid or pid.startswith("sample:")) else None
+        if not ex:
+            return reply(400, {"error": "bad report"})
+        engine = ex.get("engine")  # which engine and settings scored it (never the position's private thinking)
+    elif pid not in puzzle_ids():
+        return reply(400, {"error": "bad report"})
+    else:
+        engine = {"set": _site_json(PUZZLE_SET).get("version") or _site_json(PUZZLE_SET).get("built")}
     record = {"at": time.time(), "kind": "puzzle", "id": pid, "reason": reason, "comment": str(f.get("comment") or "")[:1000],
-              "by": signed_in(event) or "anonymous"}
-    _put_json(DATA, f"feedback/{time.strftime('%Y-%m-%d', time.gmtime())}/puzzle-{pid}-{uuid.uuid4().hex[:8]}.json", record)
+              "by": uid or "anonymous", "engine": engine, "uci": f.get("uci") if isinstance(f.get("uci"), str) else None}
+    _put_json(DATA, f"feedback/{time.strftime('%Y-%m-%d', time.gmtime())}/puzzle-{pid.replace(':', '_')}-{uuid.uuid4().hex[:8]}.json", record)
     return reply(201, {"ok": True})
 
 
@@ -952,6 +963,345 @@ def puzzle_voice_result(event: dict, jid: str) -> dict:
     return reply(200, r if r else {"state": "queued"}, cors=False)
 
 
+# ---------------------------------------------------------------- personal training (signed in, your own data only)
+#
+#   GET  /api/training              your positions, patterns, history, saved and due positions, today's focus, and
+#                                   how the skills you've practised went in your games since (never anyone else's)
+#   POST /api/training/attempt      {"ref", "uci", "ok", "arrows", "note", "secs", "mode"}: one finished exercise
+#   POST /api/training/save         {"ref", "on"}: keep a position for later, or stop keeping it
+# A ref names the exercise: mine:<game>-<ply> (your game), pz:<id> (a master puzzle), dr:<id> (a drill),
+# sample:<id> (the public sample game). Your positions and attempts live under data/<you>/training/, which only
+# your own signed-in requests read; deleting your account deletes them with the rest of data/<you>/.
+
+TRAIN_REF = re.compile(r"^(mine|pz|dr|sample):([A-Za-z0-9_-]{4,40})$")
+SR_DAYS = (1, 3, 7, 21, 60)  # days until a missed idea comes back, box by box
+MAX_ATTEMPTS = 3000
+GRADES = ((0.02, "excellent"), (0.05, "strong"), (0.10, "playable"), (0.20, "inaccuracy"))  # else "mistake"
+SOLVED_MINE = 0.05  # your own position: within this much of the best move counts as solved
+PRACTICE_WINDOW = 14 * 86400
+SAMPLE_SET = "sample/practice.json"
+_site_cache: dict = {}
+
+
+def _site_json(key: str, ttl: float = 60) -> dict:
+    hit = _site_cache.get(key)
+    if not hit or time.time() - hit[0] > ttl:
+        hit = (time.time(), _get_json(SITE, key) or {})
+        _site_cache[key] = hit
+    return hit[1]
+
+
+def grade(moves: list[dict], uci: str | None) -> tuple[str | None, float | None]:
+    """'excellent' .. 'mistake' and the win chance it gives away against the best move (None: not a scored move)."""
+    if not moves or not uci:
+        return None, None
+    m = next((x for x in moves if x.get("uci") == uci), None)
+    if not m:
+        return None, None
+    loss = max(0.0, round(moves[0]["wp"] - m["wp"], 3))
+    return next((g for limit, g in GRADES if loss <= limit), "mistake"), loss
+
+
+def _train_data(uid: str) -> dict:
+    return _get_json(DATA, f"data/{uid}/training/positions.json") or {}
+
+
+def _train_state(uid: str) -> dict:
+    s = _get_json(DATA, f"data/{uid}/training/state.json") or {}
+    s.setdefault("attempts", [])
+    s.setdefault("saved", {})
+    s.setdefault("sr", {})
+    return s
+
+
+def _exercise(uid: str, ref: str) -> tuple[dict | None, dict]:
+    """(the exercise, facts about it) for a ref, or (None, {}) when there is no such exercise for this player."""
+    m = TRAIN_REF.match(ref or "")
+    if not m:
+        return None, {}
+    kind, key = m.groups()
+    if kind == "mine":
+        p = next((x for x in _train_data(uid).get("positions", []) if x.get("id") == key), None)
+        return p, ({"skill": p.get("skill"), "mode": p.get("mode"), "kind": p.get("kind")} if p else {})
+    if kind == "pz":
+        p = puzzle_set().get(key)
+        return p, ({"mode": "master", "kind": "puzzle"} if p else {})
+    if kind == "dr":
+        puzzle_set()
+        if key not in _puzzles.get("drills", set()):
+            return None, {}
+        d = next((x for x in _site_json(PUZZLE_SET).get("drills", []) if x.get("id") == key), {"id": key})
+        mode = "weak" if d.get("kind") == "weakness" else "piece"
+        return d, {"mode": mode, "skill": {"weak": "q1", "piece": "q2"}[mode], "kind": "drill"}
+    p = next((x for x in _site_json(SAMPLE_SET).get("positions", []) if x.get("id") == key), None)
+    return p, ({"skill": p.get("skill"), "mode": p.get("mode"), "kind": p.get("kind")} if p else {})
+
+
+MODE_SKILL = {"threats": "q3", "cands": "candidates", "weak": "q1", "piece": "q2", "master": None, "mixed": None}
+
+
+def sr_update(state: dict, ref: str, ok: bool, skill: str | None, now: float) -> dict | None:
+    """Spaced repetition by idea, not by position: a miss comes back after a day, then 3, 7, 21 and 60 days while
+    you keep getting it; when it comes back you may get another position that trains the same thing."""
+    cur = state["sr"].get(ref)
+    if ok and not cur:
+        return None  # right the first time: nothing to come back to
+    box = 1 if not ok else min((cur or {}).get("box", 1) + 1, len(SR_DAYS) + 1)
+    if box > len(SR_DAYS):
+        state["sr"].pop(ref, None)  # remembered through the longest gap: done
+        return None
+    state["sr"][ref] = {"box": box, "due": now + SR_DAYS[box - 1] * 86400, "skill": skill, "t": now}
+    return state["sr"][ref]
+
+
+def due(state: dict, data: dict, now: float) -> list[dict]:
+    """The ideas due today, each with the position to serve: one you haven't tried lately that trains the same
+    thing (a different position of the same kind from your games), else the same one again."""
+    recent = {a["ref"] for a in state["attempts"] if now - a.get("t", 0) < 7 * 86400}
+    mine = data.get("positions", [])
+    out = []
+    for ref, e in sorted(state["sr"].items(), key=lambda x: x[1].get("due", 0)):
+        if e.get("due", 0) > now:
+            continue
+        serve, why = ref, "the same position again"
+        if ref.startswith("mine:"):
+            this = next((p for p in mine if "mine:" + p["id"] == ref), None)
+            same = [p for p in mine if this and p["kind"] == this["kind"] and p["id"] != this["id"]]
+            other = next((p for p in same if "mine:" + p["id"] not in recent), same[0] if same else None)
+            if other:
+                serve, why = "mine:" + other["id"], "another position from your games that trains the same idea"
+        out.append({"ref": ref, "serve": serve, "why": why, "box": e.get("box"), "skill": e.get("skill")})
+    return out
+
+
+def _date(x) -> str:
+    """'2026.11.16' / '2026-11-16T..' / a timestamp -> '2026-11-16'."""
+    if isinstance(x, (int, float)):
+        return time.strftime("%Y-%m-%d", time.gmtime(x))
+    return str(x or "")[:10].replace(".", "-")
+
+
+def transfer(data: dict, state: dict) -> list[dict]:
+    """For each skill you've practised: the games before your first exercise on it against the games since.
+    Descriptive only: practice and games are compared, never claimed to have caused a change."""
+    first: dict[str, float] = {}
+    count: dict[str, int] = {}
+    for a in state["attempts"]:
+        k = a.get("skill") or MODE_SKILL.get(a.get("mode") or "")
+        if k:
+            first[k] = min(first.get(k, a["t"]), a["t"])
+            count[k] = count.get(k, 0) + 1
+    names = {w["key"]: w for w in data.get("weaknesses", [])}
+    out = []
+    for k, t0 in first.items():
+        day = _date(t0)
+        before = [g["rates"][k] for g in data.get("skills", []) if k in g.get("rates", {}) and _date(g.get("date")) < day]
+        since = [g["rates"][k] for g in data.get("skills", []) if k in g.get("rates", {}) and _date(g.get("date")) >= day]
+        w = names.get(k, {})
+        out.append({"skill": k, "name": w.get("name") or k, "label": w.get("label"), "more_is_better": w.get("more_is_better"),
+                    "exercises": count[k], "since_day": day,
+                    "before": [sum(a for a, _ in before), sum(b for _, b in before), len(before)],
+                    "since": [sum(a for a, _ in since), sum(b for _, b in since), len(since)],
+                    "enough": len(before) >= 3 and len(since) >= 3})
+    return sorted(out, key=lambda x: -x["exercises"])
+
+
+def plan(data: dict, state: dict, now: float) -> dict:
+    """What to work on next, and why, from your games and your practice. Each weakness's score (how often against
+    a strong-player reference, what it costs, how recent, how much evidence) is adjusted by your practice: a skill
+    you've practised a lot lately and are solving well steps back; one you keep missing in exercises moves up."""
+    ws = data.get("weaknesses") or []
+    if not ws:
+        return {"focus": None, "reasons": [], "ranked": []}
+    recent = [a for a in state["attempts"] if now - a.get("t", 0) < PRACTICE_WINDOW]
+    have = {}
+    for p in data.get("positions", []):
+        have[p["skill"]] = have.get(p["skill"], 0) + 1
+    ranked = []
+    for w in ws:
+        mine = [a for a in recent if (a.get("skill") or MODE_SKILL.get(a.get("mode") or "")) == w["key"]]
+        ok = sum(1 for a in mine if a.get("ok"))
+        adj, notes = 1.0, []
+        if len(mine) >= 3 and ok / len(mine) >= 0.8:
+            adj *= 0.7
+            notes.append(f"You've solved {ok} of your last {len(mine)} exercises on it.")
+        elif len(mine) >= 3 and ok / len(mine) < 0.5:
+            adj *= 1.2
+            notes.append(f"It's still hard in exercises: {ok} of {len(mine)} solved in the last two weeks.")
+        if len(mine) >= 15:
+            adj *= 0.8
+            notes.append("You've practised it a lot lately; mixing in another skill helps.")
+        ranked.append({**{k: w[k] for k in ("key", "name", "mode", "label", "bad", "n", "games", "games_with", "rate",
+                                             "reference", "recent", "strength", "examples", "more_is_better")},
+                       "score": round(w["score"] * adj, 3), "practised": len(mine), "solved": ok, "notes": notes,
+                       "positions": have.get(w["key"], 0)})
+    ranked.sort(key=lambda r: -r["score"])
+    f = ranked[0]
+    what = f"{f['label']}: {f['bad']} of {f['n']}" if not f["more_is_better"] else f"{f['label']}: {f['n'] - f['bad']} of {f['n']}"
+    what = what[:1].upper() + what[1:]
+    reasons = [f"{what} across {f['games']} games ({f['rate']:.0%} went wrong)."]
+    if f.get("reference") is not None:
+        reasons.append(f"For reference, strong players go wrong here about {f['reference']:.0%} of the time.")
+    rk, rn = f["recent"]
+    if rn:
+        reasons.append(f"Still happening: it went wrong in {rk} of {rn} chances in your last few games.")
+    reasons.append({"solid": "Plenty of evidence.", "moderate": "Some evidence: worth checking as more games come in.",
+                    "early": "An early signal: it rests on few positions, so treat it as a guess."}[f["strength"]])
+    reasons += f["notes"]
+    return {"focus": f, "reasons": reasons, "ranked": ranked}
+
+
+def training_get(event: dict) -> dict:
+    uid = signed_in(event)
+    if not uid:
+        return reply(200, {"signed_in": False}, cors=False)
+    data, state, now = _train_data(uid), _train_state(uid), time.time()
+    return reply(200, {
+        "signed_in": True, "id": uid, "positions": data.get("positions", []), "weaknesses": data.get("weaknesses", []),
+        "skills": data.get("skills", []), "focus": data.get("focus"), "latest": data.get("latest"),
+        "updated": data.get("updated"), "games": len(data.get("skills", [])),
+        "attempts": state["attempts"][-500:], "saved": state["saved"], "due": due(state, data, now),
+        "plan": plan(data, state, now), "transfer": transfer(data, state)}, cors=False)
+
+
+def training_attempt(event: dict) -> dict:
+    uid = signed_in(event)
+    if not uid:
+        return reply(401, {"error": "sign in first"}, cors=False)
+    try:
+        body = json.loads(_body(event) or "{}")
+    except ValueError:
+        body = {}
+    ref, uci = str(body.get("ref") or ""), body.get("uci")
+    if uci is not None and not re.fullmatch(r"[a-h][1-8][a-h][1-8][qrbn]?", str(uci)):
+        return reply(400, {"error": "bad attempt"}, cors=False)
+    ex, facts = _exercise(uid, ref)
+    if not ex:
+        return reply(404, {"error": "unknown exercise"}, cors=False)
+    g, loss = grade(ex.get("moves") or [], uci)
+    if ref.startswith("dr:"):
+        ok = bool(body.get("ok"))
+    elif ref.startswith("pz:"):
+        ok = loss is not None and loss <= SOLVED
+    else:
+        ok = loss is not None and loss <= SOLVED_MINE
+    arrows = [x for x in body.get("arrows") or [] if isinstance(x, str) and re.fullmatch(r"[a-h][1-8][a-h][1-8]", x)][:40]
+    circles = [x for x in body.get("circles") or [] if isinstance(x, str) and re.fullmatch(r"[a-h][1-8]", x)][:20]
+    secs = body.get("secs")
+    now = time.time()
+    rec = {"ref": ref, "t": round(now), "uci": uci, "ok": ok, "grade": g, "loss": loss, "arrows": arrows, "circles": circles,
+           "note": str(body.get("note") or "")[:500], "secs": round(secs) if isinstance(secs, (int, float)) and 0 <= secs < 86400 else None,
+           "mode": str(body.get("mode") or facts.get("mode") or "")[:12], "skill": facts.get("skill"), "kind": facts.get("kind")}
+    state = _train_state(uid)
+    before = [a for a in state["attempts"] if a["ref"] == ref]
+    state["attempts"] = (state["attempts"] + [rec])[-MAX_ATTEMPTS:]
+    sr = sr_update(state, ref, ok, rec["skill"] or MODE_SKILL.get(rec["mode"]), now)
+    _put_json(DATA, f"data/{uid}/training/state.json", state)
+    return reply(200, {"ok": ok, "grade": g, "loss": loss, "earlier": before[-5:], "review": sr}, cors=False)
+
+
+def training_save(event: dict) -> dict:
+    uid = signed_in(event)
+    if not uid:
+        return reply(401, {"error": "sign in first"}, cors=False)
+    try:
+        body = json.loads(_body(event) or "{}")
+    except ValueError:
+        body = {}
+    ref = str(body.get("ref") or "")
+    if not _exercise(uid, ref)[0]:
+        return reply(404, {"error": "unknown exercise"}, cors=False)
+    state = _train_state(uid)
+    if body.get("on", True):
+        state["saved"][ref] = {"t": round(time.time()), "from": str(body.get("from") or "")[:200]}
+    else:
+        state["saved"].pop(ref, None)
+    _put_json(DATA, f"data/{uid}/training/state.json", state)
+    return reply(200, {"saved": ref in state["saved"]}, cors=False)
+
+
+# ---------------------------------------------------------------- puzzle quality (anonymous counts, the owner's review)
+
+SEEN = {"open", "answer", "reveal", "check"}
+CALIBRATED = 15  # rated tries before a puzzle shows its rating as its difficulty
+
+
+def puzzle_seen(event: dict) -> dict:
+    """{"id", "ev": open|answer|reveal|check, "uci"}: one anonymous daily count per published puzzle (no cookie, no
+    id, no IP), to see which puzzles people abandon and which wrong answers they choose."""
+    try:
+        body = json.loads(_body(event) or "{}")
+    except ValueError:
+        body = {}
+    pid, ev, uci = str(body.get("id") or ""), body.get("ev"), body.get("uci")
+    if ev not in SEEN or pid not in puzzle_ids() or (uci is not None and not re.fullmatch(r"[a-h][1-8][a-h][1-8][qrbn]?", str(uci))):
+        return reply(400, {"error": "bad count"})
+    key = f"puzzles/stats/{time.strftime('%Y-%m-%d', time.gmtime())}.json"
+    stats = _get_json(DATA, key) or {}
+    s = stats.setdefault(pid, {})
+    s[ev] = s.get(ev, 0) + 1
+    if ev == "answer" and uci:
+        s.setdefault("ucis", {})[uci] = s.get("ucis", {}).get(uci, 0) + 1
+        if pid in puzzle_set() and judge(puzzle_set()[pid], uci):
+            s["answer_ok"] = s.get("answer_ok", 0) + 1
+    if ev == "check" and body.get("ok") is True:
+        s["check_ok"] = s.get("check_ok", 0) + 1
+    _put_json(DATA, key, stats)
+    return reply(204, {})
+
+
+_status_cache: dict = {"t": 0.0, "body": {}}
+
+
+def puzzle_status(event: dict) -> dict:
+    """Public: the puzzles withdrawn after review, and each puzzle's rating once enough people have tried it (its
+    measured difficulty; none is shown before that)."""
+    if time.time() - _status_cache["t"] > 300:
+        review = _get_json(DATA, "puzzles/review.json") or {}
+        ratings = {}
+        for o in _list(DATA, "puzzles/ratings/"):
+            pid = o["Key"].rsplit("/", 1)[1][:-5]
+            r = _get_json(DATA, o["Key"]) or {}
+            if r.get("n", 0) >= CALIBRATED:
+                ratings[pid] = [round(r["r"]), r["n"]]
+        _status_cache.update(t=time.time(), body={"withdrawn": sorted(k for k, v in review.items() if v.get("verdict") == "withdraw"),
+                                                  "ratings": ratings})
+    return reply(200, _status_cache["body"])
+
+
+def puzzle_review(event: dict) -> dict:
+    """The owner's verdict on a puzzle after reading its reports: ok (keep), withdraw (hide it), or restore."""
+    if not OWNER or signed_in(event) != OWNER:
+        return reply(404, {"error": "not found"})
+    try:
+        body = json.loads(_body(event) or "{}")
+    except ValueError:
+        body = {}
+    pid, verdict = str(body.get("id") or ""), body.get("verdict")
+    if pid not in puzzle_ids() or verdict not in ("ok", "withdraw", "restore"):
+        return reply(400, {"error": "bad verdict"})
+    review = _get_json(DATA, "puzzles/review.json") or {}
+    review[pid] = {"verdict": verdict, "note": str(body.get("note") or "")[:500], "t": time.time()}
+    _put_json(DATA, "puzzles/review.json", review)
+    _status_cache["t"] = 0.0
+    return reply(200, {"ok": True})
+
+
+def quality(days: int = 30) -> dict:
+    """Per published puzzle, from the last `days` days of anonymous counts, the rated tries, the reports and the
+    owner's verdicts: what the admin page shows to keep the set honest."""
+    per: dict[str, dict] = {}
+    for i in range(days):
+        day = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 86400 * i))
+        for pid, s in (_get_json(DATA, f"puzzles/stats/{day}.json") or {}).items():
+            q = per.setdefault(pid, {"open": 0, "answer": 0, "reveal": 0, "check": 0, "ucis": {}})
+            for k in SEEN | {"answer_ok", "check_ok"}:
+                q[k] = q.get(k, 0) + s.get(k, 0)
+            for u, n in (s.get("ucis") or {}).items():
+                q["ucis"][u] = q["ucis"].get(u, 0) + n
+    return per
+
+
 # ---------------------------------------------------------------- routes
 
 
@@ -1099,6 +1449,7 @@ def admin(event: dict) -> dict:
         + f"<td>{sum(1 for u in users if u.get('created') and ymd(u['created']) == d) or ''}</td>"
         + f"<td><b>{sum(1 for t in first_done.values() if ymd(t) == d) or ''}</b></td><td>{c.get('profile_view', '') or ''}</td></tr>"
         for d, c in funnel())
+    pz_rows = puzzle_quality_rows(esc)
     page = f"""<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Admin · Thought Coach</title>
 <link rel="icon" href="/favicon.png"><link rel="stylesheet" href="/site.css"><style>
@@ -1130,11 +1481,68 @@ back after 30 days: {back(30)}</p>
 <th>Reviews today</th><th>Last activity</th></tr>{rows_u}</table></div>
 <h2>"Doesn't make sense?" reports</h2><div class="scroll"><table><tr><th>When</th><th>From</th><th>Game</th><th>Card</th>
 <th>Reason</th><th>Comment</th></tr>{rows_f}</table></div>
+<h2>Puzzle quality, last 30 days</h2><p class="muted">Anonymous counts (opened, answered, shown the answer) and
+rated tries by signed-in players. "Left" is opened but never answered or shown. A report is a claim to check, not proof
+the answer is wrong: read the position, then keep it or withdraw it (withdrawn puzzles disappear from the page).</p>
+{pz_rows}
 <h2>Games, newest first</h2><div class="scroll"><table><tr><th>Updated</th><th>Player</th><th>Game</th><th>Opponent</th>
 <th>Result</th><th>State</th><th>Open</th><th>Error</th></tr>{rows_g}</table></div>
 </main></body></html>"""
     return {"statusCode": 200, "headers": {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
                                            "X-Robots-Tag": "noindex"}, "body": page}
+
+
+def puzzle_quality_rows(esc) -> str:
+    """The admin page's puzzle table: completion, abandonment, the wrong answers people choose, measured difficulty,
+    reports and the owner's verdicts, plus totals by kind and how often reports were upheld."""
+    data = _site_json(PUZZLE_SET)
+    items = [(p, "puzzle") for p in data.get("puzzles") or []] + [(d, d.get("kind") or "drill") for d in data.get("drills") or []]
+    q = quality()
+    review = _get_json(DATA, "puzzles/review.json") or {}
+    reports: dict[str, list] = {}
+    for o in _list(DATA, "feedback/"):
+        if "/puzzle-" in o["Key"]:
+            r = _get_json(DATA, o["Key"]) or {}
+            reports.setdefault(r.get("id"), []).append(r)
+    rated = {o["Key"].rsplit("/", 1)[1][:-5]: _get_json(DATA, o["Key"]) or {} for o in _list(DATA, "puzzles/ratings/")}
+    rows, kinds = [], {}
+    for x, kind in items:
+        pid = x.get("id")
+        c = q.get(pid, {})
+        opened, answered = c.get("open", 0), c.get("answer", 0) + c.get("check", 0)
+        left = max(0, opened - answered - c.get("reveal", 0))
+        ok = c.get("answer_ok", 0) + c.get("check_ok", 0)
+        k = kinds.setdefault(kind, [0, 0, 0])
+        k[0], k[1], k[2] = k[0] + opened, k[1] + answered, k[2] + ok
+        r = rated.get(pid, {})
+        sans = {m["uci"]: m["san"] for m in x.get("moves") or []}
+        wrong = sorted(((n, u) for u, n in (c.get("ucis") or {}).items() if not (kind == "puzzle" and judge(x, u))), reverse=True)[:3]
+        reps = reports.get(pid, [])
+        said = {}
+        for rp in reps:
+            said[rp.get("reason")] = said.get(rp.get("reason"), 0) + 1
+        v = review.get(pid, {})
+        buttons = "".join(f"<button type='button' class='btn' data-pz='{esc(pid)}' data-v='{a}'>{t}</button>"
+                          for a, t in (("ok", "Keep"), ("withdraw", "Withdraw"), ("restore", "Restore")) if a != v.get("verdict"))
+        rows.append((len(reps) + (left / opened if opened else 0), f"<tr><td>{esc(pid)}<br><small>{esc(kind)}</small></td>"
+                     f"<td>{opened}</td><td>{answered}{f' · {ok} right' if answered else ''}</td>"
+                     f"<td>{f'{left / opened:.0%}' if opened else ''}</td>"
+                     f"<td>{esc(', '.join(f'{sans.get(u, u)} ×{n}' for n, u in wrong))}</td>"
+                     f"<td>{(str(round(r['r'])) + (' (measured)' if r.get('n', 0) >= CALIBRATED else ' (too few tries)') + f' · {r.get('solved', 0)} of {r.get('n', 0)} solved') if r.get('n') else ''}</td>"
+                     f"<td>{esc(' · '.join(f'{k2}: {n}' for k2, n in said.items()))}</td>"
+                     f"<td>{esc(v.get('verdict') or '')}<br>{buttons}</td></tr>"))
+    rows.sort(key=lambda t: -t[0])
+    checked = [pid for pid in reports if pid in review]
+    upheld = sum(1 for pid in checked if review[pid].get("verdict") == "withdraw")
+    by_kind = " · ".join(f"{k}: {a} opened, {b} answered, {c} right" for k, (a, b, c) in kinds.items())
+    return (f"<p>{esc(by_kind)}</p><p>Reported puzzles you've reviewed: {len(checked)} · withdrawn after review: {upheld}"
+            f"{f' ({upheld / len(checked):.0%} of reports upheld)' if checked else ''}.</p>"
+            "<div class='scroll'><table><tr><th>Puzzle</th><th>Opened</th><th>Answered</th><th>Left</th><th>Common wrong answers</th>"
+            "<th>Difficulty (rating)</th><th>Reports</th><th>Your verdict</th></tr>"
+            + "".join(r for _, r in rows[:150]) + "</table></div>"
+            "<script>document.querySelectorAll('[data-pz]').forEach(b=>b.onclick=()=>fetch('/api/admin/puzzle',{method:'POST',"
+            "headers:{'Content-Type':'application/json'},body:JSON.stringify({id:b.dataset.pz,verdict:b.dataset.v})})"
+            ".then(r=>{b.textContent=r.ok?'Saved':'Failed';b.disabled=true}))</script>")
 
 
 def watchdog() -> dict:
@@ -1180,6 +1588,10 @@ def handler(event: dict, context) -> dict:
             return sharing(event)
         if path == "/api/puzzles/me":
             return puzzles_me(event)
+        if path == "/api/puzzles/status":
+            return puzzle_status(event)
+        if path == "/api/training":
+            return training_get(event)
         m = re.fullmatch(r"/api/puzzles/voice/([A-Za-z0-9-]{8,40})", path)
         if m:
             return puzzle_voice_result(event, m.group(1))
@@ -1219,6 +1631,14 @@ def handler(event: dict, context) -> dict:
         return new_share(event)
     if path == "/api/share/revoke":
         return revoke_share(event)
+    if path == "/api/training/attempt":
+        return training_attempt(event)
+    if path == "/api/training/save":
+        return training_save(event)
+    if path == "/api/puzzles/seen":
+        return puzzle_seen(event)
+    if path == "/api/admin/puzzle":
+        return puzzle_review(event)
     if path == "/api/puzzles/attempt":
         return puzzle_attempt(event)
     if path == "/api/puzzles/voice":

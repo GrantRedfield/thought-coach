@@ -27,7 +27,9 @@ def test_story_keeps_the_standout_moments_and_picks_a_focus():
     assert "Bb5 isn't in your recorded thinking" in s["beats"][0]["body"]
     assert s["focus"]["key"] == "candidates" and s["focus"]["title"] == "Find a second candidate"
     page = story.render(s)
-    assert page.count("class='slide'") == 3  # intro (with the result), the turning point, the focus
+    # intro (with the result), the turning point offered as an exercise first, the turning point, the focus
+    assert page.count("class='slide'") == 4 and s["tries"] == [5]  # move 3 is ply 5
+    assert "/puzzles/#game/" in page and "Skip to the explanation" in page
     assert "Your focus for the next game" in page and "https://lichess.org/game0001" in page
 
 

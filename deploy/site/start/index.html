@@ -24,6 +24,7 @@
   <nav class="top">
     <p class="brand"><a href="/"><span class="mark"></span>Thought Coach</a></p><span class="sp"></span>
     <a class="link" id="nav-games" href="#" hidden>Your games</a>
+    <a class="link" id="nav-train" href="/training/" hidden>Training</a>
     <a class="link" id="nav-out" href="/api/logout" hidden>Sign out</a>
   </nav>
 
@@ -35,7 +36,8 @@
     where you can right-click arrows for the moves you're considering and think out loud into your microphone. A laptop's
     built-in mic or any headset is enough.</p>
   <p class="note" id="mobile-note" hidden>You're on a phone or tablet. The extension needs Chrome, Edge or Brave on a
-    computer, because that's where you play with arrows. You can sign in here now and finish on your computer, or look at
+    computer, because that's where you play with arrows. <b>Not at your desktop? <a href="/puzzles/">Start with thinking puzzles</a></b>:
+    they work on a phone, with no extension. You can also sign in here now and finish on your computer, or look at
     <a href="/sample/">an example review</a> first.</p>
 
   <ol class="steps">
@@ -154,6 +156,7 @@
     $('signin-todo').hidden = signed;
     if (signed) { $('who').hidden = false; $('who').textContent = me.name; }
     for (const a of [$('nav-games'), $('games-btn')]) { a.href = me.home || '#'; a.hidden = !signed; }
+    $('nav-train').hidden = !signed;
     $('nav-out').hidden = !signed;
     $('danger').hidden = !signed;
     $('titled').hidden = !(signed && me.title);

@@ -96,6 +96,18 @@
   .report form { display:grid; gap:8px; margin-top:8px; } .report select, .report textarea { font:inherit; padding:6px 8px; border-radius:8px;
     border:1px solid var(--line); background:var(--bg); color:var(--fg); } .report textarea { min-height:60px; }
   .gamecredit { font-size:13.5px; color:var(--muted); margin:-4px 0 10px; } .gamecredit a { white-space:nowrap; }
+  .timerow { display:flex; flex-wrap:wrap; gap:8px; align-items:center; font-size:14px; color:var(--fg2); margin-top:10px; }
+  .timerow select { font:inherit; padding:6px 8px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--fg); min-height:40px; }
+  .timer { font:600 15px ui-monospace, Consolas, monospace; color:var(--fg); } .timer.out { color:var(--warn); }
+  .notes summary { cursor:pointer; color:var(--fg2); font-size:14px; }
+  .notes textarea { width:100%; box-sizing:border-box; min-height:70px; margin-top:6px; font:inherit; font-size:15px; padding:8px 10px;
+    border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--fg); }
+  .acts { display:flex; flex-wrap:wrap; gap:8px; } .acts .btn { min-height:44px; } .acts a.btn { text-decoration:none; }
+  .modes .rec { align-self:flex-start; font-size:11.5px; font-weight:700; background:#15781b; color:#fff; border-radius:999px; padding:2px 9px; }
+  .modes .why { font-size:12.5px; color:var(--fg2); }
+  .trainlink { margin:-14px 0 24px; font-size:14.5px; } .trainlink a { font-weight:600; }
+  .grade { display:inline-block; font-size:12px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; margin-right:6px; }
+  .then { font-size:13px; color:var(--muted); }
   [hidden] { display:none !important; }
   @media (max-width:480px) { nav.top a.hide-sm { display:none; } }
   @media (max-width:820px) { .pz { grid-template-columns:1fr; gap:16px; } .task { font-size:18px; } }
@@ -117,6 +129,7 @@
       <span id="dailynote"></span><span class="go">Solve &rarr;</span></a>
     <h2 class="sec">Train one skill</h2>
     <ul class="modes" id="modes"></ul>
+    <p class="trainlink" id="trainlink" hidden></p>
     <h2 class="sec">All master puzzles</h2>
     <ul class="pz-list" id="grid"></ul>
   </section>
@@ -134,6 +147,10 @@
           <button type="button" class="btn" id="clear">Clear arrows</button>
           <button type="button" class="btn primary" id="check" hidden>Check my answer</button>
         </div>
+        <div class="timerow" id="timerow"><label for="tmode">Clock</label><select id="tmode">
+          <option value="0">Untimed: think as long as you like</option><option value="game">The time taken in the game</option>
+          <option value="60">1 minute</option><option value="180">3 minutes</option><option value="300">5 minutes</option></select>
+          <span class="timer" id="timer" aria-live="off"></span></div>
         <p class="hint" id="micnote" hidden style="margin-top:8px"></p>
         <div class="drawtag" hidden>&#9998; Drawing mode: drag for an arrow, tap a square to circle it. Pieces won't move until you stop.</div>
         <div class="replaycap" id="replaycap" hidden aria-live="polite"></div>
@@ -146,6 +163,8 @@
         <p class="hint" id="hint">Think it through on the board first: draw arrows for the moves you're considering, and for what
           your opponent wants (right-click and drag, or switch on <b>Draw arrows</b>), and press <b>Think out loud</b> to say
           what you're thinking. Then play your move, and see how your thinking compares with the master's.</p>
+        <details class="notes" id="notes"><summary>Write your thoughts instead (optional)</summary>
+          <textarea id="note" maxlength="500" placeholder="What you see, what they want, the moves you're weighing"></textarea></details>
         <div class="verdict" id="verdict" hidden></div>
         <div class="compare" id="compare" hidden></div>
         <div class="reveal" id="reveal" hidden></div>
@@ -153,6 +172,11 @@
           <button type="button" class="btn" id="giveup">Show the answer</button>
           <button type="button" class="btn" id="retry" hidden>Try again</button>
           <button type="button" class="btn primary" id="next">Next &rarr;</button>
+        </div>
+        <div class="acts" id="acts" hidden>
+          <button type="button" class="btn" id="savepos">Save for later</button>
+          <a class="btn" id="more" href="#">More like this</a>
+          <a class="btn" id="back" href="#" hidden>Back to the game</a>
         </div>
       </div>
     </div>
@@ -170,7 +194,23 @@
   const pct = (x) => Math.round(x * 100) + '%';
   const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
   let HE = 'they', HIS = 'their';
-  let D = null, P = null, DR = null, st = {}, ME = { signed_in: false }, MODE = 'master';
+  let D = null, P = null, DR = null, st = {}, ME = { signed_in: false }, MODE = 'master', WHO = 'The master';
+  let TR = null, STATUS = { withdrawn: [], ratings: {} }, SAMPLE = null, BACK = null, SESSION = null;
+  // what the current exercise is called in the history: a master puzzle, a drill, one of your positions, the sample's
+  const refOf = () => P ? ({ mine: 'mine:', sample: 'sample:' }[P.src] || 'pz:') + P.id : DR ? 'dr:' + DR.id : null;
+  // anonymous counts for the published set only (opened, answered, shown): no cookie, no id
+  const seen = (ev, extra) => { const id = P && P.src === 'pz' ? P.id : !P && DR ? DR.id : null; if (!id) return;
+    try { fetch('/api/puzzles/seen', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, ev, ...(extra || {}) }) }).catch(() => {}); } catch (e) {} };
+  const effMode = () => { const m = ['mine', 'session', 'sample', 'game'].includes(MODE) ? ((P && P.mode) || (DR ? (DR.kind === 'weakness' ? 'weak' : 'piece') : 'master')) : MODE;
+    return m === 'mixed' ? 'master' : m; };
+  const GRADES = [[0.02, 'Excellent move', 'best'], [0.05, 'Strong alternative', 'good'], [0.10, 'Playable move', 'good'], [0.20, 'Inaccuracy', 'miss'], [9, 'Significant mistake', 'miss']];
+  const gradeOf = (loss) => GRADES.find(g => loss <= g[0]);
+  function mineList() {  // your positions: the recommended skill first, then the rest, newest games first
+    if (!TR || !TR.positions) return [];
+    const f = TR.plan && TR.plan.focus ? TR.plan.focus.key : null;
+    return TR.positions.slice().sort((a, b) => ((b.skill === f) - (a.skill === f)) || String(b.date || '').localeCompare(String(a.date || '')) || a.ply - b.ply);
+  }
   // The training modes: each trains one of the four questions, on the same master positions.
   const MODES = [
     { k: 'master', q: 'Every question', t: 'Think Like a Master', d: 'The whole process: mark what they want, draw your candidates, say what you think, play. Then compare your thinking with the master\'s.' },
@@ -181,6 +221,13 @@
     { k: 'mixed', q: 'All four', t: 'Mixed Training', d: 'Puzzles and positional drills in a mixed order, the way positions come in a game.' },
   ];
   const drillsOf = (k) => (D.drills || []).filter(d => d.kind === (k === 'weak' ? 'weakness' : 'piece'));
+  function sessionItem(ref) {  // one exercise of a training session, by its ref
+    const [kind, id] = String(ref).split(/:(.*)/s);
+    if (kind === 'mine') { const x = (TR && TR.positions || []).find(p => p.id === id); return x ? { p: x, src: 'mine' } : null; }
+    if (kind === 'pz') { const i = D.puzzles.findIndex(p => p.id === id); return i >= 0 ? { i } : null; }
+    if (kind === 'dr') { const d = (D.drills || []).find(x => x.id === id); return d ? { d } : null; }
+    return null;
+  }
   const puzzlesFor = (k) => D.puzzles.map((p, i) => i).filter(i => k !== 'threats' || D.puzzles[i].threat);
   let MIXED = null;
   function mixedList() {  // a fixed shuffled order: the same "mixed" for everyone, so a link to #mixed/7 is stable
@@ -190,9 +237,11 @@
     for (let j = items.length - 1; j > 0; j--) { const r = Math.floor(rnd() * (j + 1)); [items[j], items[r]] = [items[r], items[j]]; }
     return (MIXED = items);
   }
-  const modeLen = (k) => k === 'weak' || k === 'piece' ? drillsOf(k).length : k === 'mixed' ? mixedList().length : puzzlesFor(k).length;
-  const itemId = (k, j) => k === 'weak' || k === 'piece' ? drillsOf(k)[j].id : k === 'mixed' ? (mixedList()[j].d ? mixedList()[j].d.id : D.puzzles[mixedList()[j].i].id) : D.puzzles[puzzlesFor(k)[j]].id;
-  const modeOf = (k) => MODES.find(m => m.k === k) || MODES[0];
+  const modeLen = (k) => k === 'mine' || k === 'game' ? mineList().length : k === 'session' ? (SESSION ? SESSION.refs.length : 0) : k === 'sample' ? (SAMPLE ? SAMPLE.positions.length : 0)
+    : k === 'weak' || k === 'piece' ? drillsOf(k).length : k === 'mixed' ? mixedList().length : puzzlesFor(k).length;
+  const itemId = (k, j) => k === 'mine' ? mineList()[j].id : k === 'weak' || k === 'piece' ? drillsOf(k)[j].id : k === 'mixed' ? (mixedList()[j].d ? mixedList()[j].d.id : D.puzzles[mixedList()[j].i].id) : D.puzzles[puzzlesFor(k)[j]].id;
+  const EXTRA = { mine: 'My Mistakes', game: 'My Mistakes', session: "Today's training", sample: 'From the sample game' };
+  const modeOf = (k) => EXTRA[k] ? { k, t: EXTRA[k] } : MODES.find(m => m.k === k) || MODES[0];
   const done = (() => { try { return JSON.parse(localStorage.getItem('tc-puzzles') || '{}'); } catch (e) { return {}; } })();
   const save = () => { try { localStorage.setItem('tc-puzzles', JSON.stringify(done)); } catch (e) {} };
 
@@ -257,23 +306,43 @@
       const li = document.createElement('li'), a = document.createElement('a'), svg = el('svg', { viewBox: '0 0 360 360' });
       a.href = '#master/' + (i + 1); draw(svg, parse(p.fen), !p.white, { tag: 'l' + i });
       const r = done[p.id], badge = r ? (r.ok ? "<span class='badge ok'>Solved</span>" : "<span class='badge no'>Missed</span>") : '';
-      const meta = document.createElement('div'); meta.className = 'meta';
-      meta.innerHTML = `<span>#${i + 1} · ${p.white ? 'White' : 'Black'} to play</span>${badge}`;
+      const meta = document.createElement('div'), rt = STATUS.ratings[p.id]; meta.className = 'meta';
+      meta.innerHTML = `<span>#${i + 1} · ${p.white ? 'White' : 'Black'} to play${rt ? ` · ${rt[0]}` : ''}</span>${badge}`;
+      if (rt) meta.title = `Difficulty: rated ${rt[0]}, measured from ${rt[1]} first tries`;
       a.append(svg, meta); li.append(a); grid.append(li);
     });
     const ml = $('modes'); ml.textContent = '';
+    const focus = TR && TR.plan && TR.plan.focus;
     for (const m of MODES) {
       const n = modeLen(m.k); if (!n) continue;
       let tried = 0, first = -1;
       for (let j = 0; j < n; j++) { const id = itemId(m.k, j); if (done[id]) tried++; else if (first < 0) first = j; }
       const li = document.createElement('li');
-      li.innerHTML = `<a href="#${m.k}/${(first < 0 ? 0 : first) + 1}"><span class="q">${esc(m.q)}</span><b>${esc(m.t)}</b><span class="d">${esc(m.d)}</span>`
+      const rec = focus && focus.mode === m.k && !(TR.positions || []).some(p => p.skill === focus.key);
+      li.innerHTML = `<a href="#${m.k}/${(first < 0 ? 0 : first) + 1}">${rec ? '<span class="rec">Recommended for you</span>' : ''}<span class="q">${esc(m.q)}</span><b>${esc(m.t)}</b><span class="d">${esc(m.d)}</span>`
+        + (rec ? `<span class="why">${esc(focus.name)}: ${esc(TR.plan.reasons[0] || '')}</span>` : '')
         + `<span class="n">${tried ? `${tried} of ${n} done` : `${n} positions`}</span></a>`;
       ml.append(li);
     }
-    const mm = document.createElement('li');
-    mm.innerHTML = `<div class="soon"><span class="q">From your games</span><b>My Mistakes</b><span class="d">The positions from your own reviewed games where the thinking went wrong, to try again. Built from your reviews; coming next.</span></div>`;
+    // My Mistakes: your own positions, once your reviews have some; otherwise what to do meanwhile
+    const mm = document.createElement('li'), mine = mineList();
+    const mmd = 'Positions from your own rapid and classical games where your thinking slipped: a threat left unanswered, a good move you drew and dropped, a candidate you never looked at. Picked by the habit, not by the size of the mistake.';
+    if (mine.length) {
+      const tried = mine.filter(x => done['mine:' + x.id]).length, firstNew = Math.max(0, mine.findIndex(x => !done['mine:' + x.id]));
+      const rec = focus && mine.some(p => p.skill === focus.key);
+      mm.innerHTML = `<a href="#mine/${firstNew + 1}">${rec ? '<span class="rec">Recommended for you</span>' : ''}<span class="q">From your games</span><b>My Mistakes</b><span class="d">${mmd}</span>`
+        + (rec ? `<span class="why">${esc(focus.name)}: ${esc(TR.plan.reasons[0] || '')}</span>` : '')
+        + `<span class="n">${tried ? `${tried} of ${mine.length} done` : `${mine.length} positions from your games`}</span></a>`;
+    } else if (ME.signed_in) {
+      mm.innerHTML = `<div class="soon"><span class="q">From your games</span><b>My Mistakes</b><span class="d">${mmd} None yet: they appear after your first rapid or classical review. Until then, <a href="#master/1">Think Like a Master</a> trains the same habits.</span></div>`;
+    } else {
+      mm.innerHTML = `<div class="soon"><span class="q">From your games</span><b>My Mistakes</b><span class="d">${mmd} <a href="/api/login?next=/puzzles/">Sign in with lichess</a> to see yours.</span></div>`;
+    }
     ml.append(mm);
+    const tl = $('trainlink');
+    if (ME.signed_in) { tl.hidden = false; const n = TR && TR.due ? TR.due.length : 0;
+      tl.innerHTML = `<a href="/training/">Your training &rarr;</a> today's session, ${n ? `${n} idea${n === 1 ? '' : 's'} due for review, ` : ''}saved positions and your history.`; }
+    else tl.hidden = true;
     const di = dailyIndex(), dp = D.puzzles[di], dr = done[dp.id];
     $('dailyname').textContent = `#${di + 1} · ${dp.white ? 'White' : 'Black'} to play`;
     $('dailynote').textContent = dr ? (dr.ok ? 'Solved today. A new one tomorrow.' : 'Tried. A new one tomorrow.') : 'The same position for everyone today.';
@@ -297,13 +366,22 @@
       your move, and see how your thinking compares with the master's.`,
     threats: `Question 1, what does my opponent want? Look at their last move and their best piece. Draw an arrow for the move
       they would play if it were their turn. Then play your move.`,
+    own: `Think it through on the board first: draw arrows for the moves you're considering and for what your opponent wants
+      (right-click and drag, or switch on <b>Draw arrows</b>). You can also write your thoughts below. Then play your move.`,
+    piece: `Question 4, which piece is worst placed? Look for the piece with the fewest useful squares, draw where it belongs,
+      then play the move that starts it on its way (or a better one, if the position asks for it).`,
+    weak: `Question 2, where are the weaknesses? Circle the weak squares and pawns (tap a square in drawing mode), then play
+      the move that uses them.`,
     cands: `Question 3, what are my candidates? Draw two or three moves for yourself before you choose. Forcing moves first:
       checks, captures, threats.`,
   };
   function stopReplay() { if (st.replayT) clearTimeout(st.replayT); st.replay = null; st.replayT = null; $('replaycap').hidden = true; }
   // Whose game this is, with a link to it and to the master's channel (credited with their permission).
   function gameCredit(x, linked) {  // linked: after the answer (the game link would show the move)
-    const g = $('gamecredit'); if (!D.name || !x.game_url) { g.hidden = true; return; }
+    const g = $('gamecredit');
+    if (x.src === 'mine') { g.hidden = !linked; g.innerHTML = linked && TR ? `<a href="/u/${esc(TR.id)}/games/${esc(x.game)}/">Your review of this game</a> · <a href="/u/${esc(TR.id)}/games/${esc(x.game)}/story/">its story</a>` : ''; return; }
+    if (x.src === 'sample') { g.hidden = false; g.innerHTML = SAMPLE.credit || ''; return; }
+    if (!D.name || !x.game_url) { g.hidden = true; return; }
     const date = x.date && /^\d{4}-\d\d-\d\d$/.test(x.date) ? new Date(x.date + 'T12:00:00Z').toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
     const players = x.white_name && x.black_name ? `${esc(x.white_name)} vs ${esc(x.black_name)}` : '';
     g.innerHTML = `From ${esc(D.name)}'s game${players ? ': ' + players : ''}${date ? ', ' + esc(date) : ''}. `
@@ -317,20 +395,31 @@
     document.title = `${title} · Master puzzles`;
     $('pos').textContent = `${modeOf(MODE).t} · ${k + 1} of ${modeLen(MODE)}`;
     $('gate').hidden = true; $('replaycap').hidden = true;
-    $('verdict').hidden = true; $('reveal').hidden = true; $('retry').hidden = true; $('compare').hidden = true;
+    $('verdict').hidden = true; $('reveal').hidden = true; $('retry').hidden = true; $('compare').hidden = true; $('acts').hidden = true;
   }
-  function open(i, k = i) {
-    P = D.puzzles[i]; DR = null; if (!P) return list();
-    st = { i, k, b: parse(P.fen), sel: null, answered: null, revealed: false, flip: !P.white, legal: new Set(P.moves.map(m => m.uci)), arrows: [], circles: [], draw: (!st.drill && st.draw) || false };
-    frame(k, `Puzzle ${i + 1}`);
+  function open(i, k = i) { const x = D.puzzles[i]; if (!x) return list(); openItem({ ...x, src: 'pz' }, k, i); }
+  function who(x) {  // who played the position: you (your games), or the master (credited by name)
+    if (x.src === 'mine') { WHO = 'You'; HE = 'you'; HIS = 'your'; }
+    else if (x.src === 'sample') { WHO = SAMPLE.short || 'He'; HE = SAMPLE.he || 'he'; HIS = SAMPLE.his || 'his'; }
+    else { WHO = D.short || 'The master'; HE = D.he || 'they'; HIS = D.his || 'their'; }
+  }
+  function openItem(x, k, i = -1) {
+    P = x; DR = null; who(x);
+    st = { i, k, t0: Date.now(), b: parse(P.fen), sel: null, answered: null, revealed: false, flip: !P.white, legal: new Set(P.moves.map(m => m.uci)), arrows: [], circles: [], draw: (!st.drill && st.draw) || false };
+    frame(k, P.src === 'pz' ? `Puzzle ${i + 1}` : 'Your position');
     gameCredit(P, false);
-    const mode = MODE === 'mixed' ? 'master' : MODE;
-    $('task').textContent = `${P.white ? 'White' : 'Black'} to play. ${TASK[mode] || TASK.master}`;
-    $('hint').innerHTML = HINT[mode] || HINT.master;
-    $('check').hidden = true; $('mic').hidden = false; $('drawmode').hidden = false; $('clear').textContent = 'Clear arrows';
-    const bits = [`Move ${P.number}`, tc(P.tc), clock(P.clock) && `${D.short || 'The master'} had ${clock(P.clock)} on the clock`,
-      P.opening].filter(Boolean);
-    $('ctx').textContent = bits.join(' · ') + '.';
+    const mode = effMode();
+    $('task').textContent = `${P.white ? 'White' : 'Black'} to play. ${P.q || TASK[mode] || TASK.master}`;
+    $('hint').innerHTML = P.src === 'pz' ? HINT[mode] || HINT.master : HINT[mode] || HINT.own;
+    $('note').value = ''; $('notes').open = false; $('notes').hidden = false; timerStart(P.think_s || P.spent);
+    seen('open');
+    $('check').hidden = true; $('mic').hidden = P.src !== 'pz'; $('drawmode').hidden = false; $('clear').textContent = 'Clear arrows';
+    const rt = P.src === 'pz' && STATUS.ratings[P.id];
+    const bits = P.src === 'mine' ? [`Your game against ${P.opponent || 'your opponent'}`, P.date && String(P.date).replace(/\./g, '-'), `move ${P.number}`, tc(P.tc),
+        clock(P.clock) && `you had ${clock(P.clock)} on the clock`]
+      : [`Move ${P.number}`, tc(P.tc), clock(P.clock) && `${WHO} had ${clock(P.clock)} on the clock`, P.opening,
+        rt ? `difficulty: rated ${rt[0]} from ${rt[1]} first tries` : null];
+    $('ctx').textContent = bits.filter(Boolean).join(' · ') + '.';
     $('giveup').hidden = false; $('hint').hidden = false; drawMode(st.draw);
     document.querySelector('.tools').hidden = false; $('micnote').hidden = true; st.marks = []; undoState();
     micStop(); st.audio = null; st.voice = null; st.replay = null;
@@ -383,22 +472,61 @@
   function judge(uci) {
     const m = P.moves.find(x => x.uci === uci), best = P.moves[0];
     if (!m) return;
-    st.answered = uci; st.sel = null;
-    const loss = best.wp - m.wp, ok = loss <= 0.03;
-    rated(uci);
-    done[P.id] = done[P.id] || { ok, uci }; save();
-    const v = $('verdict'); v.hidden = false;
-    if (uci === best.uci) { v.className = 'verdict best'; v.innerHTML = `${esc(m.san)}: the best move. <small>Engine ${esc(m.eval)}, ${pct(m.wp)} win chance.</small>`; }
-    else if (ok) { v.className = 'verdict good'; v.innerHTML = `${esc(m.san)}: as good as the best move. <small>Engine ${esc(m.eval)}; ${esc(best.san)} is ${esc(best.eval)}.</small>`; }
-    else { v.className = 'verdict miss'; v.innerHTML = `${esc(m.san)}: not this time. <small>Engine ${esc(m.eval)}, ${pct(m.wp)} win chance. The best move keeps ${pct(best.wp)}.</small>`; }
-    reveal(); compare(uci); render(); sendVoice(uci);
+    st.answered = uci; st.sel = null; timerStop();
+    const loss = Math.max(0, best.wp - m.wp), ok = loss <= (P.src === 'pz' ? 0.03 : 0.05), g = gradeOf(loss);
+    if (P.src === 'pz') rated(uci);
+    const key = P.src === 'pz' ? P.id : refOf();
+    done[key] = done[key] || { ok, uci }; save();
+    seen('answer', { uci }); train(uci, ok);
+    try { sessionStorage.setItem('tc-tried:' + refOf(), JSON.stringify({ san: m.san, grade: g[1].toLowerCase() })); } catch (e) {}  // the story says what you chose
+    const v = $('verdict'); v.hidden = false; v.className = 'verdict ' + (uci === best.uci ? 'best' : g[2]);
+    const alt = uci !== best.uci && loss <= 0.05 ? ` A reasonable alternative to the engine's ${esc(best.san)} (${esc(best.eval)}).` : uci === best.uci ? " The engine's first choice." : ` The engine's best was ${esc(best.san)}, ${esc(best.eval)} (${pct(best.wp)}).`;
+    v.innerHTML = `<span class="grade">${esc(g[1])}</span>${esc(m.san)} <small>Engine ${esc(m.eval)}, ${pct(m.wp)} win chance.${alt}</small>`;
+    if (P.src === 'mine') { const then = P.moves.find(x => x.uci === P.move_uci);
+      v.innerHTML += `<small class="then">In the game you played ${esc(P.move)}${then ? ` (${esc(then.eval)}, ${pct(then.wp)})` : ''}${then && then.uci === uci ? ': the same move again.' : '.'}</small>`; }
+    reveal(); compare(uci); render(); if (P.src === 'pz') sendVoice(uci);
   }
+  // signed in: the exercise goes in your history (and comes back for review if it was missed)
+  function train(uci, ok) {
+    if (!ME.signed_in) return;
+    const ref = refOf(), secs = st.t0 ? (Date.now() - st.t0) / 1000 : null;
+    fetch('/api/training/attempt', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ref, uci, ok, arrows: st.arrows || [], circles: st.circles || [], note: $('note').value || '', secs, mode: effMode() }) })
+      .then(r => r.ok ? r.json() : null).then(r => {
+        if (!r || refOf() !== ref) return;
+        if (TR) { TR.attempts = (TR.attempts || []).concat([{ ref, t: Date.now() / 1000, uci, ok: r.ok, grade: r.grade }]); }
+        const box = document.createElement('small'), bits = [];
+        if (r.earlier && r.earlier.length) bits.push(`Your earlier tries here: ${r.earlier.map(a => a.uci ? (P && P.moves.find(m => m.uci === a.uci) || { san: a.uci }).san + (a.ok ? ' ✓' : ' ✗') : (a.ok ? '✓' : '✗')).join(', ')}.`);
+        if (r.review) bits.push(`It comes back for review in ${Math.round((r.review.due - Date.now() / 1000) / 86400)} day${Math.round((r.review.due - Date.now() / 1000) / 86400) === 1 ? '' : 's'}${r.review.box > 1 ? ' (you got it this time, so the gap grows)' : ''}.`);
+        if (!bits.length) return;
+        box.textContent = bits.join(' '); $('verdict').hidden = false; $('verdict').append(box);
+      }).catch(() => {});
+  }
+  // the clock: untimed by default; a limit only shows the time, it never marks an answer down
+  let tick = null;
+  function timerStop() { if (tick) clearInterval(tick); tick = null; }
+  function timerStart(gameSecs) {
+    timerStop(); const sel = $('tmode'), t = $('timer');
+    try { const v = localStorage.getItem('tc-tmode'); if (v) sel.value = v; } catch (e) {}
+    sel.querySelector('option[value="game"]').disabled = !gameSecs;
+    if (sel.value === 'game' && !gameSecs) sel.value = '0';
+    const limit = sel.value === 'game' ? gameSecs : +sel.value;
+    t.className = 'timer'; t.textContent = '';
+    if (!limit) return;
+    const end = Date.now() + limit * 1000;
+    const show = () => { const left = Math.round((end - Date.now()) / 1000);
+      if (left <= 0) { t.className = 'timer out'; t.textContent = "Time's up. Play when you're ready: thinking longer isn't marked down."; return timerStop(); }
+      t.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left`; };
+    show(); tick = setInterval(show, 1000);
+  }
+  $('tmode').onchange = () => { try { localStorage.setItem('tc-tmode', $('tmode').value); } catch (e) {} if ((P || DR) && !st.answered && !st.checked) timerStart(P ? P.think_s || P.spent : DR && DR.think_s); };
   // what one of the solver's arrows is: one of their own moves, an opponent's move, or something else
   function kindOf(u) {
     const pc = (st.b || {})[u.slice(0, 2)]; if (!pc) return 'other';
     return (pc === pc.toUpperCase()) === (P || DR).white ? 'mine' : 'theirs';
   }
   function compare(uci) {
+    if (P.src === 'mine') return compareMine(uci);
     const best = P.moves[0], tag = (m) => best.wp - m.wp <= 0.005 ? 'best' : best.wp - m.wp <= 0.03 ? 'good' : best.wp - m.wp <= 0.10 ? '' : 'bad';
     const cands = [], theirs = [], voice = st.voice && st.voice.state === 'done' ? st.voice : null;
     const addMine = (u) => { const m = P.moves.find(x => x.uci.startsWith(u)); if (m && !cands.includes(m)) cands.push(m); };
@@ -419,17 +547,17 @@
     key = 'cands';
     if (cands.length >= 2) row('y', `You compared ${cands.length} moves before choosing.<div class="chips">${cands.map(chip).join('')}</div>`);
     else if (cands.length === 1) row('n', `You considered only one move. Looking at two or three is how you catch the one you'd otherwise miss.<div class="chips">${cands.map(chip).join('')}</div>`);
-    else if (!listening) row('o', `You didn't draw or name any of your moves. Draw or say the ones you consider, and next time we can compare them with ${esc(D.short || 'the master')}'s.`);
+    else if (!listening) row('o', `No recorded candidates: you didn't draw or name any of your moves. Draw or say the ones you consider, and next time we can compare them with ${esc(WHO)}'s.`);
     key = 'threat';
     const sawThreat = P.threat && theirs.some(u => u.startsWith(P.threat.uci.slice(0, 4)));
     if (P.threat) {
       const tp = pct(P.threat.gain);
       if (theirs.some(u => u.startsWith(P.threat.uci.slice(0, 4)))) row('y', `You checked what your opponent wanted: <b>${esc(P.threat.san)}</b>.`);
       else if (theirs.length) row('n', `You looked at their ${theirs.map(u => '<b>' + esc(san(u)) + '</b>').join(', ')}, but their real threat was <b>${esc(P.threat.san)}</b> (worth about ${tp} to them if ignored).`);
-      else row('n', `You didn't draw or name what your opponent wanted. Their threat was <b>${esc(P.threat.san)}</b> (worth about ${tp} to them if ignored).`);
+      else row('n', `No recorded evidence that you looked at what your opponent wanted. Their threat was <b>${esc(P.threat.san)}</b> (worth about ${tp} to them if ignored).`);
     } else if (theirs.length) row('y', `You checked your opponent's ideas: ${theirs.map(u => '<b>' + esc(san(u)) + '</b>').join(', ')}.`);
     key = 'master';
-    const mc = (P.candidates || []).map(c => c.uci), who = esc(D.short || 'The master');
+    const mc = (P.candidates || []).map(c => c.uci), who = esc(WHO);
     const both = cands.filter(m => mc.some(u => m.uci.startsWith(u))).map(m => m.san);
     const onlyJb = (P.candidates || []).filter(c => !cands.some(m => m.uci.startsWith(c.uci))).map(c => c.san);
     if (mc.length) row('o', (both.length ? `You and ${who} both looked at <b>${both.map(esc).join(', ')}</b>. ` : `You and ${who} looked at different moves. `)
@@ -437,6 +565,10 @@
     const jbPlayed = P.moves.find(x => x.uci === P.move_uci);
     if (played && jbPlayed) row('o', played.uci === jbPlayed.uci ? `You played the same move as ${who}.`
       : `${who} played <b>${esc(jbPlayed.san)}</b> (${esc(jbPlayed.eval)}); you played <b>${esc(played.san)}</b> (${esc(played.eval)}).`);
+    key = 'time';
+    const took = st.t0 ? Math.round((Date.now() - st.t0) / 1000) : null;
+    if (took != null && P.think_s) row('o', `You took ${clock(took)}; ${esc(WHO)} took ${clock(P.think_s)} in the game. Context, not a score: in a real game the clock decides how long you can afford.`);
+    if ($('note').value.trim()) row('o', `What you wrote:<p class="said">“${esc($('note').value.trim().slice(0, 400))}”</p>`);
     key = 'voice';
     if (listening) row('o', `Listening to what you said&hellip; ${st.voice.wait ? `about ${Math.round(st.voice.wait / 60) || 1} minute${Math.round(st.voice.wait / 60) > 1 ? 's' : ''} while a server starts` : 'a few seconds'}. This updates by itself.`);
     else if (st.voice && st.voice.state === 'error') row('o', "We couldn't make out your recording this time, so this is from your arrows only.");
@@ -444,7 +576,7 @@
       + ((voice.candidates || []).length + (voice.ideas || []).length ? '' : '<small>No moves we could pick out of it; try naming them, like "bishop e5" or "he wants g6".</small>')
       : 'We heard nothing in your recording.');
     // the mode's own question first
-    const first = { threats: 'threat', cands: 'cands' }[MODE];
+    const first = { threats: 'threat', cands: 'cands' }[effMode()];
     if (first) rows.sort((a, b) => (b.key === first) - (a.key === first));
     // one thing to take into the next game
     let take;
@@ -467,10 +599,11 @@
       if (!white) n++; white = !white; return s; }).join(' ');
   }
   function reveal() {
-    st.revealed = true; $('giveup').hidden = true; $('retry').hidden = false;
+    st.revealed = true; $('giveup').hidden = true; $('retry').hidden = false; $('notes').hidden = true; timerStop(); actions();
     const best = P.moves[0], played = P.moves.find(x => x.uci === P.move_uci) || { san: P.move, eval: '?', wp: P.played_wp };
-    const who = D.short || 'The master', found = P.move_uci === best.uci;
+    const who = WHO, found = P.move_uci === best.uci;
     const cands = (P.candidates || []).map(c => `<li><b>${esc(c.san)}</b> <span class="muted">(${esc(c.how.replace('+', ' and '))}${c.when === 'opponent_time' ? ', on the opponent\'s time' : ''})</span></li>`).join('');
+    if (P.src === 'mine') return revealMine();
     const ideas = (P.ideas || []).length ? `<p>${cap(HE)} also looked at what the opponent wanted: <b>${P.ideas.map(esc).join(', ')}</b>.</p>` : '';
     const said = (P.said || []).slice(0, 3).map(s => `<p class="quote">“${esc(s)}”</p>`).join('');
     const headline = found ? `${esc(who)} found it: <b>${esc(best.san)}</b>.`
@@ -491,10 +624,88 @@
     if (!st.answered) { done[P.id] = done[P.id] || { ok: false, uci: null }; save(); }
   }
 
+  // Your own position: this attempt against what you recorded in the game, then one thing to take into the next game.
+  const TAKE = {
+    threat: ['This time you dealt with their idea. In your games, ask what their last move wants before you look for your own.', 'Before your move, draw one arrow for what they want. In the game this threat went unanswered, and it is the habit that keeps coming back.'],
+    threat_seen: ['Seeing the threat is half of it; this time your move answered it too. Check that your move actually stops what you have seen.', 'You had seen their threat in the game too. The step that slipped is checking that your move really stops it: play their threat against your move in your head.'],
+    dropped: ['You trusted the good move this time. When a strong candidate is in front of you, check its one scary reply before dropping it.', 'In the game you drew the right move and then played another. Before dropping a candidate, play their best reply to it once more.'],
+    candidates: ['Found it. Keep drawing two or three candidates in your games: the habit finds the move when the first idea fails.', 'The good move wasn\'t among your candidates, then or now. Look at forcing moves first (checks, captures, threats), even ones that look odd.'],
+    piece: ['Good: the move that improves your worst piece. When there is no tactic, ask which piece does least.', 'When there is no tactic, ask which piece does least, and look for the move that brings it into play.'],
+    weak: ['You used the weakness. Name it out loud in your games before looking for moves: plans come from it.', 'Look at the pawns before the pieces: which squares can no pawn guard any more? The best move here uses one.'],
+    rushed: ['You found it with time. In the game this decision went fast; critical positions are where your clock is worth spending.', 'In the game this went fast and cost a lot. When the position is sharp (checks, captures, a king in danger), slow down and list the candidates.'],
+  };
+  function compareMine(uci) {
+    const best = P.moves[0], rows = [], played = uci ? P.moves.find(x => x.uci === uci) : null, then = P.moves.find(x => x.uci === P.move_uci);
+    const row = (cls, html) => rows.push(`<li class="${cls}"><span>${cls === 'y' ? '&#10003;' : cls === 'n' ? '&#10007;' : '&bull;'}</span><span>${html}</span></li>`);
+    const nowC = [], theirs = [];
+    for (const u of st.arrows) { if (kindOf(u) === 'mine') { const m = P.moves.find(x => x.uci.startsWith(u)); if (m && !nowC.includes(m)) nowC.push(m); }
+      else if (kindOf(u) === 'theirs') theirs.push(u); }
+    const thenC = (P.candidates || []).map(c => P.moves.find(m => m.uci === c.uci) || { san: c.san, uci: c.uci });
+    const okNow = played && best.wp - played.wp <= 0.05, okThen = then && best.wp - then.wp <= 0.05;
+    const sanL = (xs) => xs.map(m => '<b>' + esc(m.san) + '</b>').join(', ');
+    row(okNow ? 'y' : 'n', played ? `Now: <b>${esc(played.san)}</b> (${esc(gradeOf(Math.max(0, best.wp - played.wp))[1]).toLowerCase()}). In the game: <b>${esc(P.move)}</b>${then ? ` (${esc(then.eval)})` : ''}.`
+      : `You asked for the answer. In the game you played <b>${esc(P.move)}</b>${then ? ` (${esc(then.eval)})` : ''}.`);
+    if (nowC.length || thenC.length) row(nowC.some(m => m.uci === best.uci) ? 'y' : 'o',
+      `Candidates now: ${nowC.length ? sanL(nowC) : '<span class="muted">none recorded</span>'}. In the game: ${thenC.length ? sanL(thenC) : '<span class="muted">none recorded</span>'}.`
+      + (nowC.some(m => m.uci === best.uci) && !thenC.some(m => m.uci === best.uci) ? ` This time ${esc(best.san)}, the engine's best, was among them.` : ''));
+    else row('o', 'No recorded candidates, now or in the game: draw the moves you weigh, and the comparison can say more.');
+    if (P.threat) {
+      const now = theirs.some(u => u.startsWith(P.threat.uci.slice(0, 4))), wasSeen = P.kind === 'threat_seen' || (P.ideas || []).some(x => x.startsWith(P.threat.san));
+      row(now ? 'y' : 'n', (now ? `You marked their threat, <b>${esc(P.threat.san)}</b>.` : `No recorded evidence this time that you looked at their threat, <b>${esc(P.threat.san)}</b> (worth about ${pct(P.threat.gain)} to them).`)
+        + ` In the game you ${wasSeen ? 'had drawn or said it' : "hadn't drawn or said it"}.`);
+    }
+    const took = st.t0 ? Math.round((Date.now() - st.t0) / 1000) : null;
+    if (took != null && P.spent) row('o', `You took ${clock(took)} now; ${clock(Math.round(P.spent))} in the game.`);
+    if ($('note').value.trim()) row('o', `What you wrote:<p class="said">“${esc($('note').value.trim().slice(0, 400))}”</p>`);
+    const changed = okNow && !okThen ? 'What changed: this time you found a move that holds.' : okNow && okThen ? 'Your move was fine both times.'
+      : played && then && played.uci === then.uci ? 'What changed: nothing yet. The same move as in the game.' : played ? 'What changed: a different move, but this one costs too.' : '';
+    const take = (TAKE[P.kind] || TAKE.candidates)[okNow ? 0 : 1];
+    const c = $('compare'); c.hidden = false;
+    c.innerHTML = `<h2>Now against the game</h2><ul class="checks">${rows.join('')}</ul>${changed ? `<p class="hint" style="margin-top:8px">${changed}</p>` : ''}<p class="take"><b>Takeaway:</b> ${take}</p>`
+      + (st.arrows.length ? `<p class="hint" style="margin-top:10px"><label><input type="checkbox" id="showmine"${st.showMine ? ' checked' : ''}> Show my arrows on the board</label></p>` : '');
+    const sm = $('showmine'); if (sm) sm.onchange = () => { st.showMine = sm.checked; render(); };
+    $('hint').hidden = true; document.querySelector('.tools').hidden = true;
+    document.querySelector('.drawtag').hidden = true; document.querySelector('.boardwrap').classList.remove('drawing');
+  }
+  function revealMine() {
+    const best = P.moves[0], then = P.moves.find(x => x.uci === P.move_uci) || { san: P.move, eval: '?', wp: P.wp_after };
+    const cands = (P.candidates || []).map(c => `<li><b>${esc(c.san)}</b> <span class="muted">(${esc(String(c.how || 'drawn').replace('+', ' and ').replace('arrow', 'drawn'))}${c.when === 'opponent_time' ? ", on your opponent's time" : ''})</span></li>`).join('');
+    const said = (P.said || []).map(x => `<p class="quote">“${esc(x)}”</p>`).join('');
+    const r = $('reveal'); r.hidden = false;
+    r.innerHTML = `<h2>What you were thinking in the game</h2><p>You played <b>${esc(then.san)}</b> (${esc(then.eval)}, ${pct(then.wp)}). The engine's best was <b>${esc(best.san)}</b> (${esc(best.eval)}, ${pct(best.wp)}).</p>`
+      + (cands ? `<p>The moves you drew or said:</p><ul>${cands}</ul>` : '<p class="muted">No moves of your own recorded at this move.</p>')
+      + ((P.ideas || []).length ? `<p>What you marked for your opponent: <b>${P.ideas.map(esc).join(', ')}</b>.</p>` : '')
+      + (said ? `<p>What you said:</p>${said}` : '')
+      + `<details><summary>Engine lines</summary>${P.moves.slice(0, 4).map(m => `<p><b>${esc(m.san)}</b> ${esc(m.eval)}: <span class="line">${esc(numbered(m.line))}</span></p>`).join('')}</details>`
+      + `<div class="key"><span><i style="background:#1e8e3e"></i>Best move</span>${then.uci && then.uci !== best.uci ? '<span><i style="background:#e8590c"></i>You played</span>' : ''}${cands ? '<span><i style="background:#9c36b5"></i>You considered</span>' : ''}</div>`
+      + ((P.candidates || []).length || said ? `<p><button type="button" class="btn" id="replay">&#9654; Replay your thinking from the game</button></p>` : '')
+      + reportForm(refOf());
+    const rb = $('replay'); if (rb) rb.onclick = replay;
+    gameCredit(P, true); wireReport(refOf());
+    if (!st.answered) { done[refOf()] = done[refOf()] || { ok: false, uci: null }; save(); }
+  }
+  // after an answer: save it, more of the same skill, back to where you came from
+  function actions() {
+    $('acts').hidden = false;
+    const ref = refOf(), sv = $('savepos');
+    sv.hidden = !ME.signed_in || (P && P.src === 'sample');
+    const saved = TR && TR.saved && TR.saved[ref];
+    sv.textContent = saved ? 'Saved ✓ (tap to remove)' : 'Save for later'; sv.disabled = false;
+    sv.onclick = () => { const on = !(TR && TR.saved && TR.saved[ref]); sv.disabled = true;
+      fetch('/api/training/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ref, on, from: location.hash }) })
+        .then(r => r.json()).then(r => { if (TR) { TR.saved = TR.saved || {}; if (r.saved) TR.saved[ref] = { t: Date.now() / 1000 }; else delete TR.saved[ref]; }
+          sv.textContent = r.saved ? 'Saved ✓ (tap to remove)' : 'Save for later'; sv.disabled = false; }).catch(() => { sv.disabled = false; }); };
+    const m = effMode(), mm = $('more');
+    mm.href = P && P.src === 'mine' && mineList().length > 1 ? '#mine/' + ((mineList().findIndex(x => x.skill === P.skill && x.id !== P.id) + 1) || 1) : '#' + (m === 'master' ? 'master' : m) + '/1';
+    mm.textContent = `More: ${(MODES.find(x => x.k === m) || MODES[0]).t}`;
+    const b = $('back'); b.hidden = !BACK;
+    if (BACK) { b.href = BACK.url; b.textContent = BACK.label; }
+  }
+
   // The master's thinking, step by step on the board: each move they drew or said, in the order they did, then the move.
   function replay() {
     stopReplay();
-    const best = P.moves[0], who = D.short || 'The master', said = (P.said || []).slice(0, 3), used = new Set();
+    const best = P.moves[0], who = WHO, said = (P.said || []).slice(0, 3), used = new Set();
     // a sentence goes with the move whose square it names ("rook takes b2" with Rxb2+); the rest get their own step
     const quoteFor = (c) => { const sq = c.uci.slice(2, 4), j = said.findIndex((x, k) => !used.has(k) && x.toLowerCase().replace(/\s+/g, '').includes(sq));
       if (j < 0) return ''; used.add(j); return `<p class="quote">“${esc(said[j])}”</p>`; };
@@ -518,9 +729,12 @@
 
   // Report a problem with a puzzle: kept privately to check the set (no name unless signed in).
   function reportForm(id) {
-    return `<details class="report"><summary>Report a problem with this ${id.match(/-[wp]$/) ? 'drill' : 'puzzle'}</summary><form id="repf">
-      <select name="reason"><option value="wrong_answer">The answer is wrong</option><option value="two_answers">Another move is just as good</option>
-      <option value="unclear">The task is unclear</option><option value="bad_quote">The master's words don't fit</option><option value="good">It's a great one</option>
+    return `<details class="report"><summary>Report a problem with this ${id.match(/-[wp]$/) ? 'drill' : id.startsWith('mine:') ? 'position' : 'puzzle'}</summary><form id="repf">
+      <select name="reason"><option value="wrong_answer">The answer is wrong</option><option value="two_answers">A good alternative was marked down</option>
+      <option value="unclear">The question is unclear</option><option value="bad_engine">The engine analysis looks wrong</option>
+      <option value="misleading">The coaching point is misleading</option><option value="bad_quote">The words don't match what was said</option>
+      <option value="bad_arrow">An arrow was read wrongly</option><option value="difficulty">Far too easy or too hard</option>
+      <option value="technical">Something didn't work</option><option value="good">It's a great one</option>
       <option value="other">Something else</option></select><textarea name="comment" maxlength="1000" placeholder="Tell us more (optional)"></textarea>
       <button type="submit" class="btn">Send</button><p class="hint" id="repdone" hidden>Thanks: every report is read.</p></form></details>`;
   }
@@ -528,7 +742,7 @@
     const f = $('repf'); if (!f) return;
     f.onsubmit = (e) => { e.preventDefault();
       fetch('/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: 'puzzle', id, reason: f.reason.value, comment: f.comment.value }) }).catch(() => {});
+        body: JSON.stringify({ kind: 'puzzle', id, reason: f.reason.value, comment: f.comment.value, uci: st.answered || null }) }).catch(() => {});
       f.querySelector('button').disabled = true; $('repdone').hidden = false; };
   }
 
@@ -536,8 +750,10 @@
   const KIND_WORD = { 'hole': 'hole', 'isolated pawn': 'isolated pawn', 'backward pawn': 'backward pawn', 'doubled pawn': 'doubled pawns' };
   function openDrill(d, k) {
     P = null; DR = d; if (!d) return list();
-    st = { k, drill: true, b: parse(d.fen), flip: !d.white, arrows: [], circles: [], marks: [], draw: true, checked: false };
+    st = { k, drill: true, t0: Date.now(), b: parse(d.fen), flip: !d.white, arrows: [], circles: [], marks: [], draw: true, checked: false };
+    WHO = D.short || 'The master'; HE = D.he || 'they'; HIS = D.his || 'their';
     frame(k, d.kind === 'weakness' ? 'Weaknesses' : 'Worst piece'); gameCredit(d, false);
+    $('note').value = ''; $('notes').open = false; $('notes').hidden = false; timerStart(d.think_s); seen('open');
     const side = d.white ? 'White' : 'Black';
     $('task').textContent = d.kind === 'weakness'
       ? `${side} to play. Where are the weaknesses? Tap the weak squares and pawns, for both sides. Then press Check.`
@@ -598,7 +814,7 @@
       const how = { 'moved it in a candidate': `${who} had a move with it among ${HIS} candidates.`, 'named': `${who} named it out loud.` }[w.how];
       row('o', how || `${who} didn't mark it during the game.`);
     }
-    done[d.id] = done[d.id] || { ok }; save();
+    done[d.id] = done[d.id] || { ok }; save(); timerStop(); seen('check', { ok: !!ok }); train(null, !!ok);
     const said = (d.said || []).map(s => `<p class="quote">“${esc(s)}”</p>`).join('');
     const take = d.kind === 'weakness'
       ? (ok ? 'Good eye for the structure. In your games, name the weakness out loud before you look for moves: plans come from it.'
@@ -616,7 +832,7 @@
       + '<p class="muted">Drills are not rated: they train how you look at a position, not one right move.</p>' + reportForm(d.id);
     wireReport(d.id); gameCredit(d, true);
     $('check').hidden = true; $('retry').hidden = false; $('hint').hidden = true; document.querySelector('.tools').hidden = true;
-    document.querySelector('.boardwrap').classList.remove('drawing');
+    document.querySelector('.boardwrap').classList.remove('drawing'); $('notes').hidden = true; actions();
     render();
   }
   $('check').onclick = checkDrill;
@@ -683,9 +899,9 @@
   const mine = (s) => { const ch = st.b[s]; return ch && (ch === ch.toUpperCase()) === (P || DR).white; };
   let drag = null;
   function gate() {  // what the mode asks for before the move, if it's missing
-    if (MODE === 'threats' && !st.arrows.some(u => kindOf(u) === 'theirs'))
+    if (effMode() === 'threats' && !st.arrows.some(u => kindOf(u) === 'theirs'))
       return 'First mark what your opponent wants: an arrow from one of <b>their</b> pieces (switch on <b>Draw arrows</b>, or right-click and drag). Then play your move.';
-    if (MODE === 'cands' && st.arrows.filter(u => kindOf(u) === 'mine').length < 2)
+    if (effMode() === 'cands' && st.arrows.filter(u => kindOf(u) === 'mine').length < 2)
       return `Draw at least two candidate moves first: arrows from <b>your</b> pieces (${st.arrows.filter(u => kindOf(u) === 'mine').length} so far). Then play one.`;
     return '';
   }
@@ -740,8 +956,9 @@
     render();
   });
 
-  $('giveup').onclick = () => { micStop(); st.audio = null; reveal(); compare(null); render(); if (!st.answered) { $('verdict').hidden = true; $('verdict').className = 'verdict miss'; $('verdict').textContent = ''; rated(null); } };
-  $('retry').onclick = () => DR ? openDrill(DR, st.k) : open(st.i, st.k);
+  $('giveup').onclick = () => { micStop(); st.audio = null; seen('reveal'); reveal(); compare(null); render();
+    if (!st.answered) { $('verdict').hidden = true; $('verdict').className = 'verdict miss'; $('verdict').textContent = ''; train(null, false); if (P.src === 'pz') rated(null); } };
+  $('retry').onclick = () => DR ? openDrill(DR, st.k) : openItem(P, st.k, st.i);
   function drawMode(on) {  // drawing, not moving: the button, a green frame round the board and a label say so
     st.draw = on; const b = $('drawmode');
     b.setAttribute('aria-pressed', String(on)); b.innerHTML = on ? '&#10003; Drawing arrows: tap to stop' : '&#9998; Draw arrows';
@@ -750,17 +967,56 @@
   }
   $('drawmode').onclick = () => drawMode(!st.draw);
   $('clear').onclick = () => { st.arrows = []; st.circles = []; st.marks = []; undoState(); render(); };
-  $('next').onclick = () => { location.hash = '#' + MODE + '/' + (((st.k + 1) % modeLen(MODE)) + 1); };
+  $('next').onclick = () => {
+    if (MODE === 'session') { if (st.k + 1 >= modeLen('session')) { location.href = '/training/#done'; return; } location.hash = '#session/' + (st.k + 2); return; }
+    if (MODE === 'sample') { location.hash = '#sample/' + SAMPLE.positions[(st.k + 1) % SAMPLE.positions.length].id; return; }
+    const m = MODE === 'game' ? 'mine' : MODE; location.hash = '#' + m + '/' + (((st.k + 1) % modeLen(m)) + 1); };
   // The daily puzzle: the same for everyone on a UTC day, stepping through the set in a fixed shuffled order.
   function dailyIndex() {
     const day = Math.floor(Date.now() / 86400000), n = D.puzzles.length;
     let step = 7; while (n % step === 0 || step >= n && n > 1) step = step === 7 ? 11 : step + 2;
     return ((day * step) % n + n) % n;
   }
+  function backFrom(q) {  // ?back=/u/<you>/games/<id>/story/ : the page that sent you, and how to name it
+    const b = new URLSearchParams(q || '').get('back');
+    if (!b || !/^\/(u\/[a-z0-9_-]{2,30}\/games\/[A-Za-z0-9]{8}\/|sample\/|training\/)/.test(b)) return null;
+    return { url: b, label: b.includes('/story') ? 'Back to the story' : b.startsWith('/training') ? 'Back to your training' : 'Back to the game' };
+  }
   function route() {
     if (!D) return;
-    stopReplay();
-    const h = location.hash.slice(1);
+    stopReplay(); timerStop();
+    let h = location.hash.slice(1), q = '';
+    if (h.includes('?')) { q = h.slice(h.indexOf('?')); h = h.slice(0, h.indexOf('?')); }
+    const bf = backFrom(q); if (bf) BACK = bf; else if (!/^(session|game|sample|mine)\//.test(h)) BACK = null;
+    if (h === 'mine' || /^mine\/\d+$/.test(h) || /^game\//.test(h)) {
+      const list_ = mineList();
+      if (!list_.length) { MODE = 'master'; list(); if (TR) $('trainlink').scrollIntoView(); return; }
+      MODE = 'mine';
+      const g = /^game\/([A-Za-z0-9_-]+)$/.exec(h), k = g ? list_.findIndex(x => x.id === g[1]) : Math.max(0, Math.min(+(h.split('/')[1] || 1) - 1, list_.length - 1));
+      if (k < 0) {  // a position the training left out (the engine's second look disagreed with the review, or it isn't ready yet)
+        openItem({ ...list_[0], src: 'mine' }, 0);
+        $('gate').innerHTML = "That position isn't in your training set: when a second, deeper look by the engine disagrees with the review, the position is left out rather than taught wrongly. Here is your first position instead.";
+        $('gate').hidden = false; return;
+      }
+      return openItem({ ...list_[k], src: 'mine' }, k);
+    }
+    if (/^session\/\d+$/.test(h)) {
+      try { SESSION = JSON.parse(sessionStorage.getItem('tc-session') || 'null'); } catch (e) { SESSION = null; }
+      if (!SESSION || !SESSION.refs || !SESSION.refs.length) { location.href = '/training/'; return; }
+      MODE = 'session'; BACK = BACK || { url: '/training/', label: 'Back to your training' };
+      let k = Math.max(0, Math.min(+h.split('/')[1] - 1, SESSION.refs.length - 1)), it = sessionItem(SESSION.refs[k]);
+      while (!it && k + 1 < SESSION.refs.length) it = sessionItem(SESSION.refs[++k]);  // skip any that can't be found now
+      if (!it) { location.href = '/training/'; return; }
+      return it.p ? openItem({ ...it.p, src: it.src }, k) : it.d ? openDrill(it.d, k) : openItem({ ...D.puzzles[it.i], src: 'pz' }, k, it.i);
+    }
+    const sm = /^sample\/([A-Za-z0-9_-]+)$/.exec(h);
+    if (sm) {
+      const go = () => { const k = SAMPLE.positions.findIndex(x => x.id === sm[1]); MODE = 'sample';
+        if (k < 0) return list(); return openItem({ ...SAMPLE.positions[k], src: 'sample' }, k); };
+      if (SAMPLE) return go();
+      fetch('/sample/practice.json', { cache: 'no-cache' }).then(r => r.json()).then(x => { SAMPLE = x; go(); }).catch(() => list());
+      return;
+    }
     if (h === 'daily') { MODE = 'master'; const i = dailyIndex(); return open(i, i); }
     const m = /^(master|threats|cands|mixed|weak|piece)\/(\d+)$/.exec(h);
     if (m) {
@@ -775,9 +1031,14 @@
   window.addEventListener('hashchange', route);
   fetch('set/puzzles.json', { cache: 'no-cache' }).then(r => r.json()).then(d => {
     D = d; HE = D.he || HE; HIS = D.his || HIS; if (D.credit) $('credit').innerHTML = D.credit;
-    fetch('/api/puzzles/me', { cache: 'no-store' }).then(r => r.json()).catch(() => ({ signed_in: false })).then(me => {
-      ME = me.signed_in ? me : { signed_in: false };
+    const get = (u) => fetch(u, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+    Promise.all([get('/api/puzzles/me'), get('/api/puzzles/status'), get('/api/training')]).then(([me, status, tr]) => {
+      ME = me && me.signed_in ? me : { signed_in: false };
       if (ME.signed_in) for (const [k, v] of Object.entries(ME.attempts || {})) done[k] = { ok: v.ok, uci: v.uci };
+      if (status) { STATUS = { withdrawn: status.withdrawn || [], ratings: status.ratings || {} };
+        const out = new Set(STATUS.withdrawn); D.puzzles = D.puzzles.filter(p => !out.has(p.id)); D.drills = (D.drills || []).filter(d => !out.has(d.id)); }
+      TR = tr && tr.signed_in ? tr : null;
+      if (TR) for (const a of TR.attempts || []) if (a.ref.startsWith('mine:')) done[a.ref] = done[a.ref] || { ok: a.ok, uci: a.uci };
       showRating(); route();
     });
   }).catch(() => { $('grid').innerHTML = '<li class="muted">The puzzles could not be loaded.</li>'; });

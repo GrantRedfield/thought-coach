@@ -166,8 +166,50 @@ def review_one(s3, data: str, site: str, user: str, gid: str) -> None:
     finally:
         progress.HOOK = None
     _publish(s3, data, site, user, gid, out, games)
+    try:  # the training positions are extra: a failure here mustn't lose the review
+        training_one(s3, data, user, out, games, only={gid})
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
     _strip_audio(s3, data, user, gid, path)
     _status(s3, site, user, gid, "done", finished_at=time.time())
+
+
+def training_one(s3, data: str, user: str, out: Path | None = None, games: Path | None = None,
+                 only: set[str] | None = None, site: str | None = None) -> None:
+    """The player's training positions (training.py), kept privately at data/<user>/training/positions.json.
+    `only`: the games to pick positions from again (None: every game, e.g. after a change to the picking)."""
+    from . import profile, training
+    from .engine import find_stockfish
+
+    if not USER.match(user):
+        raise ValueError(f"bad user id {user!r}")
+    home = WORK / user
+    out, games = out or home / "out", games or WORK / "games"
+    out.mkdir(parents=True, exist_ok=True)
+    games.mkdir(parents=True, exist_ok=True)
+    _sync_saved(s3, data, user, out)
+    loaded = [g for g in profile.load(out, games) if profile.serious(g)]
+    read = lambda name: json.loads((out / name).read_text(encoding="utf-8")) if (out / name).exists() else None  # noqa: E731
+    stories = {g["id"]: read(f"{g['id']}.story.json") for g in loaded}
+    thinking = {g["id"]: read(f"{g['id']}.thinking.json") for g in loaded}
+    key = f"data/{user}/training/positions.json"
+    try:
+        old = json.loads(s3.get_object(Bucket=data, Key=key)["Body"].read())
+    except Exception:  # noqa: BLE001 - none yet
+        old = None
+    result = training.export(loaded, {k: v for k, v in stories.items() if v}, {k: v for k, v in thinking.items() if v},
+                             find_stockfish(None), old, only)
+    result["updated"] = time.time()
+    s3.put_object(Bucket=data, Key=key, Body=json.dumps(result, separators=(",", ":")).encode(), ContentType="application/json")
+    if site:  # the home page again, so its practice links and training entry are current without a new review
+        from . import fmt
+        from .server import Reviews, list_page
+
+        fmt.SITE["base"] = f"/u/{user}"
+        reviews = Reviews(out.parent / "recordings", out, games)
+        reviews.status = {q.name.split(".")[0]: {"game_id": q.name.split(".")[0], "state": "done"} for q in out.glob("*.gaps.json")}
+        s3.put_object(Bucket=site, Key=f"u/{user}/index.html", Body=list_page(reviews, owner=user).encode("utf-8"),
+                      ContentType="text/html; charset=utf-8", CacheControl="no-cache")
 
 
 PUZZLE_JOB = re.compile(r"^[A-Za-z0-9-]{8,40}$")
@@ -290,6 +332,15 @@ def run() -> int:
             print(f"puzzle voice {job.get('job')} for {job.get('user')}", file=sys.stderr)
             try:
                 puzzle_voice_one(s3, data, job.get("user", ""), job.get("job", ""))
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+            sqs.delete_message(QueueUrl=source, ReceiptHandle=msg["ReceiptHandle"])
+            last_job = time.time()
+            continue
+        if job.get("type") == "training":  # positions to practise, picked again from the saved reviews
+            print(f"training positions for {job.get('user')}", file=sys.stderr)
+            try:
+                training_one(s3, data, job.get("user", ""), only=None if job.get("all") else set(), site=site)
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
             sqs.delete_message(QueueUrl=source, ReceiptHandle=msg["ReceiptHandle"])

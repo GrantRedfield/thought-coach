@@ -297,7 +297,9 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
             st_["label"], st_["tip"] = T(st_["label"]), T(st_.get("tip", ""))
         for d_ in decisions.values():
             d_["coach"] = [(k, t if k == "lesson" else T(t)) for k, t in d_["coach"]]
+    gid_ = report["game"].get("id") or ""
     data = {"fens": fens, "sans": sans, "ucis": ucis, "wp": wp, "white": white, "dec": decisions, "moments": moments, "third": bool(player),
+            "gid": gid_, "src": "sample" if player else "game", "back": game_url(gid_) + "/",
             "start": focus_pos, "cats": [{"key": k, "label": lb, "color": c, "dash": d, "on": on} for k, lb, c, d, on in CATS]}
     blob = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
     pieces = "".join(chess.svg.PIECES[sym].replace('id="', 'id="p-', 1) for sym in "PNBRQKpnbrqk")
@@ -426,6 +428,7 @@ header.top .gi p { margin:2px 0 0; color:var(--fg2); font-size:13.5px; }
   border-radius:10px; border:1px solid var(--line); background:var(--card); font-size:13.5px; }
 .mchip small { color:var(--muted); font-size:12px; } .mchip .n { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%;
   background:var(--accent); color:#fff; font-size:11.5px; font-weight:700; }
+.cl-line.practise a { font-weight:700; } .cl-line.practise .savepos { font:inherit; background:none; border:0; padding:0; color:var(--accent); cursor:pointer; font-weight:600; }
 .mchip.costly { border-left:3px solid var(--s2); } .mchip.good { border-left:3px solid var(--good); }
 .mchip:hover, .mchip.on { border-color:var(--accent); background:var(--s1-soft); }
 .mchip:focus-visible, .row:focus-visible, .nav button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
@@ -583,6 +586,16 @@ JS = """
     h.querySelector('.cl').textContent = T('Your move: ') + d.label + (d.costly ? ' · costly' : '');
     h.querySelector('.cw').textContent = `Win chance ${pctx(d.wp_before)} → ${pctx(d.wp_after)} (engine estimate)` + (d.time ? ` · ${Math.round(d.time)} s` : '');
     coach.innerHTML = d.coach.map(([k, t]) => `<p class='cl-line ${k}'>${esc(t)}</p>`).join('');
+    // a costly decision: practise it on the board (and come back to this move), or keep it for later
+    if (d.costly && D.gid && (!D.tries || D.tries.includes(d.ply))) {
+      const back = encodeURIComponent(D.back + '#pos-' + st.pos), ref = 'mine:' + D.gid + '-' + d.ply;
+      coach.innerHTML += `<p class='cl-line practise'><a href="/puzzles/#${D.src}/${esc(D.gid)}-${d.ply}?back=${back}">Practise this position</a>`
+        + (D.src === 'game' ? ` · <button type='button' class='savepos'>Save to training</button>` : '') + '</p>';
+      const sv = coach.querySelector('.savepos');
+      if (sv) sv.onclick = () => { sv.disabled = true; fetch('/api/training/save', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ref, on: true, from: location.pathname + '#pos-' + st.pos }) })
+        .then(r => { sv.textContent = r.ok ? 'Saved to your training' : r.status === 401 ? 'Sign in to save' : 'Not in your training set'; }).catch(() => { sv.textContent = 'Could not save'; }); };
+    }
     think.innerHTML = (d.said.length ? `<p class='quote'>“${esc(d.said.map(q => q.replace(/[,.\\s]+$/, '')).join(' … '))}”</p>` : "<p class='cl-line'>Nothing said at this move.</p>")
       + `<p><b>Candidates drawn or said:</b> ${d.drawn.length ? d.drawn.map(s => `<span class='tag'>${esc(s)}</span>`).join('') : 'none recorded'}</p>`
       + `<p><b>Their ideas you noted:</b> ${d.noted.length ? d.noted.map(s => `<span class='tag'>${esc(s)}</span>`).join('') : 'none recorded'}</p>`;

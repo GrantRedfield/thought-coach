@@ -182,6 +182,10 @@ def hero(last: dict, story: dict | None, avg_before: tuple | None) -> str:
               if board else "")
     focus_html = (f"<div class='focus'><p class='eyebrow'>Your focus for the next game</p><h3>{_e(focus['title'])}</h3>"
                   f"<p>{_e(focus['habit'])}</p></div>" if focus else "")
+    # What to do next: practise the habit before the next game (the training page builds today's session).
+    focus_html += ("<a class='trainnext' href='/training/'><span class='eyebrow'>What to do next</span>"
+                   "<b>Today's training &rarr;</b><small>Positions from your games and from masters' for the habit that keeps "
+                   "costing you. Then see whether it shows in your next games.</small></a>")
     meta = " · ".join(_e(x) for x in (last["date"], last["tc"], f"you had {last['color']}", last.get("opening")) if x)
     return f"""<section class="hero {last['outcome']}">
   <div class="htext">
@@ -359,7 +363,8 @@ def render(loaded: list[dict], prof: dict | None, stories: dict[str, dict], stat
 <h1>Your first review is on its way</h1><p class="headline">Play a game on lichess with the extension on: about five
 minutes after it ends, its story shows up here. Draw an arrow for each move you consider and think out
 loud: the more the review sees, the more it can tell you.</p><div class="cta"><a class="btn play" href="https://lichess.org/">Play on lichess</a>
-<a class="btn ghost" href="https://thoughtcoach.org/play">Tips for your first games</a></div></div></section>{f"<div class='grid'>{waiting}</div>" if waiting else ''}"""
+<a class="btn ghost" href="https://thoughtcoach.org/play">Tips for your first games</a>
+<a class="btn ghost" href="/puzzles/">Meanwhile: thinking puzzles</a></div></div></section>{f"<div class='grid'>{waiting}</div>" if waiting else ''}"""
     last = rows[-1]
     before = [r for r in rows[:-1] if r["moves"] and r.get("acc") is not None]
     # Progress and patterns count rapid and slower games only: in blitz the arrows and words mostly stop.
@@ -480,6 +485,10 @@ figure.hfig { margin:0; } .hfig .brd svg { width:100%; max-width:360px; height:a
   box-shadow:0 18px 40px -18px rgba(0,0,0,.6); }
 .hfig figcaption { text-align:center; color:var(--fg2); font-size:12.5px; margin-top:8px; }
 .focus { border-radius:14px; padding:14px 16px; background:color-mix(in srgb, var(--glow) 12%, var(--card)); border:1px solid color-mix(in srgb, var(--glow) 40%, transparent); }
+.trainnext { display:block; margin-top:12px; border-radius:14px; padding:14px 16px; text-decoration:none; color:var(--fg);
+  background:var(--card); border:2px solid #15781b; } .trainnext:hover { border-color:#2f9e44; }
+.trainnext .eyebrow { display:block; margin:0 0 4px; font-size:11.5px; } .trainnext b { display:block; font-size:17px; }
+.trainnext small { display:block; color:var(--fg2); font-size:13.5px; margin-top:4px; }
 .focus .eyebrow { margin:0 0 4px; font-size:11.5px; } .focus h3 { margin:0 0 4px; font-size:17px; } .focus p { margin:0; color:var(--fg2); font-size:14px; }
 @keyframes rise { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:none; } }
 @keyframes draw { from { stroke-dashoffset:1; } to { stroke-dashoffset:0; } }

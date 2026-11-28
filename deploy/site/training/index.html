@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your training · Thought Coach</title>
+<meta name="description" content="Your personal chess thinking training: what to work on, today's session, positions from your own games, and whether it shows in your next games.">
+<meta name="robots" content="noindex">
+<script>try { var t = localStorage.getItem("tc-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/site.css">
+<style>
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px 20px; margin:0 0 16px; }
+  .card h2 { margin:0 0 6px; font-size:19px; } .card .eb { margin:0 0 4px; font-size:11.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); font-weight:700; }
+  .focus { border:2px solid #15781b; } .focus h2 { font-size:22px; }
+  .why { margin:8px 0 0; padding-left:18px; color:var(--fg2); font-size:15px; } .why li { margin:4px 0; }
+  .row2 { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:12px; } .row2 .btn { min-height:44px; text-decoration:none; }
+  .row2 select { font:inherit; padding:8px 10px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--fg); min-height:44px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; } @media (max-width:760px) { .grid2 { grid-template-columns:1fr; } }
+  .list { list-style:none; margin:8px 0 0; padding:0; display:grid; gap:8px; }
+  .list li { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; font-size:15px; color:var(--fg2); }
+  .list li a { font-weight:600; } .list small { color:var(--muted); }
+  .pat { border-top:1px solid var(--line); padding:12px 0; } .pat:first-of-type { border-top:0; }
+  .pat h3 { margin:0 0 4px; font-size:16px; } .pat p { margin:4px 0; color:var(--fg2); font-size:14.5px; }
+  .tag { display:inline-block; font-size:11.5px; font-weight:700; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--fg2); margin-left:6px; vertical-align:middle; }
+  .tag.solid { border-color:#15781b; color:var(--good); } .tag.early { border-style:dashed; }
+  .rates { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; margin-top:8px; }
+  .rates div { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:8px 10px; font-size:13.5px; color:var(--fg2); }
+  .rates b { display:block; font-size:18px; color:var(--fg); }
+  .filters { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; } .filters select { font:inherit; padding:6px 8px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--fg); min-height:40px; }
+  .hist { width:100%; border-collapse:collapse; font-size:14px; } .hist th, .hist td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  .hist th { color:var(--muted); font-weight:600; } .ok { color:var(--good); font-weight:700; } .no { color:var(--warn); font-weight:700; }
+  .scroll { overflow-x:auto; } .fine { color:var(--muted); font-size:13.5px; } .done { border-color:#15781b; }
+  .filters select, .row2 select { max-width:100%; min-width:0; } .filters { min-width:0; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <nav class="top"><p class="brand"><a href="/"><span class="mark"></span>Thought Coach</a></p><span class="sp"></span>
+    <a class="link" id="nav-games" href="/start" hidden>Your games</a><a class="link" href="/puzzles/">Puzzles</a><a class="link" href="/questions">The four questions</a></nav>
+  <h1>Your training</h1>
+  <p class="lead">Understand a habit in your games, train it on positions from your games and from masters', then see whether it changes
+    in the games you play next.</p>
+  <div id="app"><p class="muted">Loading&hellip;</p></div>
+  <footer>Thought Coach · <a href="/privacy">Privacy</a>: your positions, answers and notes are only shown to you.</footer>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id), app = $('app');
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const pct = (x) => Math.round(x * 100) + '%';
+  const cap = (w) => String(w || '').charAt(0).toUpperCase() + String(w || '').slice(1);
+  const MODE_SKILL = { threats: 'q3', cands: 'candidates', weak: 'q1', piece: 'q2' };  // as the API counts practice
+  const rate = (k, n) => n ? `${k} of ${n} (${pct(k / n)})` : 'none yet';
+  const MODE_NAME = { threats: "Opponent's Resources", cands: 'Candidate Moves', weak: 'Positional Weaknesses', piece: 'Piece Improvement', master: 'Think Like a Master', mixed: 'Mixed Training' };
+  const KIND = { threat: 'Their threat went unanswered', threat_seen: 'Saw their threat, move missed it', dropped: 'Drew the right move, played another',
+    candidates: 'Good move not among your candidates', piece: 'Least active piece', weak: 'A weakness you could use', rushed: 'Critical moment, decided fast' };
+  let TR = null, D = null, DONE = {};
+  const back = encodeURIComponent('/training/');
+  // where each exercise opens in the puzzle trainer (and comes back here)
+  function link(ref) {
+    const [k, id] = ref.split(/:(.*)/s);
+    if (k === 'mine') return `/puzzles/#game/${id}?back=${back}`;
+    if (k === 'pz') { const i = D.puzzles.findIndex(p => p.id === id); return i >= 0 ? `/puzzles/#master/${i + 1}` : null; }
+    if (k === 'dr') { const d = (D.drills || []).find(x => x.id === id); if (!d) return null; const kind = d.kind === 'weakness' ? 'weak' : 'piece';
+      const j = D.drills.filter(x => x.kind === d.kind).indexOf(d); return `/puzzles/#${kind}/${j + 1}`; }
+    if (k === 'sample') return `/puzzles/#sample/${id}`;
+    return null;
+  }
+  function label(ref) {
+    const [k, id] = ref.split(/:(.*)/s);
+    if (k === 'mine') { const p = TR.positions.find(x => x.id === id); return p ? `Your game vs ${p.opponent || '?'}, move ${p.number}` : 'One of your positions (no longer in your set)'; }
+    if (k === 'pz') { const i = D.puzzles.findIndex(p => p.id === id); return i >= 0 ? `Master puzzle #${i + 1}` : 'A master puzzle'; }
+    if (k === 'dr') { const d = (D.drills || []).find(x => x.id === id); return d ? (d.kind === 'weakness' ? 'Weaknesses drill' : 'Worst-piece drill') : 'A drill'; }
+    return 'Sample game position';
+  }
+  const when = (t) => new Date(t * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+  // ---------------------------------------------------------------- today's session
+  // Due ideas first (as the position that trains the same idea), then the focus from your games, then master positions
+  // for the same skill, then one from somewhere else, so it isn't only one kind of position.
+  function session(n) {
+    const out = [], have = new Set(), recent = new Set((TR.attempts || []).filter(a => Date.now() / 1000 - a.t < 3 * 86400).map(a => a.ref));
+    const add = (r) => { if (r && !have.has(r) && out.length < n) { out.push(r); have.add(r); } };
+    for (const d of (TR.due || []).slice(0, Math.ceil(n / 3))) add(d.serve);
+    const f = TR.plan && TR.plan.focus;
+    const mine = (TR.positions || []).filter(p => !f || p.skill === f.key).filter(p => !recent.has('mine:' + p.id));
+    for (const p of mine.slice(0, Math.ceil(2 * n / 5))) add('mine:' + p.id);
+    const mode = f ? f.mode : 'master';
+    const masters = mode === 'weak' || mode === 'piece' ? (D.drills || []).filter(d => d.kind === (mode === 'weak' ? 'weakness' : 'piece')).map(d => 'dr:' + d.id)
+      : D.puzzles.filter(p => mode !== 'threats' || p.threat).map(p => 'pz:' + p.id);
+    for (const r of masters.filter(r => !DONE[r])) { if (out.length >= n - 1) break; add(r); }
+    const other = (TR.positions || []).filter(p => f && p.skill !== f.key && !recent.has('mine:' + p.id)).map(p => 'mine:' + p.id)
+      .concat(D.puzzles.filter(p => !DONE['pz:' + p.id]).map(p => 'pz:' + p.id));
+    if (other.length) add(other[Math.floor(Date.now() / 86400000) % other.length]);
+    for (const r of masters) add(r);
+    return out;
+  }
+  function start(n) {
+    const refs = session(n);
+    try { sessionStorage.setItem('tc-session', JSON.stringify({ refs, t: Date.now() / 1000 })); } catch (e) {}
+    location.href = '/puzzles/#session/1';
+  }
+  function current() { try { const s = JSON.parse(sessionStorage.getItem('tc-session') || 'null'); if (!s || !s.refs) return null;
+    const done = s.refs.filter(r => (TR.attempts || []).some(a => a.ref === r && a.t >= s.t - 1)).length; return { ...s, done }; } catch (e) { return null; } }
+
+  // ---------------------------------------------------------------- the page
+  function signedOut() {
+    app.innerHTML = `<div class="card focus"><h2>Sign in to train on your own games</h2><p>Your training uses positions from your reviewed games, so it
+      needs to know who you are. Signing in uses your lichess account; we never see your lichess password.</p>
+      <div class="row2"><a class="btn primary" href="/api/login?next=/training/">Sign in with lichess</a><a class="btn" href="/puzzles/">Try master puzzles first</a></div></div>
+      ${how()}`;
+  }
+  function how() {
+    return `<div class="card"><h2>How the training works</h2><ul class="why">
+      <li><b>Understand:</b> each review records how you thought at every move: your arrows, what you said, how long you took.</li>
+      <li><b>Train:</b> the habits that keep costing you become exercises, from your own games and from master games.</li>
+      <li><b>Measure:</b> the same habit is counted again in the games you play next, with the numbers it rests on.</li></ul></div>`;
+  }
+  function newcomer() {
+    app.innerHTML = `<div class="card focus"><p class="eb">Getting started</p><h2>Your personal training starts after your first reviews</h2>
+      <p>Positions from your own games appear once a rapid or classical game has been reviewed, and the recommendations get sharper with every game
+      (a habit seen in one game is only a guess). Until then:</p>
+      <ul class="list"><li><a href="/puzzles/#master/1">Think Like a Master</a> <small>the whole process on positions from a master's games, compared with the master's recorded thinking</small></li>
+      <li><a href="/questions">The four questions</a> <small>the habits the training is built on, with a practice position for each</small></li>
+      <li><a href="/start">Record your first game</a> <small>play 10+0 or slower on lichess with the extension on; draw your candidates and think out loud</small></li></ul></div>
+      ${how()}`;
+  }
+  function page() {
+    const f = TR.plan && TR.plan.focus, cur = current(), att = TR.attempts || [];
+    const parts = [];
+    if (cur && cur.done < cur.refs.length) parts.push(`<div class="card done"><h2>Continue today's session</h2><p>${cur.done} of ${cur.refs.length} done.</p>
+      <div class="row2"><a class="btn primary" href="/puzzles/#session/${cur.done + 1}">Continue</a></div></div>`);
+    if (location.hash === '#done' && cur && cur.done >= cur.refs.length) parts.push(`<div class="card done"><h2>Session done</h2><p>${cur.refs.length} positions.
+      ${att.filter(a => cur.refs.includes(a.ref) && a.t >= cur.t - 1 && a.ok).length} solved. Missed ones come back for review in a day, often as a different position that trains the same idea.</p></div>`);
+    if (f) {
+      const ex = (f.examples || []).slice(0, 3).map(id => TR.positions.find(p => p.id === id)).filter(Boolean);
+      parts.push(`<div class="card focus"><p class="eb">What you're working on</p><h2>${esc(f.name)}</h2>
+        <ul class="why">${TR.plan.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+        ${ex.length ? `<p class="fine" style="margin-top:10px">From your games: ${ex.map(p => `<a href="${link('mine:' + p.id)}">vs ${esc(p.opponent || '?')}, move ${p.number}</a>`).join(' · ')}</p>` : ''}
+        <div class="row2"><label for="len" class="fine">Today's session</label><select id="len"><option value="3">3 positions</option><option value="5" selected>5 positions</option><option value="8">8 positions</option></select>
+          <button type="button" class="btn primary" id="go">Start today's training</button></div>
+        <p class="fine">Positions due for review first, then positions from your games for this habit, then master positions for the same question, and one other. No streaks: train when it suits you.</p></div>`);
+    }
+    const due = TR.due || [];
+    const saved = Object.entries(TR.saved || {}).sort((a, b) => b[1].t - a[1].t);
+    parts.push(`<div class="grid2"><div class="card"><h2>Due for review</h2>${due.length ? `<ul class="list">${due.map(d => `<li><a href="${link(d.serve) || '#'}">${esc(label(d.serve))}</a>
+      <small>${esc(d.why)}</small></li>`).join('')}</ul>` : '<p class="fine">Nothing due. A position you miss comes back after 1 day, then 3, 7, 21 and 60 while you keep getting it.</p>'}</div>
+      <div class="card"><h2>Saved</h2>${saved.length ? `<ul class="list">${saved.map(([r, s]) => `<li><a href="${link(r) || '#'}">${esc(label(r))}</a><small>saved ${when(s.t)}</small></li>`).join('')}</ul>`
+      : '<p class="fine">Save a position from its answer screen to come back to it.</p>'}</div></div>`);
+    parts.push(patterns(), carry(), history());
+    app.innerHTML = parts.join('');
+    const go = $('go'); if (go) go.onclick = () => start(+$('len').value);
+    wireHistory();
+  }
+  // The Thinking Profile, as habits to train: each with its evidence, how it went lately and where to practise it.
+  function patterns() {
+    const ws = (TR.plan && TR.plan.ranked) || [];
+    if (!ws.length) return '';
+    const row = (w) => {
+      const [rk, rn] = w.recent || [0, 0], recent = rn ? `it went wrong in ${rk} of ${rn} chances in your last few games` : 'no chances in your last few games';
+      const strength = { solid: 'plenty of evidence', moderate: 'some evidence', early: 'early signal' }[w.strength];
+      const mine = (TR.positions || []).filter(p => p.skill === w.key);
+      // one direction throughout: how often it went wrong, yours and the strong players' reference
+      const what = `${cap(w.label)}: ${w.more_is_better ? w.n - w.bad : w.bad} of ${w.n}, across ${w.games} games. It went wrong ${pct(w.bad / w.n)} of the time`;
+      return `<div class="pat"><h3>${esc(w.name)}<span class="tag ${w.strength}">${strength}</span></h3>
+        <p>${esc(what)}${w.reference != null ? ` (strong players: about ${pct(w.reference)})` : ''}. Lately ${recent}.</p>
+        ${w.practised ? `<p>Practised ${w.practised} time${w.practised === 1 ? '' : 's'} in the last two weeks, ${w.solved} solved.</p>` : ''}
+        <p><a href="/puzzles/#${w.mode === 'master' ? 'master' : w.mode}/1">${esc(MODE_NAME[w.mode] || 'Practise')}</a>${mine.length ? ` · <a href="${link('mine:' + mine[0].id)}">${mine.length} position${mine.length === 1 ? '' : 's'} from your games</a>` : ''}</p></div>`;
+    };
+    return `<div class="card"><h2>Your thinking patterns</h2><p class="fine">From your rapid and classical reviews, most worth training first. A count is what your
+      recorded thinking showed: a move you thought of but didn't draw or say isn't in it. Habits seen in only one game rank lower, so one bad game can't decide your focus.</p>
+      ${ws.map(row).join('')}</div>`;
+  }
+  // Practice and games, side by side: what you practised, and the same habit in the games before and since.
+  function carry() {
+    const ts = TR.transfer || [];
+    if (!ts.length) return `<div class="card"><h2>Is it showing in your games?</h2><p class="fine">Once you've practised a habit, this compares your games before
+      your first exercise on it with the games since.</p></div>`;
+    const row = (t) => {
+      const [kb, nb, gb] = t.before, [ka, na, ga] = t.since, up = t.more_is_better;
+      const solved = (TR.attempts || []).filter(a => (a.skill || MODE_SKILL[a.mode] || '') === t.skill), ok = solved.filter(a => a.ok).length;
+      const say = !t.enough ? `Too few games to compare yet (${gb} before, ${ga} since: at least 3 of each).`
+        : (up ? ka / na > kb / nb : ka / na < kb / nb) ? 'Better in your games since. That can be the practice, or other things: it is a comparison, not proof.'
+        : 'Not better in your games yet.';
+      return `<div class="pat"><h3>${esc(t.name)}</h3><div class="rates">
+        <div><b>${t.exercises}</b>exercises since ${esc(t.since_day)}</div><div><b>${solved.length ? pct(ok / solved.length) : '-'}</b>solved in exercises</div>
+        <div><b>${nb ? pct((up ? nb - kb : kb) / nb) : '-'}</b>went wrong in your games before (${up ? nb - kb : kb} of ${nb}, ${gb} games)</div>
+        <div><b>${na ? pct((up ? na - ka : ka) / na) : '-'}</b>went wrong in your games since (${up ? na - ka : ka} of ${na}, ${ga} games)</div></div><p>${say}</p></div>`;
+    };
+    return `<div class="card"><h2>Is it showing in your games?</h2><p class="fine">Four different things, kept apart: how much you practised, how you did on the exercises,
+      what your recorded thinking showed in real games, and (not shown here) your results. Fewer mistakes in recorded thinking after practice is encouraging, not proof the practice caused it.</p>
+      ${ts.map(row).join('')}</div>`;
+  }
+  // Every exercise you've done: filter by habit or game, see repeated tries side by side.
+  function history() {
+    const att = (TR.attempts || []).slice().reverse();
+    if (!att.length) return `<div class="card"><h2>History</h2><p class="fine">Nothing yet. Every position you finish while signed in shows up here.</p></div>`;
+    const skills = [...new Set(att.map(a => a.skill).filter(Boolean))], games = [...new Set(att.filter(a => a.ref.startsWith('mine:')).map(a => a.ref.slice(5).split('-')[0]))];
+    const NAME = Object.fromEntries((TR.weaknesses || []).map(w => [w.key, w.name]));
+    return `<div class="card"><h2>History</h2><div class="filters">
+      <select id="fs"><option value="">Every habit</option>${skills.map(s => `<option value="${esc(s)}">${esc(NAME[s] || s)}</option>`).join('')}</select>
+      <select id="fg"><option value="">Every source</option><option value="master">Master positions</option>${games.map(g => `<option value="${esc(g)}">Your game ${esc(g)}</option>`).join('')}</select>
+      <select id="fo"><option value="">All results</option><option value="miss">Missed</option><option value="bare">No recorded thinking</option></select></div>
+      <div class="scroll"><table class="hist"><thead><tr><th>When</th><th>Position</th><th>Result</th><th>Your thinking</th><th>Tries</th></tr></thead><tbody id="hrows"></tbody></table></div></div>`;
+  }
+  function wireHistory() {
+    const body = $('hrows'); if (!body) return;
+    const draw = () => {
+      const fs = $('fs').value, fg = $('fg').value, fo = $('fo').value, seenRef = new Set(), rows = [];
+      for (const a of (TR.attempts || []).slice().reverse()) {
+        if (seenRef.has(a.ref)) continue;
+        if (fs && a.skill !== fs) continue;
+        if (fg === 'master' && a.ref.startsWith('mine:')) continue;
+        if (fg && fg !== 'master' && !a.ref.startsWith('mine:' + fg + '-')) continue;
+        if (fo === 'miss' && a.ok) continue;
+        const bare = !(a.arrows || []).length && !(a.circles || []).length && !a.note;
+        if (fo === 'bare' && !bare) continue;
+        seenRef.add(a.ref);
+        const tries = (TR.attempts || []).filter(x => x.ref === a.ref);
+        const thinking = bare ? '<span class="fine">none recorded</span>' : [(a.arrows || []).length && `${a.arrows.length} arrow${a.arrows.length === 1 ? '' : 's'}`,
+          (a.circles || []).length && `${a.circles.length} marked square${a.circles.length === 1 ? '' : 's'}`, a.note && `“${esc(a.note.slice(0, 80))}”`].filter(Boolean).join(' · ');
+        rows.push(`<tr><td>${when(a.t)}</td><td><a href="${link(a.ref) || '#'}">${esc(label(a.ref))}</a></td>
+          <td class="${a.ok ? 'ok' : 'no'}">${a.ok ? '&#10003;' : '&#10007;'} ${esc(a.grade || (a.ok ? 'solved' : 'missed'))}</td><td>${thinking}</td>
+          <td>${tries.map(x => x.ok ? '<span class="ok">&#10003;</span>' : '<span class="no">&#10007;</span>').join(' ')}</td></tr>`);
+        if (rows.length >= 200) break;
+      }
+      body.innerHTML = rows.join('') || '<tr><td colspan="5" class="fine">Nothing matches.</td></tr>';
+    };
+    for (const id of ['fs', 'fg', 'fo']) $(id).onchange = draw;
+    draw();
+  }
+
+  const get = (u) => fetch(u, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  Promise.all([get('/api/training'), fetch('/puzzles/set/puzzles.json', { cache: 'no-cache' }).then(r => r.json()).catch(() => ({ puzzles: [], drills: [] })), get('/api/puzzles/status')])
+    .then(([tr, d, status]) => {
+      D = d; const out = new Set((status && status.withdrawn) || []); D.puzzles = (D.puzzles || []).filter(p => !out.has(p.id)); D.drills = (D.drills || []).filter(x => !out.has(x.id));
+      if (!tr || !tr.signed_in) return signedOut();
+      TR = tr; $('nav-games').hidden = false; $('nav-games').href = `/u/${encodeURIComponent(tr.id)}/`;
+      for (const a of tr.attempts || []) DONE[a.ref] = true;
+      if (!(tr.positions || []).length && !(tr.weaknesses || []).length) return newcomer();
+      page();
+    });
+})();
+</script>
+</body>
+</html>

@@ -272,6 +272,7 @@
     <button class="menu-btn" type="button" aria-expanded="false" aria-controls="navlinks" aria-label="Menu" onclick="var n=this.closest('nav'), o=n.classList.toggle('open'); this.setAttribute('aria-expanded', o)"><span></span><span></span><span></span></button>
     <span class="navlinks" id="navlinks">
     <a class="link" id="nav-games" href="/start" hidden>Your games</a>
+    <a class="link" id="nav-train" href="/training/" hidden>Training</a>
     <a class="link" href="/sample/">Sample review</a>
     <a class="link" href="/puzzles/">Puzzles</a>
     <a class="link" href="/questions">The four questions</a>
@@ -562,6 +563,7 @@ fetch('/api/me').then((r) => r.json()).then((me) => {
   document.getElementById('cta').innerHTML =
     `<a class="btn primary" href="${me.home}">Your games</a><a class="btn" href="/sample/">Sample review</a>`;
   const g = document.getElementById('nav-games'); g.href = me.home; g.hidden = false;
+  document.getElementById('nav-train').hidden = false;
 }).catch(() => {});
 </script>
 </body>

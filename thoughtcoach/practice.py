@@ -19,7 +19,7 @@ import html
 import chess
 import chess.svg
 
-from .fmt import game_url, pct
+from .fmt import game_url, home_url, pct
 
 MIN_LOSS = 0.05  # the move cost at least this much win chance
 PER_GAME = 2
@@ -103,8 +103,11 @@ def section(games: list[dict], focus: str | None = None) -> str:
             f"<details data-kind='{p['kind']}'><summary>Show the answer</summary><p>{html.escape(p['a'])}</p>"
             f"<p class='pl'><a href='https://lichess.org/analysis/standard/{html.escape(fen_url)}?color={side}' target='_blank' "
             f"rel='noopener'>Analyse on lichess</a> · <a href='{html.escape(game_url(p['game']))}'>From this game, move {p['move']}</a></p>"
-            f"</details></div>")
-    return (f"<section class='practice'><h2>Practice from your own games</h2><p class='cap'>Positions where your thinking "
+            f"</details><a class='pplay' href='/puzzles/#game/{html.escape(p['game'])}-{p['ply']}?back={html.escape(home_url())}'>"
+            f"Practise it on the board</a></div>")
+    return (f"<section class='practice'><h2>Practice from your own games</h2><p class='cap'><a href='/training/'>Your training</a>: "
+            f"today's session, positions due for review and your history. <a href='/puzzles/#mine/1'>My Mistakes</a>: all your positions "
+            f"on the board.</p><p class='cap'>Positions where your thinking "
             f"slipped, as the question that would have caught it{' (your current focus first)' if FOR_FOCUS.get(focus or '') else ''}. "
             f"Think before you open the answer. Whether it helps shows in your next games, under Your progress.</p>"
             f"<div class='pgrid'>{''.join(cards)}</div></section>"
@@ -121,4 +124,5 @@ CSS = """
 .practice .pqq { font-weight:600; margin:10px 0 6px; }
 .practice details summary { cursor:pointer; color:var(--accent, #3987e5); font-weight:600; }
 .practice details p { margin:6px 0 0; color:var(--fg2); } .practice .pl { font-size:13px; }
+.practice .pplay { display:inline-block; margin-top:8px; font-weight:600; font-size:14px; }
 """

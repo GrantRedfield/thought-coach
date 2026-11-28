@@ -25,6 +25,7 @@ from __future__ import annotations
 import html
 import json
 import re
+import urllib.parse
 
 import chess
 import chess.pgn
@@ -45,6 +46,7 @@ VOICE_KINDS = {"rosy", "worry_held", "gloomy", "gave_up", "inner", "tide"}  # mo
 BLUE, DARK_BLUE, GREEN, RED, ORANGE, PURPLE = "#3c78d8", "#1f4fa8", "#15781b", "#c0392b", "#eb6834", "#7b2cbf"
 
 ACCENT = {  # card background accents, by kind
+    "try": "#15781b",
     "intro": "#2a78d6", "masters": "#5f3dc4", "turning": "#d9480f", "trust": "#e8590c", "threat": "#c92a2a", "threat_seen": "#2b8a3e",
     "weak_made": "#e67700", "weak_found": "#2b8a3e", "weak_missed": "#e67700", "worst": "#7048e8",
     "worst_named": "#2b8a3e", "insight": "#0c8599", "strike": "#f08c00", "decided": "#c92a2a", "clock": "#495057",
@@ -125,6 +127,7 @@ def _beat(kind, ply, score, eyebrow, title, body, quote=None, board=None, arrows
             "arrows": [a for a in arrows if a], "fill": fill or {}, "stat": stat, "frames": frames or []}
 
 
+MAX_TRIES = 2  # moments offered as an exercise before their card
 MOVE_LABEL = re.compile(r"\b(\d+)\.(\.\.)?\s?([KQRBNO][^\s,;:()]*|[a-h][^\s,;:()]*)")
 MAX_ANIMATED = 4
 
@@ -969,6 +972,14 @@ def build(report: dict, analysis: dict, thinking: dict | None, game: chess.pgn.G
     # A study chapter to go deeper, for cards whose position a lichess course teaches.
     studies.attach(beats, lambda b: chess.Board(b["fen"]) if b.get("fen")
                    else c.boards[b["ply"] - 1] if 0 < b["ply"] <= len(c.boards) else None)
+    # At most two of the moments are offered as an exercise first: your own costly decisions, with time to think
+    # (the same positions the training picks, so the link finds them).
+    from .training import MIN_LOSS
+    tries = []
+    for b in beats:
+        m = c.by_ply.get(b.get("ply"))
+        if m and m.get("fen") and not c.in_tt(m) and (m.get("wp_loss") or 0) >= MIN_LOSS and b["ply"] not in tries:
+            tries.append(b["ply"])
     worst = max((m for m in c.moves if m["mistake"]), key=lambda m: m["wp_loss"], default=None)
     decided_by = _label(worst["ply"], worst["move_san"]) if one and worst else None
     g = report["game"]
@@ -990,7 +1001,8 @@ def build(report: dict, analysis: dict, thinking: dict | None, game: chess.pgn.G
             "moves_with_thoughts": report["summary"].get("moves_with_thoughts", 0), "beats": beats,
             "curve": curve, "focus": focus(c, history), "orientation": c.me, "decided_by": decided_by,
             "type": classify(analysis, g), "voice": voice_card(c), "plies": _plies(c), "last_focus": (history or {}).get("last_focus"),
-            "voice_off": report.get("voice") == "off",
+            "voice_off": report.get("voice") == "off", "tries": tries[:MAX_TRIES],
+            "try_fen": {ply: c.by_ply[ply]["fen"] for ply in tries[:MAX_TRIES]},
             "truths": [{"head": f["head"], "body": f["body"], "sure": f["sure"], "n": f["n"], "good": f["good"]}
                        for f in (history or {}).get("truths", [])], "games": (history or {}).get("games")}
 
@@ -1143,6 +1155,29 @@ VOICE_HINT = ("<p class='body' style='opacity:.75;font-size:.9em'>Voice was off 
               "thinking.</p>")
 
 
+def try_slide(story: dict, b: dict, player: str | None, index: int) -> str:
+    """'Before you read on: what would you play here?' The position before the move, no arrows, and a way to practise
+    it in the puzzle trainer (which brings you back to this card) or to skip straight to the explanation."""
+    fen = (story.get("try_fen") or {}).get(b["ply"]) or b.get("fen")
+    if not fen:
+        return ""
+    board = chess.Board(fen)
+    svg = _board_svg({"fen": fen, "arrows": [], "fill": {}}, chess.WHITE if story.get("color") != "black" else chess.BLACK)
+    pid = f"{story['id']}-{b['ply']}"
+    back = urllib.parse.quote(game_url(story["id"], story=True) + f"/#s{index + 1}", safe="/")
+    url = f"/puzzles/#{'sample' if player else 'game'}/{pid}?back={back}"
+    side = "White" if board.turn == chess.WHITE else "Black"
+    # the same parts, in the same order, as a moment's card (so it lays out like one); "tryslide" keeps the words
+    # addressed to the reader when the page is retold in the third person
+    return (f"<p class='eyebrow tryslide'>Before you read on</p><h2 class='tryslide'>{side} to play. What would you play here?</h2>"
+            f"<div class='visual'><div class='board'>{svg}</div></div>"
+            "<p class='body tryslide'>Find two candidate moves worth calculating, and what the opponent wants, then choose. "
+            "The next card shows what happened.</p>"
+            f"<p class='tried tryslide' data-ref='{'sample' if player else 'mine'}:{_e(pid)}' hidden></p>"
+            f"<div class='end tryslide'><a class='practise' href='{_e(url)}'>Practise this position</a>"
+            "<button type='button' class='skip'>Skip to the explanation</button></div>")
+
+
 def render(story: dict, player: str | None = None) -> str:
     """`player`: whose game this is when it isn't the reader's own (the public sample): told in the third person."""
     slides = []
@@ -1170,6 +1205,8 @@ def render(story: dict, player: str | None = None) -> str:
     if story.get("voice"):
         slides.append(("voice", _voice_slide(story)))
     for i, b in enumerate(story["beats"], 1):
+        if b["ply"] in (story.get("tries") or []):
+            slides.append(("try", try_slide(story, b, player, len(slides))))
         meta = f"<span hidden class='meta' data-ply='{b['ply']}'></span>"
         board = _frames_svg(b, o) if b.get("frames") else _board_svg(b, o)
         stat = f"<div class='stat'>{_e(b['stat'])}</div>" if b.get("stat") else ""
@@ -1225,7 +1262,7 @@ def render(story: dict, player: str | None = None) -> str:
 <script>{JS}{MOVES_JS}</script></body></html>"""
     if player:
         from .coach import third_html
-        page = third_html(page)
+        page = third_html(page, keep=("habit", "tryslide"))  # the exercise speaks to the reader
     return page
 
 
@@ -1370,6 +1407,7 @@ blockquote { margin:0; padding:10px 14px; border-left:3px solid var(--accent); b
 .lastfocus span { display:block; font-size:12.5px; color:#ffffffa6; margin-bottom:2px; } .lastfocus b { color:#fff; }
 .curve circle { fill:#f08c00; stroke:#0b0b0c; stroke-width:2; } .curve text { fill:#fff; font-size:14px; font-weight:700; text-anchor:middle; }
 .end { display:flex; flex-wrap:wrap; gap:10px; margin-top:8px; position:relative; z-index:5; }
+.tried { margin:12px 0 0; padding:10px 14px; border-radius:12px; background:#ffffff1a; font-size:15px; }
 .end a, .end button { font:inherit; font-size:15px; color:#000; background:#fff; border:0; border-radius:999px; padding:10px 16px;
   text-decoration:none; cursor:pointer; } .end button { background:#ffffff26; color:#fff; }
 .bars { position:absolute; top:12px; left:12px; right:48px; display:flex; gap:4px; z-index:4; }
@@ -1426,6 +1464,13 @@ JS = """
   next.onclick = () => { next.classList.remove('invite'); show(i + 1); };
   const replay = document.querySelector('.replay');
   if (replay) replay.onclick = () => show(0);
+  document.querySelectorAll('.skip').forEach(b => b.onclick = () => show(i + 1));
+  // back from practising a position: what you chose there, and straight to that card
+  document.querySelectorAll('.tried').forEach(t => { try { const r = JSON.parse(sessionStorage.getItem('tc-tried:' + t.dataset.ref) || 'null');
+    if (r && r.san) { t.textContent = `You chose ${r.san} when you practised it (${r.grade}). The next card shows what happened in the game.`; t.hidden = false;
+      const nx = t.closest('.slide').nextElementSibling, inner = nx && nx.querySelector('.inner');  // and on the card it explains
+      if (inner) { const c = document.createElement('p'); c.className = 'tried'; c.textContent = `You chose ${r.san} here (${r.grade}). This is what happened in the game.`; inner.prepend(c); } } } catch (e) {} });
+  const hs = /^#s([0-9]+)$/.exec(location.hash); if (hs) setTimeout(() => show(+hs[1]), 0);
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !fb.hidden) { closeFb(); return; }
     if (busy(e)) return;
