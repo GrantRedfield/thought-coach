@@ -17,6 +17,10 @@
   .switch input:checked { background:var(--good); }
   .switch input:checked::after { left:21px; }
   .switch input:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .sharing { margin-top:12px; } .sharing summary { cursor:pointer; padding:6px 0; } .sharing .note { margin-top:10px; }
+  .ready { font-weight:800; color:var(--good); font-size:18px; margin:4px 0 10px; }
+  ul.dos { margin:8px 0 14px; padding-left:20px; display:grid; gap:6px; }
+  .fairplay { border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:10px; padding:10px 14px; font-weight:700; }
 </style>
 </head>
 <body>
@@ -39,37 +43,30 @@
     computer, because that's where you play with arrows. <b>Not at your desktop? <a href="/puzzles/">Start with thinking puzzles</a></b>:
     they work on a phone, with no extension. You can also sign in here now and finish on your computer, or look at
     <a href="/sample/">an example review</a> first.</p>
+  <p id="mobile-copy" hidden><button class="btn" type="button" id="copy-setup">Copy the setup link for your computer</button></p>
 
   <ol class="steps">
     <li id="s-signin" class="now">
-      <h2>Sign in with lichess <span class="chip ok" id="who" hidden></span></h2>
+      <h2>Connect your lichess account <span class="chip ok" id="who" hidden></span></h2>
       <div id="signin-todo">
-        <p>So your reviews are yours. Lichess only tells us your username: we never see your password
-          and get no access to your account.</p>
-        <a class="btn primary" href="/api/login">Sign in with lichess</a>
-      </div>
-      <div class="note" id="titled" hidden>
-        <p style="margin:0 0 6px"><b>You're a titled player (<span id="title"></span>).</b> Your rapid and classical reviews help set
-          Thought Coach's master benchmarks: your habit rates are pooled with other strong players', and you are never named,
-          quoted, or shown individually. <a href="/research">How the benchmarks work</a></p>
-        <label class="switch"><input type="checkbox" id="bench" checked> <span>Count my games in the master benchmarks</span></label>
-      </div>
-      <div class="note" id="pz-share" hidden>
-        <p style="margin:0 0 6px"><b>Puzzles from players' games.</b> A position from a game you review can become a
-          <a href="/puzzles/">puzzle</a> for other players. It's anonymous: only the position, the clock and the engine's answer,
-          credited as "a Thought Coach player's game" with a rating range. Never your username, a link to the game, your
-          arrows, your words or your voice. It's on unless you switch it off. <a href="/privacy#puzzles">More on this</a></p>
-        <label class="switch"><input type="checkbox" id="pz-on" checked> <span>Let positions from my games become puzzles</span></label>
+        <p>So your recorded games and reviews belong to you. Reviews are <b>private by default</b>: only you can open them
+          unless you choose to share one. Lichess only tells us your username; you sign in on lichess itself, so we never see
+          your password and get no access to your account.</p>
+        <a class="btn primary" href="/api/login?next=/start">Connect lichess</a>
       </div>
     </li>
 
     <li id="s-ext" class="later">
-      <h2>Add the extension to Chrome <span class="chip ok" id="ext-ok" hidden>Installed</span></h2>
+      <h2>Add Thought Coach to your browser <span class="chip ok" id="ext-ok" hidden>Installed</span></h2>
+      <p class="alert" id="ext-unsup" hidden>This browser can't run the extension. Thought Coach records in Chrome, Edge or
+        Brave on a computer. Open this page there to finish setting up; <a href="/puzzles/">thinking puzzles</a> and the
+        <a href="/sample/">sample review</a> work here.</p>
       <div id="ext-todo">
-        <p>It records your arrows, piece pickups and voice on lichess, and sends the game here when it's over.
-          Works in Chrome, Edge, Brave and other Chromium browsers on a computer.</p>
+        <p>The extension records <b>your own</b> thinking inputs on lichess: the arrows you draw, the pieces you pick up and,
+          if you switch it on, your voice. It sends the game here when lichess says it's over. It never shows anything during a game.</p>
         <div class="row" id="store-row" hidden><a class="btn primary" id="store-btn" href="#" target="_blank" rel="noopener">Add to Chrome</a>
-          <span class="muted"><small>Free, from the Chrome Web Store. Then come back to this tab: it ticks itself off.</small></span></div>
+          <span class="muted"><small>Free, from the Chrome Web Store (works in Chrome, Edge and Brave). Then come back to this
+          tab: it ticks itself off.</small></span></div>
         <details id="manual"><summary class="muted" id="manual-sum">Install by hand instead</summary>
         <ol class="how">
           <li><a class="btn primary" href="/thoughtcoach-extension.zip" download>Download the extension</a>
@@ -82,42 +79,58 @@
         </ol>
         <p class="muted" id="dev-note"><small>The extension is <a href="https://github.com/GrantRedfield/thought-coach">open source</a>: you can read every line it runs.</small></p>
         </details>
+        <p class="muted" id="ext-help"><small>Installed it but this step hasn't ticked off? Make sure the extension is switched on
+          in your browser's extensions page, then <a href="#" id="recheck2">check again</a>.</small></p>
       </div>
-    </li>
-
-    <li id="s-connect" class="later">
-      <h2>Connect it to your account <span class="chip ok" id="conn-ok" hidden>Connected</span></h2>
-      <p id="conn-msg">Happens by itself once you're signed in and the extension is installed.</p>
+      <p id="conn-msg" class="muted" hidden></p>
+      <p class="alert" id="ext-other" hidden></p>
     </li>
 
     <li id="s-voice" class="later">
-      <h2>Your voice <span class="chip ok" id="voice-chip">On</span></h2>
-      <p><b>Arrows only</b> already give a full review: the candidates you weighed, the threats you drew, and the good moves
-        that weren't on your list. <b>Voice</b> adds the lines you calculate, your evaluations and how you feel, so the review
-        can show the exact moment your thinking turned. It's on by default and optional: Chrome asks for your microphone the
-        first time, you can switch it off here at any time, and the audio is deleted once it's turned into text. Talking
-        while you play feels odd for a game or two, then natural.</p>
+      <h2>Choose how to record <span class="chip ok" id="voice-chip">Voice on</span></h2>
+      <p><b>Draw arrows as you consider moves</b>, the way you already do on lichess: that alone gives a full review (the
+        candidates you weighed, the threats you drew, the good moves that weren't on your list). <b>Thinking out loud is
+        optional</b>: it adds the lines you calculate and how you judged them. Chrome asks for your microphone at your first game,
+        and the audio is deleted once it's turned into text.</p>
       <label class="switch" id="voice-row" hidden><input type="checkbox" id="voice-on" checked>
         <span id="voice-label">Record my voice while I play</span></label>
       <p class="muted" id="voice-old" hidden><small>Switch it on or off in the extension: click the Thought Coach icon in
         Chrome's toolbar (under the puzzle piece) and tick or untick <i>Record my voice while I play</i>.</small></p>
       <p class="muted" id="voice-wait"><small>You can switch it on or off here once the extension is installed, or any
         time from the extension's icon.</small></p>
+      <details class="sharing" id="sharing" hidden><summary><b>Sharing</b> <span class="muted">&middot; on by default, switch off any time</span></summary>
+        <div class="note" id="titled" hidden>
+          <p style="margin:0 0 6px"><b>You're a titled player (<span id="title"></span>).</b> Your rapid and classical reviews help set
+            Thought Coach's master benchmarks: your habit rates are pooled with other strong players', and you are never named,
+            quoted, or shown individually. <a href="/research">How the benchmarks work</a></p>
+          <label class="switch"><input type="checkbox" id="bench" checked> <span>Count my games in the master benchmarks</span></label>
+        </div>
+        <div class="note" id="pz-share" hidden>
+          <p style="margin:0 0 6px"><b>Puzzles from players' games.</b> A position from a game you review can become a
+            <a href="/puzzles/">puzzle</a> for other players: only the position, the clock and the engine's answer, credited as
+            "a Thought Coach player's game" with a rating range. Never your username, a link to the game, your arrows, your words
+            or your voice. Switching it off stops new positions being used. <a href="/privacy#puzzles">More on this</a></p>
+          <label class="switch"><input type="checkbox" id="pz-on" checked> <span>Let positions from my games become puzzles</span></label>
+        </div>
+      </details>
     </li>
 
     <li id="s-play" class="later">
-      <h2>Play a game</h2>
-      <p>Play a rapid or classical game on lichess (10+0 or slower) as you normally would. Nothing appears during the game. The more you draw and say, the more
-        the review can tell you: <a href="/play">how to get the most out of your first games</a>.</p>
-      <div class="tips">
-        <div class="tip"><b>Ask the four questions</b>Their threat, the weaknesses, your two or three candidates, the piece doing least: the order strong players use. Answer them with arrows, circles or out loud. <a href="/questions">What to ask</a></div>
-        <div class="tip"><b>Think out loud</b>Say the lines you calculate, what you think of the position, how you feel. If voice is on, Chrome asks for the microphone at the first game: allow it.</div>
-        <div class="tip"><b>Then wait a few minutes</b>Your review is ready about five minutes after the game ends. You'll get a notification.</div>
-      </div>
-      <p class="muted"><small>Fair play: nothing is shown during your game (no moves, evaluations or hints). The review starts only after
-        lichess says the game is over. <a href="/privacy#fair-play">More</a></small></p>
+      <h2 id="play-h">Play your first game</h2>
+      <p class="ready" id="ready" hidden>You're ready to record your first game.</p>
+      <p>Start with a <b>casual 15+10 game</b> (or anything 10+0 or slower) so there's time to think. Then:</p>
+      <ul class="dos">
+        <li><b>Play normally.</b> Nothing appears during the game.</li>
+        <li><b>Draw arrows</b> for the moves you're considering and for what your opponent wants, as ideas come up.</li>
+        <li><b>Think out loud</b> if voice is on: the lines you calculate, what you make of the position.</li>
+        <li><b>Don't try to record every thought.</b> The ideas behind your decisions are enough.</li>
+        <li><b>Come back here</b> after the game: your review is ready a few minutes after lichess says it's over.</li>
+      </ul>
+      <p class="fairplay">No live analysis. No move suggestions. Coaching happens after your game. <a href="/privacy#fair-play">Fair play</a></p>
       <div class="row"><a class="btn primary" href="https://lichess.org/" target="_blank" rel="noopener">Play on lichess</a>
         <a class="btn" id="games-btn" href="#" hidden>Your games</a></div>
+      <p class="muted"><small>New to recording your thinking? <a href="/play">How to get the most out of your first games</a> &middot;
+        <a href="/questions">the four questions</a></small></p>
     </li>
   </ol>
   <p class="muted" id="danger" hidden><small><a href="/privacy">Privacy</a> &middot;
@@ -147,11 +160,16 @@
       : 'Sign-in didn\'t work. Please try again.';
   }
 
-  if (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) $('mobile-note').hidden = false;
+  if (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) { $('mobile-note').hidden = false; $('mobile-copy').hidden = false; }
   function mark(id, state) { $(id).className = state; }
 
+  // Chromium browsers on a computer run the extension; Firefox and Safari don't (phones get their own note).
+  const phone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+  const unsupported = !phone && (/Firefox\//.test(navigator.userAgent) || (/Safari\//.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent)));
+
   function render() {
-    const signed = me.signed_in, installed = !!ext, connected = installed && signed && ext.user === me.id;
+    const signed = me.signed_in, installed = !!ext, linked = installed && signed && ext.user === me.id;
+    const other = installed && signed && ext.user && ext.user !== me.id;  // linked to a different lichess account
     mark('s-signin', signed ? 'done' : 'now');
     $('signin-todo').hidden = signed;
     if (signed) { $('who').hidden = false; $('who').textContent = me.name; }
@@ -163,36 +181,44 @@
     if (signed && me.title) { $('title').textContent = me.title; $('bench').checked = !!me.benchmark; }
     $('pz-share').hidden = !(signed && me.puzzles);
     if (signed && me.puzzles) $('pz-on').checked = me.puzzles.on;
+    $('sharing').hidden = !(signed && (me.title || me.puzzles));
 
-    mark('s-ext', installed ? 'done' : signed ? 'now' : 'later');
-    $('ext-todo').hidden = installed;
+    // 2: install, then link (automatic once signed in); one status line, never "installed" and "sign in" at once
+    mark('s-ext', linked ? 'done' : (signed && !unsupported) ? 'now' : 'later');
+    $('ext-unsup').hidden = !unsupported;
+    $('ext-todo').hidden = installed || unsupported;
     $('ext-ok').hidden = !installed;
-    if (installed) $('ext-ok').textContent = `Installed · ${ext.version}`;
+    if (installed) $('ext-ok').textContent = linked ? `Installed · linked to ${me.name}` : `Installed · ${ext.version}`;
+    $('conn-msg').hidden = !installed || linked || !!other;
+    $('conn-msg').textContent = !signed ? 'Connect your lichess account (step 1) and the extension links itself to it.'
+      : 'Linking the extension to your account…';
+    $('ext-other').hidden = !other;
+    if (other) $('ext-other').innerHTML = `The extension is linked to another lichess account (${ext.user}). <a href="#" id="relink">Link it to ${me.name} instead</a>.`;
 
-    mark('s-connect', connected ? 'done' : signed && installed ? 'now' : 'later');
-    $('conn-ok').hidden = !connected;
-    $('conn-msg').textContent = connected
-      ? `The extension sends your games to ${me.name}'s account.`
-      : signed && installed ? 'Connecting…' : 'Happens by itself once you\'re signed in and the extension is installed.';
-    // voice: optional, switched here (extension 0.8.11 on) or from the extension's popup
-    mark('s-voice', installed ? 'done' : 'later');
+    // 3: how to record; voice optional, switched here or from the extension's icon
+    mark('s-voice', linked ? 'done' : 'later');
     const canSwitch = installed && typeof ext.voice === 'boolean';
     $('voice-row').hidden = !canSwitch;
     $('voice-old').hidden = !installed || canSwitch;
     $('voice-wait').hidden = installed;
     if (canSwitch) {
       $('voice-on').checked = ext.voice;
-      $('voice-chip').textContent = ext.voice ? 'On' : 'Off';
-      $('voice-chip').className = ext.voice ? 'chip ok' : 'chip';
-    }
-    mark('s-play', connected ? 'now' : 'later');
+      $('voice-chip').textContent = ext.voice ? 'Voice on' : 'Arrows only';
+      $('voice-chip').className = 'chip ok';
+    } else $('voice-chip').hidden = true;
 
-    if (signed && installed && !connected && !connecting) {
-      connecting = true;
-      window.postMessage({ tc: 'site', type: 'connect', key: me.key, user: me.id, name: me.name,
-        home: me.home, server: location.origin }, location.origin);
-    }
+    // 4: ready
+    mark('s-play', linked ? 'now' : 'later');
+    $('ready').hidden = !linked;
+
+    if (signed && installed && !linked && !other && !connecting) link();
   }
+  function link() {
+    connecting = true;
+    window.postMessage({ tc: 'site', type: 'connect', key: me.key, user: me.id, name: me.name,
+      home: me.home, server: location.origin }, location.origin);
+  }
+  document.addEventListener('click', (e) => { if (e.target && e.target.id === 'relink') { e.preventDefault(); link(); } });
 
   // The extension answers on this page (its content script runs on thoughtcoach.org only).
   window.addEventListener('message', (e) => {
@@ -222,7 +248,11 @@
     me.puzzles = (await r.json()).puzzles;
   }
   $('pz-on').onchange = (e) => savePuzzleSharing({ on: e.target.checked }, () => { e.target.checked = !e.target.checked; });
-  $('recheck').onclick = (e) => { e.preventDefault(); location.reload(); };
+  $('recheck').onclick = $('recheck2').onclick = (e) => { e.preventDefault(); location.reload(); };
+  $('copy-setup').onclick = async () => {
+    try { await navigator.clipboard.writeText(location.origin + '/start'); $('copy-setup').textContent = 'Copied: open it on your computer ✓'; }
+    catch (err) { $('copy-setup').textContent = location.origin + '/start'; }
+  };
   $('voice-on').onchange = (e) => window.postMessage({ tc: 'site', type: 'voice', on: e.target.checked }, location.origin);
   $('copy-ext').onclick = async () => {
     try { await navigator.clipboard.writeText('chrome://extensions'); $('copy-ext').textContent = 'Copied ✓'; } catch (err) {}

@@ -68,6 +68,16 @@
   @keyframes pulse { 0%, 100% { box-shadow:0 10px 30px -8px var(--glow); } 50% { box-shadow:0 10px 44px 0 var(--glow); } }
   .ready p.muted { margin-top:12px; }
   body.done .progress-only { display:none; } body.done .ready { display:block; }
+  body.firstrev .ready { display:none; } .first { text-align:left; padding:22px 4px 6px; } .first [hidden] { display:none !important; }
+  .first h2 { font-size:clamp(24px, 3.6vw, 34px); margin:4px 0 14px; }
+  .fi-card { border:1px solid var(--line); border-radius:14px; padding:14px 16px; margin:0 0 12px; background:color-mix(in srgb, var(--glow) 8%, transparent); }
+  .fi-card small { display:block; color:var(--muted); font-size:13px; font-weight:700; letter-spacing:.02em; }
+  .fi-card b { display:block; font-size:20px; margin:4px 0 6px; } .fi-card p { margin:0; color:var(--fg2); line-height:1.5; }
+  .fi-focus { border-left:4px solid var(--good); background:transparent; }
+  .fi-row { display:flex; flex-wrap:wrap; gap:10px; margin:16px 0 22px; }
+  .fi-row .btn.primary { background:var(--glow); border-color:var(--glow); }
+  .fi-next { margin-top:8px; } ol.fi-tour { margin:8px 0 0; padding-left:22px; display:grid; gap:8px; color:var(--fg2); line-height:1.45; }
+  ol.fi-tour b { color:var(--fg); margin-right:6px; }
   .err { display:none; } body.error .err { display:block; } body.error .progress-only { display:none; }
   @media (max-width:820px) { .top, .mid { grid-template-columns:1fr; } }
   @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
@@ -95,6 +105,23 @@
         <p class="sub" id="ready-sub">The moments that decided your game, and one thing to focus on next time.</p>
         <a class="btn primary" id="story-btn" href="#">&#9654; Watch your game story</a>
         <p class="muted"><small id="auto">Opening it in 6 seconds · <a href="#" id="stay">stay here</a></small></p>
+      </div>
+      <div class="first" id="first" hidden>
+        <p class="eyebrow">Your first thinking insight</p>
+        <h2 id="fi-h">One moment from your game</h2>
+        <div class="fi-card" id="fi-moment"><small id="fi-eb"></small><b id="fi-title"></b><p id="fi-body"></p></div>
+        <div class="fi-card fi-focus"><small id="fi-flabel">What to practise next</small><b id="fi-ftitle"></b><p id="fi-habit"></p></div>
+        <div class="fi-row"><a class="btn primary" id="fi-story" href="#">&#9654; Watch your game story</a>
+          <a class="btn" id="fi-practise" href="#" hidden>Practise this position</a></div>
+        <p class="eyebrow fi-next">What's in your review</p>
+        <ol class="fi-tour">
+          <li><b>Game Story</b> The moments that decided this game, in a couple of minutes. Start here.</li>
+          <li><b>Thinking Report</b> Your recorded ideas move by move, set against the engine's, and one habit to work on.
+            <a id="fi-report" href="#">Open</a></li>
+          <li><b>Deep Analysis</b> Every move: the engine's lines, your clock, and your arrows and words.</li>
+          <li><b>Thinking Profile and Training</b> These grow as you record more games: your patterns across games, and practice
+            built from your own positions. <a href="/training/">Training</a></li>
+        </ol>
       </div>
       <div class="err"><p class="alert" id="err-text">The review didn't finish.</p></div>
     </section>
@@ -289,6 +316,8 @@
     document.body.classList.add('done');
     const story = s.story || `/u/${user}/games/${gid}/story`;
     $('story-btn').href = story;
+    // A player's first review: lead with one insight and a short tour, and let them read (no automatic jump).
+    if (s.first && s.insight && firstReview(story)) return;
     let n = 6, stop = false;
     $('stay').onclick = (e) => { e.preventDefault(); stop = true; $('auto').textContent = 'Take your time.'; };
     const t = setInterval(() => {
@@ -296,6 +325,35 @@
       n -= 1; $('auto').firstChild.textContent = `Opening it in ${n} second${n === 1 ? '' : 's'} · `;
       if (n <= 0) { clearInterval(t); location.href = story; }
     }, 1000);
+  }
+
+  function firstReview(story) {
+    const ins = s.insight, f = ins.focus || {}, m = ins.moment;
+    if (!f.title && !m) return false;
+    document.body.classList.add('firstrev');
+    $('first').hidden = false;
+    $('fi-story').href = story;
+    $('fi-report').href = s.dashboard || `/u/${user}/games/${gid}`;
+    if (ins.thin) {  // too little recorded thinking to judge it: say so, and what to record next time
+      $('fi-h').textContent = 'Your game was recorded';
+      $('fi-moment').hidden = true;
+      $('fi-flabel').textContent = 'Before the thinking comparison';
+      $('fi-ftitle').textContent = f.title || 'Show more of your thinking';
+      $('fi-habit').textContent = [f.why, f.habit].filter(Boolean).join(' ');
+      return true;
+    }
+    if (m) {
+      $('fi-eb').textContent = m.eyebrow || '';
+      $('fi-title').textContent = m.title || '';
+      $('fi-body').textContent = m.body || '';
+      if (m.ply) {
+        $('fi-practise').hidden = false;
+        $('fi-practise').href = `/puzzles/#game/${encodeURIComponent(gid)}-${m.ply}?back=${encodeURIComponent(story)}`;
+      }
+    } else $('fi-moment').hidden = true;
+    $('fi-ftitle').textContent = f.title || '';
+    $('fi-habit').textContent = f.habit || '';
+    return true;
   }
 
   // Count the time left down between status updates.

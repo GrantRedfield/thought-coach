@@ -171,7 +171,29 @@ def review_one(s3, data: str, site: str, user: str, gid: str) -> None:
     except Exception:  # noqa: BLE001
         traceback.print_exc()
     _strip_audio(s3, data, user, gid, path)
-    _status(s3, site, user, gid, "done", finished_at=time.time())
+    _status(s3, site, user, gid, "done", finished_at=time.time(), **first_insight(out, gid))
+
+
+INSIGHT_KINDS = ("turning", "threat", "dropped", "candidates", "piece", "weak")  # the story's key-moment cards, best first
+
+
+def first_insight(out: Path, gid: str) -> dict:
+    """For the review-ready page: whether this is the player's first review, and the one moment and focus to lead
+    with (from the story just written). Kept in the private status file, so only the player sees it."""
+    try:
+        story = json.loads((out / f"{gid}.story.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    first = sum(1 for _ in out.glob("*.story.json")) <= 1
+    beats = [b for b in story.get("beats") or [] if b.get("kind") in INSIGHT_KINDS]
+    beats.sort(key=lambda b: INSIGHT_KINDS.index(b["kind"]))
+    focus = story.get("focus") or {}
+    moment = beats[0] if beats else None
+    return {"first": first, "insight": {
+        "moment": {k: moment.get(k) for k in ("kind", "ply", "eyebrow", "title", "body")} if moment else None,
+        "focus": {k: focus.get(k) for k in ("key", "title", "habit", "why")},
+        "thin": focus.get("key") == "input",  # too little recorded thinking to judge: say so, don't invent a weakness
+    }}
 
 
 def training_one(s3, data: str, user: str, out: Path | None = None, games: Path | None = None,

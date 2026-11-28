@@ -32,6 +32,7 @@ import chess.pgn
 import chess.svg
 
 from .critical import _said
+from .coach import human_tc
 from .gametype import classify
 from .strike import EXPLAIN as STRIKE_EXPLAIN
 from . import ahead, bayes, masters, studies, timing, tone
@@ -741,9 +742,12 @@ def _thin_input(c: Ctx) -> str | None:
     if len(calm) < INPUT_MIN_MOVES or n >= INPUT_SHARE * len(calm):
         return None
     if not n:
-        return "No arrows or words came through this game, so only your moves could be judged, not your thinking."
-    return (f"Only {n} of your {len(calm)} moves had an arrow or words behind them, so most of your thinking "
-            f"this game went unchecked.")
+        return ("Your game was recorded, but no arrows or words came through, so there weren't enough recorded ideas "
+                "for a thinking comparison: only your moves could be reviewed. Next game, draw an arrow for each move "
+                "you're seriously considering when a position needs a real decision.")
+    return (f"Your game was recorded, but only {n} of your {len(calm)} moves had an arrow or words behind them: not "
+            f"enough recorded ideas for a detailed thinking comparison. Next game, draw your two or three candidates "
+            f"whenever a position needs a real decision.")
 
 
 def aagaard_causes(c: Ctx) -> dict[str, list]:
@@ -1196,7 +1200,7 @@ def render(story: dict, player: str | None = None) -> str:
         lead = f"The numbers are the {n} moments ahead."
     else:
         lead = "Nothing stood out enough for its own card."
-    slides.append(("intro", f"""<p class='eyebrow'>{_e(story['tc'] or '')} · you had {_e(story['color'])} · {_e(story['result'])}</p>
+    slides.append(("intro", f"""<p class='eyebrow'>{_e(human_tc(story['tc']))} · you had {_e(story['color'])} · {_e(story['result'])}</p>
 <h1>{_e(story['me'])}<span>vs</span>{_e(story['them'])}</h1>
 <p class='verdict'>{verdict}</p>{_type_tag(story.get('type'))}<div class='visual wide'>{_curve_svg(story['curve'], marks)}</div>
 <p class='lead'>Your win chance, move by move. {lead}</p>

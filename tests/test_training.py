@@ -77,3 +77,21 @@ def test_export_reuses_the_engine_scores_and_reports_what_it_left_out():
     out = training.export([g], {}, {}, None, old)  # no engine needed: both were scored before
     assert [(p["id"], p["kind"]) for p in out["positions"]] == [("a-22", "candidates")]  # picked again, scores reused
     assert out["dropped"] == [{"id": "a-24", "why": "the evaluation is unstable between searches"}]
+
+
+def test_first_review_leads_with_one_moment_and_the_focus(tmp_path):
+    import json
+    from thoughtcoach.worker import first_insight
+    story = {"focus": {"key": "candidates", "title": "Checks first", "habit": "Run through checks.", "why": "At 29. b5 ..."},
+             "beats": [{"kind": "insight", "ply": 10, "eyebrow": "e", "title": "You read the plan", "body": "b"},
+                       {"kind": "turning", "ply": 57, "eyebrow": "The turning point", "title": "29. b5", "body": "42% to 2%."}]}
+    (tmp_path / "g1.story.json").write_text(json.dumps(story), encoding="utf-8")
+    out = first_insight(tmp_path, "g1")
+    assert out["first"] and out["insight"]["moment"]["ply"] == 57 and out["insight"]["focus"]["title"] == "Checks first"
+    assert not out["insight"]["thin"]
+    (tmp_path / "g0.story.json").write_text(json.dumps(story), encoding="utf-8")
+    assert first_insight(tmp_path, "g1")["first"] is False  # a second review: no introduction
+    story["focus"]["key"] = "input"  # too little recorded thinking: say so rather than judge
+    (tmp_path / "g1.story.json").write_text(json.dumps(story), encoding="utf-8")
+    assert first_insight(tmp_path, "g1")["insight"]["thin"] is True
+    assert first_insight(tmp_path, "missing") == {}

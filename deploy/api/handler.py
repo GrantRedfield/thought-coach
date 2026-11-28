@@ -301,19 +301,29 @@ def challenge(verifier: str) -> str:
     return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
 
 
-RETURN_TO = {"/puzzles/"}  # pages sign-in may come back to (anything else goes to the games page or setup)
+# Pages sign-in may come back to, with the place on them (#master/8, #mine/3, ...): only these, so the link can't send
+# anyone off the site. Anything else goes to the player's games page, or setup for a new player.
+RETURN_TO = re.compile(r"^(/(puzzles|training)/(#[A-Za-z0-9/_:.-]{0,80})?|/start)$")
 
 
 def login(event: dict) -> dict:
     state, verifier = secrets.token_urlsafe(16), secrets.token_urlsafe(48)
-    back = (event.get("queryStringParameters") or {}).get("next")
-    if back in RETURN_TO:
-        verifier += "." + back
+    back = (event.get("queryStringParameters") or {}).get("next") or ""
+    # the way back rides in the cookie beside the PKCE verifier, never in it (lichess checks the verifier exactly)
+    back = base64.urlsafe_b64encode(back.encode()).decode().rstrip("=") if RETURN_TO.match(back) else ""
     origin = _origin(event)
     query = urllib.parse.urlencode({
         "response_type": "code", "client_id": origin.split("//", 1)[1], "redirect_uri": f"{origin}/api/callback",
         "code_challenge_method": "S256", "code_challenge": challenge(verifier), "state": state})
-    return redirect(f"{LICHESS}/oauth?{query}", [_cookie("tc_oauth", f"{state}.{verifier}", "/api", 600)])
+    return redirect(f"{LICHESS}/oauth?{query}", [_cookie("tc_oauth", f"{state}.{verifier}.{back}", "/api", 600)])
+
+
+def _back(raw: str) -> str:
+    try:
+        back = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)).decode()
+    except (ValueError, UnicodeDecodeError):
+        return ""
+    return back if RETURN_TO.match(back) else ""
 
 
 def _lichess(path: str, token: str | None = None, data: dict | None = None, method: str | None = None) -> dict:
@@ -331,6 +341,7 @@ def callback(event: dict) -> dict:
     q = event.get("queryStringParameters") or {}
     state, _, verifier = cookies(event).get("tc_oauth", "").partition(".")
     verifier, _, back = verifier.partition(".")
+    back = _back(back)
     clear = _cookie("tc_oauth", "", "/api", 0)
     if q.get("error"):
         return redirect("/start?signin=cancelled", [clear])
@@ -354,7 +365,7 @@ def callback(event: dict) -> dict:
     get_or_create_user(uid, name or uid, account.get("title"))  # lichess title: GM, IM, ... (public)
     # Players with reviews go straight to their games (latest story up front); new ones to setup.
     has_games = s3.list_objects_v2(Bucket=SITE, Prefix=f"status/{uid}/", MaxKeys=1).get("KeyCount", 0) > 0
-    return redirect(back if back in RETURN_TO else f"/u/{uid}/" if has_games else "/start",
+    return redirect(back or (f"/u/{uid}/" if has_games else "/start"),
                     [clear, _cookie("tc_session", make_session(uid), "/", SESSION_DAYS * 86400)])
 
 

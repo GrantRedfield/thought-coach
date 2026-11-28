@@ -19,6 +19,7 @@ from . import profile
 from .gametype import classify
 from . import bayes, donate, habits, practice, splits, timing
 from .fmt import ACCURACY_EXPLAIN, acc, accuracy, game_url, went
+from .coach import human_tc
 
 RECENT = 5  # "your form": the last few games against the ones before
 
@@ -289,7 +290,7 @@ def cards(rows: list[dict], statuses: dict[str, dict]) -> str:
         out.append(f"""<a class='gcard {r['outcome']}' href='{_e(game_url(r['id']))}'>
 <p class='gtop'><span class='res'>{res}</span><b>vs {_e(r['opp'])}</b><span class='gdate'>{_e(r['date'] or '')}</span></p>{_type_chip(r.get('type'))}
 {_spark(r['curve'])}
-<p class='gmeta'>{_e(r['tc'] or '')} · {_e(r['color'])} · {r['costly']} costly · {acc(r.get('acc'))} accuracy</p>
+<p class='gmeta'>{_e(human_tc(r['tc']))} · {_e(r['color'])} · {r['costly']} costly · {acc(r.get('acc'))} accuracy</p>
 <span class='gplay' data-href='{_e(game_url(r['id'], story=True))}'>&#9654; story</span></a>""")
     return "".join(out)
 

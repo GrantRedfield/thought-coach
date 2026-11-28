@@ -53,7 +53,7 @@ def test_a_game_with_little_thinking_shown_asks_for_more_first():
     r = report(moves, {"missed_candidate": {"wp_lost": 0.30}})
     r["summary"]["moves_with_thoughts"] = 2
     s = story.build(r, {"moves": []}, None, None)
-    assert s["focus"]["key"] == "input" and "Only 2 of your 13 moves" in s["focus"]["why"]
+    assert s["focus"]["key"] == "input" and "only 2 of your 13 moves" in s["focus"]["why"] and "not enough recorded ideas" in s["focus"]["why"]
     assert "How to show your thinking" in story.render(s)
     r["summary"]["moves_with_thoughts"] = 6  # enough to judge: back to what cost the most
     assert story.build(r, {"moves": []}, None, None)["focus"]["key"] == "candidates"

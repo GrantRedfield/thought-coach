@@ -410,7 +410,8 @@ def test_new_player_starts_from_their_lichess_puzzle_rating(api, monkeypatch):
 
 def test_sign_in_can_return_to_the_puzzles(api):
     r = api.handler(event("GET", "/api/login", query={"next": "/puzzles/"}), None)
-    assert r["cookies"][0].split(";")[0].endswith("./puzzles/")
+    import base64
+    assert r["cookies"][0].split(";")[0].endswith("." + base64.urlsafe_b64encode(b"/puzzles/").decode().rstrip("="))
     r2 = api.handler(event("GET", "/api/login", query={"next": "https://evil.example/"}), None)
     assert "evil" not in r2["cookies"][0]
 
@@ -463,3 +464,49 @@ def test_a_puzzle_problem_report_is_kept_for_published_puzzles_only(api, monkeyp
     bad = api.handler(event("POST", "/api/feedback", {"kind": "puzzle", "id": "nope-1", "reason": "two_answers"}), None)
     assert bad["statusCode"] == 400
     assert api.handler(event("POST", "/api/feedback", {"kind": "puzzle", "id": PUZZLE["id"], "reason": "spam"}), None)["statusCode"] == 400
+
+
+def test_sign_in_comes_back_to_the_puzzle(api, monkeypatch):
+    import urllib.parse as up
+    r = api.handler(event("GET", "/api/login", query={"next": "/puzzles/#master/8"}), None)
+    cookie = r["cookies"][0].split(";")[0]
+    state, verifier, back = cookie.split("=", 1)[1].split(".")
+    sent = up.parse_qs(up.urlparse(r["headers"]["Location"]).query)
+    assert sent["code_challenge"][0] == api.challenge(verifier)  # the verifier lichess checks is untouched
+    seen = {}
+
+    def fake_lichess(path, token=None, data=None, method=None):
+        if data:
+            seen["verifier"] = data["code_verifier"]
+        return {"access_token": "t"} if path == "/api/token" and method is None else {"id": "puzzler", "username": "Puzzler"}
+
+    monkeypatch.setattr(api, "_lichess", fake_lichess)
+    r = api.handler(event("GET", "/api/callback", cookies=[cookie], query={"code": "c", "state": state}), None)
+    assert r["headers"]["Location"] == "/puzzles/#master/8" and seen["verifier"] == verifier
+    for nxt in ("/training/", "/training/#mine/2"):
+        c = api.handler(event("GET", "/api/login", query={"next": nxt}), None)["cookies"][0].split(";")[0]
+        st = c.split("=", 1)[1].split(".")[0]
+        assert api.handler(event("GET", "/api/callback", cookies=[c], query={"code": "c", "state": st}), None)["headers"]["Location"] == nxt
+
+
+def test_sign_in_never_returns_off_the_site(api, monkeypatch):
+    monkeypatch.setattr(api, "_lichess", lambda path, token=None, data=None, method=None:
+                        {"access_token": "t"} if path == "/api/token" and method is None else {"id": "puzzler", "username": "P"})
+    for nxt in ("//evil.example/", "https://evil.example/puzzles/", "/u/someone/", "/puzzles/\r\nX: y", "/puzzles/#<script>"):
+        c = api.handler(event("GET", "/api/login", query={"next": nxt}), None)["cookies"][0].split(";")[0]
+        st = c.split("=", 1)[1].split(".")[0]
+        assert api.handler(event("GET", "/api/callback", cookies=[c], query={"code": "c", "state": st}), None)["headers"]["Location"] == "/start"
+    # a hand-made cookie can't smuggle an address in either
+    import base64
+    bad = base64.urlsafe_b64encode(b"//evil.example/").decode().rstrip("=")
+    r = api.handler(event("GET", "/api/callback", cookies=[f"tc_oauth=st.v.{bad}"], query={"code": "c", "state": "st"}), None)
+    assert r["headers"]["Location"] == "/start"
+
+
+def test_sign_in_from_setup_comes_back_to_setup(api, monkeypatch):
+    monkeypatch.setattr(api, "_lichess", lambda path, token=None, data=None, method=None:
+                        {"access_token": "t"} if path == "/api/token" and method is None else {"id": "puzzler", "username": "P"})
+    for nxt, want in (("/start", "/start"), ("/start/../u/x/", "/start"), ("/startx", "/start")):
+        c = api.handler(event("GET", "/api/login", query={"next": nxt}), None)["cookies"][0].split(";")[0]
+        st = c.split("=", 1)[1].split(".")[0]
+        assert api.handler(event("GET", "/api/callback", cookies=[c], query={"code": "c", "state": st}), None)["headers"]["Location"] == want
