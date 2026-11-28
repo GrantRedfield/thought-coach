@@ -40,7 +40,10 @@
   .pzcta .ic { flex:none; width:40px; height:40px; border-radius:10px; display:grid; place-items:center; background:#15781b; color:#fff; font-size:22px; }
   .pzcta span { color:var(--muted); font-size:13.5px; line-height:1.4; } .pzcta b { display:block; font-size:15.5px; color:var(--fg); }
   .pzcta .go { margin-left:auto; flex:none; font-weight:700; color:var(--accent); white-space:nowrap; }
-  .exlabel { font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:0 0 8px; text-align:center; }
+  .exlabel { font-size:clamp(17px, 2vw, 20px); font-weight:800; line-height:1.25; color:var(--fg); margin:0 0 4px; text-align:center; text-wrap:balance; }
+  .exdesc { font-size:14px; color:var(--fg2); margin:0 auto 12px; text-align:center; max-width:52ch; line-height:1.45; }
+  .exnext { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin:14px 0 0; }
+  .exnext .btn { min-height:44px; }
   .top2.solo { grid-template-columns:1fr; }
   .novideo { display:flex; gap:7px; align-items:center; justify-content:center; margin:10px 0 0; font-size:13.5px; color:var(--fg2); }
   .novideo b { color:var(--fg); }
@@ -294,8 +297,11 @@
       <p class="mobnote">Recording your games needs a desktop browser. On your phone, try the puzzles and explore the sample review and the research.</p>
     </section>
     <section class="example">
-      <p class="exlabel">Two real moments, reviewed</p>
+      <p class="exlabel">See how Thought Coach turns your thinking into a chess lesson.</p>
+      <p class="exdesc">Watch how recorded ideas, moves, and optional voice commentary become actionable post-game coaching.</p>
       <div id="example-card"></div>
+      <div class="exnext"><a class="btn primary" href="/puzzles/#daily" data-ev="daily_puzzle">Try a Thinking Puzzle</a>
+        <a class="btn" href="/sample/">Explore a Game Review</a><a class="btn" href="/start" data-ev="get_started">Get Started</a></div>
       <p class="novideo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.5 6H15a2 2 0 0 1 2 2v2.5l4-2.5v8"/><path d="M15 15v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2"/></svg><span><b>No camera or video needed</b>: just your arrows, and your voice if you like.</span></p>
     </section>
   </div>
