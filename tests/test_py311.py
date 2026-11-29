@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 @pytest.mark.skipif(sys.version_info < (3, 12), reason="f-string tokens need Python 3.12+ to inspect")
 def test_f_strings_work_on_python_311():
     problems = []
-    for path in sorted((ROOT / "thoughtcoach").glob("*.py")):
+    # the API file too: it runs on a newer Python in production, but these tests import it on 3.11
+    for path in sorted((ROOT / "thoughtcoach").glob("*.py")) + sorted((ROOT / "deploy" / "api").glob("*.py")):
         stack = []
         for tok in tokenize.generate_tokens(io.StringIO(path.read_text(encoding="utf-8")).readline):
             name = tokenize.tok_name[tok.type]

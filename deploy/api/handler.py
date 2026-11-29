@@ -1548,7 +1548,7 @@ def puzzle_quality_rows(esc) -> str:
                      f"<td>{opened}</td><td>{answered}{f' · {ok} right' if answered else ''}</td>"
                      f"<td>{f'{left / opened:.0%}' if opened else ''}</td>"
                      f"<td>{esc(', '.join(f'{sans.get(u, u)} ×{n}' for n, u in wrong))}</td>"
-                     f"<td>{(str(round(r['r'])) + (' (measured)' if r.get('n', 0) >= CALIBRATED else ' (too few tries)') + f' · {r.get('solved', 0)} of {r.get('n', 0)} solved') if r.get('n') else ''}</td>"
+                     f"<td>{(str(round(r['r'])) + (' (measured)' if r.get('n', 0) >= CALIBRATED else ' (too few tries)') + ' · ' + str(r.get('solved', 0)) + ' of ' + str(r.get('n', 0)) + ' solved') if r.get('n') else ''}</td>"
                      f"<td>{esc(' · '.join(f'{k2}: {n}' for k2, n in said.items()))}</td>"
                      f"<td>{esc(v.get('verdict') or '')}<br>{buttons}</td></tr>"))
     rows.sort(key=lambda t: -t[0])
