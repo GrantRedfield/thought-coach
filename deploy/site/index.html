@@ -243,6 +243,12 @@
   }
   @media (max-width:640px) {
     body { padding-top:12px; }
+    /* phones: the title, the video and its three next steps; the rest of the top (said again by the video and the
+       buttons, or by the setup page) stays on larger screens */
+    .hero .eyebrow, .hero .sub2, .hero #cta, .hero .trustline, .hero .pzcta, .hero .mobnote,
+    .exlabel, .exdesc, .novideo { display:none; }
+    .hero h1 br { display:none; }  /* the desktop line break makes ragged lines here: let the lines balance */
+    main .hero h1 { text-wrap:balance; margin-bottom:22px; }
     main.wide nav.top { margin-bottom:8px; position:relative; flex-wrap:nowrap; }
     .menu-btn { display:grid; gap:5px; align-content:center; justify-items:center; width:44px; height:44px; padding:0; border-radius:10px;
       background:transparent; border:1px solid var(--line); cursor:pointer; }
@@ -284,7 +290,7 @@
   <div class="top2">
     <section class="hero">
       <p class="eyebrow">Your personal chess thinking coach</p>
-      <h1>Review how you <em>think</em>,<br>not just what you played.</h1>
+      <h1>Review how you <em>think</em>, <br>not just what you played.</h1>
       <p class="sub2">Discover the thinking habits costing you games. Thought Coach analyzes your recorded thoughts, candidate moves,
         and decisions to uncover blind spots that traditional game review cannot see.</p>
       <div class="row" id="cta">
@@ -298,7 +304,7 @@
       <p class="mobnote">Recording your games needs a desktop browser. On your phone, try the puzzles and explore the sample review and the research.</p>
     </section>
     <section class="example">
-      <p class="exlabel">See how Thought Coach works in two minutes.</p>
+      <p class="exlabel">See how Thought Coach works in about a minute.</p>
       <p class="exdesc">Discover how your recorded thinking becomes actionable chess coaching, and how thinking puzzles help you practice better decisions.</p>
       <div id="example-card"></div>
       <div class="exnext"><a class="btn primary" href="/puzzles/#daily" data-ev="daily_puzzle">Try a Thinking Puzzle</a>
