@@ -20,3 +20,16 @@ def test_a_sceptical_prior_keeps_tiny_samples_modest():
 
 def test_prob_above():
     assert abs(prob_above(4, 5, 0.5) - 0.890625) < 1e-6
+
+
+def test_prior_comparison_holds_at_the_edges():
+    # Both rates at 100% (or 0%): the weight piles up against the edge, and a plain sum used to lose it
+    # (10 of 10 against 8 of 8 came out as 0.14). Checked against 400,000 samples.
+    assert abs(prob_greater_prior(10, 10, 8, 8, sceptic(1.0)) - 0.508) < 0.005
+    assert abs(prob_greater_prior(20, 20, 24, 24, sceptic(1.0)) - 0.490) < 0.005
+    assert abs(prob_greater_prior(0, 12, 0, 30, sceptic(0.0)) - 0.542) < 0.005
+    assert abs(prob_greater_prior(0, 4, 4, 39, sceptic(4 / 43)) - 0.246) < 0.005
+    # the same counts on both sides are a coin flip, and swapping the sides gives the complement
+    assert abs(prob_greater_prior(7, 7, 7, 7, sceptic(1.0)) - 0.5) < 1e-9
+    a, b = prob_greater_prior(33, 36, 44, 48, sceptic(0.9)), prob_greater_prior(44, 48, 33, 36, sceptic(0.9))
+    assert abs(a + b - 1) < 1e-9

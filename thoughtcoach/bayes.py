@@ -92,16 +92,23 @@ def prob_greater(k1: int, n1: int, k2: int, n2: int) -> float:
 def prob_greater_prior(k1: int, n1: int, k2: int, n2: int, prior: tuple[float, float]) -> float:
     """P(rate 1 > rate 2) with a shared Beta(a0, b0) prior (any strength): a sceptical prior pulls
     both rates toward the same value, so a handful of moves can't look like a sure thing.
-    Numerical: the integral of f1(x) * F2(x) over [0, 1]."""
+    Numerical: the integral of F2 dF1 over [0, 1], summed over cells as (F1's exact increase) x (F2's average).
+    Using F1's increase rather than its density keeps all of rate 1's weight even when it piles up against 0% or
+    100% (10 of 10 with a prior near 100%: the density is infinite at the edge and a plain sum loses most of it).
+    The cells shrink geometrically toward both edges for the same reason, and the upper edge is measured from 1
+    (1 - x) so nothing is lost to rounding. Swapping the two rates gives exactly 1 minus the answer."""
     a0, b0 = prior
     a1, b1, a2, b2 = k1 + a0, n1 - k1 + b0, k2 + a0, n2 - k2 + b0
-    steps, total = 400, 0.0
-    lb = _lbeta(a1, b1)
-    for i in range(steps):
-        x = (i + 0.5) / steps
-        pdf = math.exp((a1 - 1) * math.log(x) + (b1 - 1) * math.log(1 - x) - lb)
-        total += pdf * beta_cdf(x, a2, b2) / steps
+    cdfs = [(0.0, 0.0)] + [(beta_cdf(e, a1, b1), beta_cdf(e, a2, b2)) for e in _EDGE]
+    cdfs += [(beta_cdf(x, a1, b1), beta_cdf(x, a2, b2)) for x in _MIDDLE]
+    cdfs += [(1 - beta_cdf(e, b1, a1), 1 - beta_cdf(e, b2, a2)) for e in reversed(_EDGE)] + [(1.0, 1.0)]
+    total = sum((f1 - e1) * (f2 + e2) / 2 for (e1, e2), (f1, f2) in zip(cdfs, cdfs[1:]))
     return min(1.0, max(0.0, total))
+
+
+# the grid for prob_greater_prior: distances from an edge, 1e-40 up to 0.01, then even steps across the middle
+_EDGE = [10 ** (-j / 3) for j in range(120, 5, -1)]
+_MIDDLE = [0.01 + i * 0.005 for i in range(1, 196)]
 
 
 def sceptic(rate: float, strength: float = 8.0) -> tuple[float, float]:

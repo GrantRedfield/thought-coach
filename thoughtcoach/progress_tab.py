@@ -11,7 +11,9 @@ evidence supports it; under ui.MIN_LIMITED positions on either side nothing is c
 
 from __future__ import annotations
 
+import calendar
 import html
+import re
 
 from . import bayes, habits, style, ui
 from .fmt import game_url
@@ -89,6 +91,8 @@ def question_trends(games: list[dict]) -> list[dict]:
             rolling.append(k / n if n >= 4 else None)
         enough = min(na, nb) >= ui.MIN_LIMITED
         p = (bayes.prob_greater_prior(ka, na, kb, nb, bayes.sceptic((ka + kb) / (na + nb))) if enough else None)
+        if p is not None and (ka * nb == kb * na or (p > 0.5) != (ka * nb > kb * na)):
+            p = 0.5  # never claim a direction the counts themselves don't show (the same rate on both sides is no change)
         out.append({"key": key, "title": title, "label": label, "recent": (ka, na), "before": (kb, nb), "p": p,
                     "limited": min(na, nb) < ui.MIN_STRONG, "games": len(per[-RECENT:]), "rolling": rolling})
     return out
@@ -123,6 +127,35 @@ def questions(games: list[dict]) -> str:
            f"A trend needs more than {RECENT} rapid games: you have {n}. Until then, the counts so far.")
     return (f"<section class='pquestions'><h2>The four questions</h2><p class='cap'>{cap}</p>"
             f"<div class='pqgrid'>{''.join(_question_card(t) for t in trends)}</div></section>")
+
+
+def moved(trends: list[dict]) -> dict | None:
+    """The one question whose change is best supported (up or down), or None when nothing moved clearly."""
+    clear = [t for t in trends if t["p"] is not None and (t["p"] >= bayes.LIKELY or t["p"] <= 1 - bayes.LIKELY)]
+    return max(clear, key=lambda t: abs(t["p"] - 0.5), default=None)
+
+
+def played_ms(g: dict) -> int | None:
+    """When a game was played, as epoch milliseconds (UTC), from "2026.11.17 20:43:21" or just the date."""
+    m = re.match(r"(\d{4})\D(\d\d)\D(\d\d)(?:\D+(\d\d):(\d\d):(\d\d))?", str(g.get("played") or ""))
+    if not m:
+        return None
+    try:
+        return calendar.timegm(tuple(int(x or 0) for x in m.groups())) * 1000
+    except (ValueError, OverflowError):
+        return None
+
+
+def visit_games(games: list[dict]) -> list[dict]:
+    """What the "since your last visit" panel counts in the browser: per game, when it was played and how many of
+    its moves have an arrow or words."""
+    out = []
+    for g in games:
+        t = played_ms(g)
+        if t is not None:
+            k, n = habits._shown(g)
+            out.append({"t": t, "k": k, "n": n})
+    return out
 
 
 # ---------------------------------------------------------------- the style map over time
@@ -314,6 +347,15 @@ CSS = """
   color:var(--c-good); background:color-mix(in srgb, var(--c-good) 16%, transparent); }
 .pmiles li.streak .pmi { color:var(--c-action); background:color-mix(in srgb, var(--c-action) 16%, transparent); }
 .pmiles li b { display:block; font-size:14.5px; line-height:1.35; } .pmiles li small { display:block; margin-top:2px; font-size:12.5px; color:var(--muted); }
+.since { position:relative; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px 18px 16px; margin:0 0 16px; }
+.since .peyebrow { margin:0 34px 10px 0; font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--fg2); font-weight:600; }
+.since .sx { position:absolute; top:6px; right:6px; width:36px; height:36px; border:0; border-radius:50%; background:none; color:var(--muted);
+  font-size:20px; line-height:1; cursor:pointer; } .since .sx:hover, .since .sx:focus-visible { color:var(--fg); background:var(--line); outline:none; }
+.since .srows { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap:12px 22px; }
+.since .sr { display:grid; gap:2px; align-content:start; min-width:0; } .since .sr .l { font-size:12.5px; color:var(--fg2); }
+.since .sr b { font-size:16px; line-height:1.3; } .since .sr .s { font-size:12.5px; color:var(--muted); line-height:1.4; }
+.since .sr .s.good { color:var(--c-good); } .since .sr .s.caution { color:var(--c-caution); } .since .sr .s.bad { color:var(--c-bad); }
+.since .sgo { display:flex; flex-wrap:wrap; gap:10px; margin:14px 0 0; }
 .pempty { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 20px; color:var(--fg2); max-width:640px; }
 .pempty b { display:block; color:var(--fg); font-size:17px; margin-bottom:4px; }
 """

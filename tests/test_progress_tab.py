@@ -85,3 +85,31 @@ def test_current_focus_leads_and_says_when_it_has_no_games_yet():
     new = home.focus_lead(items, {"focus": {"key": "q3", "title": "Ask: what does my opponent want?"}})
     assert "no rapid or classical game with it yet" in new and "Insufficient evidence" in new
     assert home.focus_lead(items, {}) == ""
+
+
+def test_since_your_last_visit_carries_what_the_browser_needs():
+    focus = {"key": "candidates", "title": "Find a second candidate"}
+    games = [_game(f"a{i}", q4=(3, 10)) for i in range(6)] + [_game(f"b{i}", q4=(8, 10), shown=(19, 20)) for i in range(5)]
+    for i, g in enumerate(games):
+        g["played"] = f"2026.11.{10 + i:02d} 20:00:00"
+    stories = {g["id"]: {"focus": focus} for g in games[5:]}
+    items = home.habits.compute(games, stories)
+    page = home.since_visit(games, [], items, stories["b4"])
+    assert page.startswith("<section class='since' hidden")  # the page's script decides whether there's news to show
+    assert pt.played_ms(games[0]) == 1794340800000 and "&quot;t&quot;:1794340800000" in page
+    assert "&quot;k&quot;:19,&quot;n&quot;:20" in page  # moves with an arrow or words, per game
+    assert "Find a second candidate" in page and "Improving" in page
+    assert "What are my candidate moves?" in page and "80%, was 30%" in page and "40 of 50 in your last 5 games" in page
+    assert "games in a row with an arrow or words" in page and "/training/" in page
+    assert "considered" not in page
+
+
+def test_since_your_last_visit_says_when_nothing_moved_and_needs_dated_games():
+    games = [_game(f"a{i}") for i in range(11)]
+    assert home.since_visit(games, [], [], None) == ""  # no dates: the browser couldn't tell what's new
+    for i, g in enumerate(games):
+        g["played"] = f"2026.11.{10 + i:02d}"
+    page = home.since_visit(games, [], [], None)
+    assert pt.moved(pt.question_trends(games)) is None and "Nothing moved clearly" in page
+    assert "Your focus" not in page
+    assert pt.played_ms({"played": "sometime"}) is None

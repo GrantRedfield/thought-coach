@@ -10,6 +10,7 @@ the next game), then your form across games (rating, accuracy, what you see), th
 from __future__ import annotations
 
 import html
+import json
 import statistics
 import urllib.parse
 
@@ -484,6 +485,53 @@ def _focus_card(e: dict, lead: str = "") -> str:
             f"{g} game{'s' * (g != 1)} since</p>{bars}<p class='ftext'>{_e(words)}</p></div>")
 
 
+def since_visit(slow: list[dict], srows: list[dict], items: list[dict], story: dict | None) -> str:
+    """The summary that greets a returning player: what's new since the last visit (this browser remembers when; a
+    first visit gets the last 7 days), the focus and whether it's moving, the one question that clearly moved, a
+    streak or milestone if one is true, and one next step. Drawn hidden; the page's script counts the games since the
+    visit and shows it, or leaves it hidden when there's nothing new to say."""
+    games = progress.visit_games(slow)
+    if not games:
+        return ""
+
+    def row(label, main, sub="", tone="", extra=True):
+        small = f"<span class='s {tone}'>{_e(sub)}</span>" if sub else ""
+        return (f"<div class='sr'{' data-since-extra' if extra else ''}><span class='l'>{_e(label)}</span>"
+                f"<b>{_e(main)}</b>{small}</div>")
+
+    rows = ["<div class='sr'><span class='l' data-since-label></span><b data-since-games></b>"
+            "<span class='s' data-since-moves></span></div>"]
+    cur = (story or {}).get("focus") or {}
+    e = next((x for x in items if x["key"] == cur.get("key")), None)
+    if e:
+        _, badge, _ = focus_state(e)
+        (kb, nb), (ka, na) = e["before"], e["since"]
+        counts = f" · {e['label']}: {kb} of {nb} before, {ka} of {na} since" if na and nb else ""
+        rows.append(row("Your focus", e["title"], VERDICT_WORDS.get(badge, badge) + counts, extra=False))
+    elif cur.get("title"):
+        rows.append(row("Your focus", cur["title"], "No rapid or classical game with it yet", extra=False))
+    trends = progress.question_trends(slow) if len(slow) > 1 else []
+    m = progress.moved(trends)
+    if m:
+        (ka, na), (kb, nb) = m["recent"], m["before"]
+        tone, _, words = progress.change(m["p"], m["limited"])
+        rows.append(row("What's moving", m["title"],
+                        f"{ka / na:.0%}, was {kb / nb:.0%}. {m['label'].capitalize()}: {ka} of {na} in your last "
+                        f"{m['games']} games, {kb} of {nb} before. {words}", tone))
+    elif any(t["p"] is not None for t in trends):
+        rows.append(row("What's moving", "Nothing moved clearly", "The four questions are about where they were in the games before."))
+    miles = progress.milestones(slow, srows, items)
+    if miles:
+        rows.append(row("Streak" if miles[0]["kind"] == "streak" else "Milestone", miles[0]["text"], miles[0]["sub"]))
+    return (f"<section class='since' hidden data-games='{_e(json.dumps(games, separators=(',', ':')))}' "
+            f"data-focus='{_e(cur.get('title') or '')}' aria-label='Since your last visit'>"
+            f"<p class='peyebrow' data-since-head>Since your last visit</p>"
+            f"<button type='button' class='sx' aria-label='Hide this summary'>&times;</button>"
+            f"<div class='srows'>{''.join(rows)}</div>"
+            f"<p class='sgo'><a class='u-btn go' href='/training/'>Open today's training</a>"
+            f"<a class='u-btn' href='#form' data-open-tab='form'>See your progress</a></p></section>")
+
+
 def progress_tab(rows: list[dict], srows: list[dict], slow: list[dict], sprof: dict | None, latest_story: dict | None,
                  items: list[dict], note: str) -> str:
     """Am I getting better at how I think? The current focus, the four questions, the style map over time and what's
@@ -536,7 +584,8 @@ loud: the more the review sees, the more it can tell you.</p><div class="cta"><a
     latest_story = stories.get(last["id"])
     avg = ((statistics.mean(r["per_move"] for r in before), statistics.mean(r["acc"] for r in before)) if before else None)
     items = habits.compute(slow, stories) if slow else []
-    home_panel = (f"<div class='adapt' data-latest='{_e(last['id'])}'>"
+    home_panel = ((since_visit(slow, srows, items, latest_story) if slow else "")
+                  + f"<div class='adapt' data-latest='{_e(last['id'])}'>"
                   f"<div data-state='unread'>{hero(last, latest_story, avg, rows[:-1])}</div>"
                   f"<div data-state='reviewed' hidden>{train_hero(last, latest_story)}</div></div>"
                   + tiles_row(rows, latest_story, items) + donate.card(len(rows)))
@@ -836,6 +885,45 @@ JS = """
     const read = seen.includes(adapt.dataset.latest);
     adapt.querySelector('[data-state=unread]').hidden = read;
     adapt.querySelector('[data-state=reviewed]').hidden = !read;
+  }
+  // Since your last visit: this browser remembers when you were last here; the page lists when each rapid game was
+  // played. New games since then show the summary; a week or more away without one gets one nudge, then silence.
+  // A first visit gets the last 7 days. The summary stays for the rest of this browser session.
+  document.querySelectorAll('[data-open-tab]').forEach(a => a.addEventListener('click', (e) => {
+    e.preventDefault(); open(a.dataset.openTab, true); scrollTo(0, 0);
+  }));
+  const since = document.querySelector('.since');
+  if (since) {
+    const now = Date.now(), DAY = 864e5, get = (s, k) => { try { return s.getItem(k); } catch (e) { return null; } },
+      put = (s, k, v) => { try { s.setItem(k, v); } catch (e) {} };
+    let prev = get(sessionStorage, 'tc-prev-visit');
+    if (prev === null) {
+      prev = get(localStorage, 'tc-last-visit') || '';
+      put(sessionStorage, 'tc-prev-visit', prev); put(localStorage, 'tc-last-visit', String(now));
+    }
+    prev = Number(prev) || 0;
+    let games = [];
+    try { games = JSON.parse(since.dataset.games || '[]'); } catch (e) {}
+    const from = prev || now - 7 * DAY, fresh = games.filter(g => g.t > from);
+    const latest = games.reduce((m, g) => Math.max(m, g.t), 0), days = Math.floor((now - from) / DAY);
+    const ago = days < 1 ? 'earlier today' : days === 1 ? 'yesterday' : `${days} days ago`;
+    const quiet = !fresh.length && now - from >= 7 * DAY && get(localStorage, 'tc-nudged') !== String(latest);
+    if ((fresh.length || quiet) && get(sessionStorage, 'tc-since-hide') !== '1') {
+      since.querySelector('[data-since-head]').textContent = prev ? `Since your last visit · ${ago}` : 'Your last 7 days';
+      since.querySelector('[data-since-label]').textContent = prev ? 'New since then' : 'This week';
+      const k = fresh.reduce((s, g) => s + g.k, 0), n = fresh.reduce((s, g) => s + g.n, 0);
+      since.querySelector('[data-since-games]').textContent = fresh.length
+        ? `${fresh.length} rapid or classical game${fresh.length === 1 ? '' : 's'} reviewed` : 'No rapid or classical games';
+      since.querySelector('[data-since-moves]').textContent = fresh.length
+        ? (n ? `${k} of ${n} moves with an arrow or words` : '')
+        : (since.dataset.focus ? 'Your focus is waiting for your next game.' : 'Play 10+0 or slower for the full coaching.');
+      if (quiet) {
+        since.querySelectorAll('[data-since-extra]').forEach(r => { r.hidden = true; });
+        addEventListener('pagehide', () => put(localStorage, 'tc-nudged', String(latest)));
+      }
+      since.hidden = false;
+      since.querySelector('.sx').addEventListener('click', () => { since.hidden = true; put(sessionStorage, 'tc-since-hide', '1'); });
+    }
   }
   // Today's training, from your own training data (signed in only).
   const tc = document.querySelector('[data-train-count]'), tp = document.querySelector('[data-train-progress]');
