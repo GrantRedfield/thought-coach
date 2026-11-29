@@ -44,6 +44,13 @@ for _ in $(seq 90); do
   [ "$N" = 0 ] && break
   sleep 10
 done
+# The warm server leaves the group's list as soon as it is told to stop, while its worker is still running for a
+# few seconds: wait until it has really stopped, or it takes the first re-queued game on the old image.
+for _ in $(seq 60); do
+  BUSY=$(aws autoscaling describe-warm-pool --auto-scaling-group-name "$GROUP"     --query "length(Instances[?LifecycleState!='Warmed:Stopped'])" --output text 2>/dev/null || echo 0)
+  [ "$BUSY" = 0 ] || [ "$BUSY" = None ] && break
+  sleep 10
+done
 echo "workers parked"
 
 if [ "${1:-}" = "--everyone" ]; then
