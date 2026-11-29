@@ -185,7 +185,11 @@ def analyse(game, me, report: dict, recording: dict | None, transcript: dict | N
                      "costly": bool(m["mistake"]), "best": m.get("best_move_san"),
                      "best_forcing": _forcing(m.get("best_move_san")), "played_forcing": _forcing(m["move_san"]),
                      "tt": m.get("clock_before") is not None and m["clock_before"] < tt})
-    return {"moves": rows}
+    # Every move of yours in the game, the opening too: "you talked through 13 of your 15 moves" must count
+    # the whole game, not only the moves the review looks at.
+    mine_all = [p for p in range(1, len(g.boards)) if g.boards[p - 1].turn == g.me]
+    talked_all = sum(1 for p in mine_all if said.get(p - 2) or said.get(p - 1))
+    return {"moves": rows, "all_moves": len(mine_all), "all_talked": talked_all}
 
 
 def _group(rows: list[dict]) -> dict:

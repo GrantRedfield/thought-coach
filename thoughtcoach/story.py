@@ -312,7 +312,10 @@ def voice_card(c: Ctx) -> dict | None:
         key = max((r for r in toned if r["ply"] <= worst["ply"]), key=lambda r: r["ply"])
     else:
         key = max(toned or [r for r in rows if r["quote"]], key=lambda r: r["wp_loss"], default=None)
-    return {"talked": len(talked), "of": len(rows), "counts": counts, "line": line,
+    whole = c.report.get("tone") or {}
+    of_all = whole.get("all_moves")  # every move of yours, the opening too (older reviews: the reviewed ones)
+    return {"talked": whole.get("all_talked", len(talked)) if of_all else len(talked), "of": of_all or len(rows),
+            "whole": bool(of_all), "counts": counts, "line": line,
             "marks": [(r["ply"], r["mood"], r["wp_after"]) for r in rows if r["mood"] != "quiet"],
             "quote": {"text": key["quote"], "move": _label(key["ply"], key["move_san"]), "mood": key["mood"]} if key else None}
 
@@ -1126,7 +1129,8 @@ def _voice_slide(story: dict) -> str:
     q = v.get("quote")
     quote = (f"<blockquote>“{_e(q['text'])}”<cite>you, around {_e(q['move'])}</cite></blockquote>" if q else "")
     line = f"<p class='body'>{_e(v['line'])}</p>" if v.get("line") else ""
-    return (f"<p class='eyebrow'>Your voice</p><h2>You talked through {v['talked']} of {v['of']} moves</h2>"
+    return (f"<p class='eyebrow'>Your voice</p><h2>You talked through {v['talked']} of your {v['of']} moves"
+            f"{'' if v.get('whole') else ' after the opening'}</h2>"
             f"<div class='visual wide'>{svg}</div><p class='key moodkey'>{key}</p>{quote}{line}")
 
 

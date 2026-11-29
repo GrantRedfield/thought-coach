@@ -336,8 +336,8 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
   <header class="top">
     <a class="homelink" href="{_e(home_url())}">{'&larr; About this sample' if player else '&larr; All your games'}</a>
     <div class="gi"><h1>{_e(g['white'])} <span>vs</span> {_e(g['black'])}</h1>
-      <p>{outcome} ({_e(res)}) · {_e(coach.human_tc(g.get('time_control')))} · {'he' if player else 'you'} played {_e(g['my_color'])} · {s['moves_reviewed']} moves reviewed,
-        {s['moves_with_thoughts']} with recorded thinking</p></div>
+      <p>{outcome} ({_e(res)}) · {_e(coach.human_tc(g.get('time_control')))} · {'he' if player else 'you'} played {_e(g['my_color'])} · {len(analysis.get('moves') or []) or s['moves_reviewed']} moves,
+        {s['moves_reviewed']} reviewed after the opening</p></div>
     {'' if player else sharing.BUTTON}<nav class="modes" aria-label="Review modes"><a class="mode story" href="{_e(story_url)}">&#9654; Game Story</a>
       <a class="mode" href="#report">Thinking Report</a><a class="mode" href="#workspace">Deep Analysis</a></nav>
   </header>
