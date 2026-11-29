@@ -95,12 +95,8 @@ PRACTISE_GUARD = """<script>(function () {
   }).catch(function () {});
 })();</script>"""
 
-THEME_HEAD = """<style>[hidden] { display:none !important; }</style><script>try { var t = localStorage.getItem("tc-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>""" + PRACTISE_GUARD
-THEME_BUTTON = """<button class="theme-toggle" type="button" aria-label="Switch light or dark" title="Light / dark"
- onclick="var r=document.documentElement, t=r.dataset.theme==='light'?'dark':'light'; r.dataset.theme=t; try{localStorage.setItem('tc-theme',t)}catch(e){}">&#9680;</button>
-<style>.theme-toggle { position:fixed; right:12px; bottom:12px; z-index:50; width:34px; height:34px; border-radius:50%; cursor:pointer;
- border:1px solid var(--line); background:var(--card); color:var(--fg); font-size:17px; line-height:1; opacity:.85; }
-.theme-toggle:hover { opacity:1; }</style>"""
+THEME_HEAD = """<style>[hidden] { display:none !important; }</style>""" + PRACTISE_GUARD
+THEME_BUTTON = ""  # (the light/dark switch is gone: the site is dark only)
 
 
 # ---------------------------------------------------------------- page links

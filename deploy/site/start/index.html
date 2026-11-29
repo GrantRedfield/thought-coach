@@ -10,7 +10,6 @@
 <meta property="og:url" content="https://thoughtcoach.org/start">
 <meta name="twitter:card" content="summary">
 <meta name="description" content="Set up Thought Coach in about two minutes: sign in with lichess, add the free extension, and play a rapid game. Arrows alone give a full review; voice is optional.">
-<script>try { var t = localStorage.getItem("tc-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/site.css">
 <style>
@@ -139,8 +138,6 @@
   <p class="muted" id="danger" hidden><small><a href="/privacy">Privacy</a> &middot;
     <a href="#" id="delete">Delete my data</a> (your account, recordings and reviews, straight away)</small></p>
 </main>
-<button class="theme-toggle" type="button" aria-label="Switch light or dark" title="Light / dark"
-  onclick="var r=document.documentElement, t=r.dataset.theme==='light'?'dark':'light'; r.dataset.theme=t; try{localStorage.setItem('tc-theme',t)}catch(e){}">&#9680;</button>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);

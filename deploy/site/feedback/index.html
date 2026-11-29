@@ -10,7 +10,6 @@
 <meta property="og:url" content="https://thoughtcoach.org/feedback">
 <meta name="twitter:card" content="summary">
 <meta name="description" content="Report a bug, suggest an idea, or become a Thought Coach beta tester.">
-<script>try { var t = localStorage.getItem("tc-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/site.css">
 <style>
@@ -54,8 +53,6 @@
   </form>
   <footer>Thought Coach · <a href="https://github.com/GrantRedfield/thought-coach/issues">GitHub issues</a> for technical reports · <a href="/privacy">Privacy</a></footer>
 </main>
-<button class="theme-toggle" type="button" aria-label="Switch light or dark" title="Light / dark"
-  onclick="var r=document.documentElement, t=r.dataset.theme==='light'?'dark':'light'; r.dataset.theme=t; try{localStorage.setItem('tc-theme',t)}catch(e){}">&#9680;</button>
 <script>
 document.getElementById('f').addEventListener('submit', async (e) => {
   e.preventDefault();

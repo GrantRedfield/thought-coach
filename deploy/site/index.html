@@ -11,13 +11,24 @@
 <meta property="og:description" content="Review how you think, not just what you played. See a real sample review, then try it free on your own lichess games.">
 <meta property="og:url" content="https://thoughtcoach.org/"><meta property="og:image" content="https://thoughtcoach.org/apple-touch-icon.png">
 <meta name="twitter:card" content="summary">
-<script>try { var t = localStorage.getItem("tc-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <script>window.tcExample = fetch('/example/card.html').then((r) => r.ok ? r.text() : Promise.reject());</script>
 <link rel="stylesheet" href="/site.css">
 <style>
   main.wide { max-width:1180px; } main.wide nav.top { margin-bottom:12px; flex-wrap:wrap; row-gap:6px; }
   @media (min-width:1500px) { main.wide { max-width:1380px; } }
+  /* wide monitors: the page grows with the screen (headline, video and the steps), kept short enough that the
+     video and the buttons stay on the first screen */
+  @media (min-width:1700px) {
+    main.wide { max-width:min(92vw, 2100px); }
+    .top2 { grid-template-columns:minmax(0, 0.75fr) minmax(0, 1.25fr); gap:56px; }
+    .hero h1 { font-size:clamp(54px, 3.6vw, 84px); }
+    .hero .sub2 { font-size:clamp(19px, 1.15vw, 26px); max-width:40ch; }
+    .hero .row .btn { padding:15px 26px; font-size:17px; }
+    ol.three h3 { font-size:19px; } ol.three p { font-size:16px; }
+    #story .story { max-width:1200px; grid-template-columns:minmax(0, 1fr) minmax(0, 380px); }
+    #story h2 { font-size:clamp(34px, 2.4vw, 48px); }
+  }
   .eyebrow { font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:0 0 6px; font-weight:700; }
 
   /* sections: one rhythm for the whole page */
@@ -344,8 +355,6 @@
       .catch(() => { document.querySelector('section.example').hidden = true; document.querySelector('.top2').classList.add('solo'); });
   </script>
 </main>
-<button class="theme-toggle" type="button" aria-label="Switch light or dark" title="Light / dark"
-  onclick="var r=document.documentElement, t=r.dataset.theme==='light'?'dark':'light'; r.dataset.theme=t; try{localStorage.setItem('tc-theme',t)}catch(e){}">&#9680;</button>
 <script>
 // Anonymous step counts (no cookie, no id): how many people reach each step.
 const ev = (n) => { try { navigator.sendBeacon('/api/event', n); } catch (e) {} };
