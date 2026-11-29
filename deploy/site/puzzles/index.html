@@ -90,9 +90,9 @@
   @keyframes recpulse { 50% { opacity:.25; } }
   .said { border-left:3px solid #15781b; padding:2px 0 2px 12px; margin:6px 0 0; color:var(--fg); font-style:italic; }
   .modes { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:12px; margin:6px 0 26px; padding:0; list-style:none; }
-  .modes a, .modes .soon { display:flex; flex-direction:column; gap:4px; height:100%; box-sizing:border-box; padding:14px 16px; border-radius:12px;
+  .modes > li > a, .modes .soon { display:flex; flex-direction:column; gap:4px; height:100%; box-sizing:border-box; padding:14px 16px; border-radius:12px;
     border:1px solid var(--line); background:var(--card); color:var(--fg); text-decoration:none; }
-  .modes a:hover { border-color:#15781b; }
+  .modes > li > a:hover { border-color:#15781b; }
   .modes b { font-size:15.5px; } .modes .q { font-size:11.5px; letter-spacing:.05em; text-transform:uppercase; color:#15781b; font-weight:700; }
   .modes .d { color:var(--muted); font-size:13.5px; line-height:1.4; } .modes .n { margin-top:auto; padding-top:6px; font-size:12.5px; color:var(--muted); }
   .modes .soon { opacity:.65; }
@@ -143,6 +143,19 @@
   .stp .ok { color:#2f9e44; border-color:color-mix(in srgb, #2f9e44 50%, transparent); } .stp .no { color:var(--muted); }
   details.fullcmp { margin-top:10px; } details.fullcmp > summary { cursor:pointer; font-weight:600; color:#4dabf7; }
   .loading { list-style:none; color:var(--muted); font-size:14px; padding:6px 0; }
+  /* wide monitors: the page uses the width (all seven skills in one row, more puzzles per row), and a puzzle gets
+     a board as tall as the window allows with its answer beside it */
+  @media (min-width:1700px) {
+    main { max-width:min(94vw, 2200px); }
+    .modes { grid-template-columns:repeat(7, minmax(0, 1fr)); }
+    .pz-list { grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); }
+    main:has(#one:not([hidden])) { max-width:min(94vw, 2200px); }
+    .pz { grid-template-columns:min(46vw, max(520px, calc(100vh - 210px))) minmax(0, 1fr); gap:36px; }
+  }
+  .mouse { display:none; }
+  @media (hover:hover) and (pointer:fine) { .mouse { display:inline; } .touch { display:none; }
+    #drawmode { border:0; background:none; padding:0 4px; min-height:0; font-size:12.5px; font-weight:500; color:var(--muted); text-decoration:underline; }
+    #drawmode[aria-pressed="true"] { color:var(--good); font-weight:700; text-decoration:none; } }
 </style>
 </head>
 <body>
@@ -195,7 +208,7 @@
         <p class="gamecredit" id="gamecredit" hidden></p>
         <p class="gate" id="gate" hidden></p>
         <p class="hint" id="hint">Think it through on the board first: draw arrows for the moves you're considering, and for what
-          your opponent wants (right-click and drag, or switch on <b>Draw arrows</b>). Then play your move, and see how your thinking compares with the master's.</p>
+          your opponent wants (<span class="mouse">right-click and drag</span><span class="touch">switch on <b>Draw arrows</b></span>). Then play your move, and see how your thinking compares with the master's.</p>
         <details class="notes" id="notes"><summary>Write your thoughts instead (optional)</summary>
           <textarea id="note" maxlength="500" placeholder="What you see, what they want, the moves you're weighing"></textarea></details>
         <div class="verdict" id="verdict" hidden></div>
@@ -410,12 +423,12 @@
   };
   const HINT = {
     master: `Think it through on the board first: draw arrows for the moves you're considering, and for what your opponent wants
-      (right-click and drag, or switch on <b>Draw arrows</b>). Then play
+      (<span class="mouse">right-click and drag</span><span class="touch">switch on <b>Draw arrows</b></span>). Then play
       your move, and see how your thinking compares with the master's.`,
     threats: `Question 1, what does my opponent want? Look at their last move and their best piece. Draw an arrow for the move
       they would play if it were their turn. Then play your move.`,
     own: `Think it through on the board first: draw arrows for the moves you're considering and for what your opponent wants
-      (right-click and drag, or switch on <b>Draw arrows</b>). You can also write your thoughts below. Then play your move.`,
+      (<span class="mouse">right-click and drag</span><span class="touch">switch on <b>Draw arrows</b></span>). You can also write your thoughts below. Then play your move.`,
     piece: `Question 4, which piece is worst placed? Look for the piece with the fewest useful squares, draw where it belongs,
       then play the move that starts it on its way (or a better one, if the position asks for it).`,
     weak: `Question 2, where are the weaknesses? Circle the weak squares and pawns (tap a square in drawing mode), then play
@@ -987,7 +1000,7 @@
   let drag = null;
   function gate() {  // what the mode asks for before the move, if it's missing
     if (effMode() === 'threats' && !st.arrows.some(u => kindOf(u) === 'theirs'))
-      return 'First mark what your opponent wants: an arrow from one of <b>their</b> pieces (switch on <b>Draw arrows</b>, or right-click and drag). Then play your move.';
+      return 'First mark what your opponent wants: an arrow from one of <b>their</b> pieces (<span class="mouse">right-click and drag</span><span class="touch">switch on <b>Draw arrows</b></span>). Then play your move.';
     if (effMode() === 'cands' && st.arrows.filter(u => kindOf(u) === 'mine').length < 2)
       return `Draw at least two candidate moves first: arrows from <b>your</b> pieces (${st.arrows.filter(u => kindOf(u) === 'mine').length} so far). Then play one.`;
     return '';
@@ -1046,9 +1059,12 @@
   $('giveup').onclick = () => { micStop(); st.audio = null; seen('reveal'); reveal(); compare(null); render();
     if (!st.answered) { $('verdict').hidden = true; $('verdict').className = 'verdict miss'; $('verdict').textContent = ''; train(null, false); if (P.src === 'pz') rated(null); } };
   $('retry').onclick = () => DR ? openDrill(DR, st.k) : openItem(P, st.k, st.i);
+  // with a mouse, right-click and drag already draws: the button shrinks to a small link for trackpads
+  const MOUSE = matchMedia('(hover:hover) and (pointer:fine)').matches;
   function drawMode(on) {  // drawing, not moving: the button, a green frame round the board and a label say so
     st.draw = on; const b = $('drawmode');
-    b.setAttribute('aria-pressed', String(on)); b.innerHTML = on ? '&#10003; Drawing arrows: tap to stop' : '&#9998; Draw arrows';
+    b.setAttribute('aria-pressed', String(on)); b.innerHTML = MOUSE ? (on ? '&#10003; Drawing with left-click: click to stop' : 'Trackpad? Draw with a left-click')
+      : on ? '&#10003; Drawing arrows: tap to stop' : '&#9998; Draw arrows';
     document.querySelector('.boardwrap').classList.toggle('drawing', on);
     document.querySelector('.drawtag').hidden = !on;
   }

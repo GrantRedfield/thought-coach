@@ -26,6 +26,9 @@
   .ready { font-weight:800; color:var(--good); font-size:18px; margin:4px 0 10px; }
   ul.dos { margin:8px 0 14px; padding-left:20px; display:grid; gap:6px; }
   .fairplay { border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:10px; padding:10px 14px; font-weight:700; }
+  /* wide monitors: the four steps side by side, two by two, so setup fits on one screen */
+  @media (min-width:1500px) { main.narrow { max-width:min(92vw, 1500px); }
+    ol.steps { grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); align-items:start; } }
 </style>
 </head>
 <body>

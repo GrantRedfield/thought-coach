@@ -1,0 +1,319 @@
+"""The Progress tab: am I getting better at how I think? (redesign phase 6)
+
+From your rapid and slower games only, in this order: the four questions, each as your last few games against the
+ones before (questions); where your recent games sit on the style map (style_trail); and milestones, only the ones
+that are true (milestones). The current focus leads the tab and is drawn by home.py, which owns the focus wording.
+(progress.py is something else: the "reviewing move 12 of 40" messages while a game is being reviewed.)
+
+Every figure says how many positions it rests on and how sure the change is. A change is coloured only when the
+evidence supports it; under ui.MIN_LIMITED positions on either side nothing is claimed.
+"""
+
+from __future__ import annotations
+
+import html
+
+from . import bayes, habits, style, ui
+from .fmt import game_url
+
+RECENT = 5  # the last few games, against the ones before
+STREAK = 3  # games in a row before a streak is worth saying
+SHOWN = 0.9  # share of moves with an arrow or words for a game to count towards the recording streak
+GAMES_MARKS = (5, 10, 25, 50, 100, 250)
+X_MAX = 0.8  # the map's wide axis runs 0-80%, as in the game story
+STYLE_COLOR = {"sv": "#20c997", "cr": "#fd7e14", "gu": "#339af0", "hu": "#e64980"}
+
+
+def _e(x) -> str:
+    return html.escape(str(x), quote=True)
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'s' * (n != 1)}"
+
+
+# ---------------------------------------------------------------- the four questions
+
+
+def _stopped(g) -> tuple[int, int]:
+    k, n = habits._unstopped(g)
+    return n - k, n
+
+
+# key: (the question, what is counted, how to count it in one game). More is better for all four.
+QUESTIONS = {
+    "q1": ("Where are the weaknesses?", "weaknesses you pointed at", habits.MEASURE["q1"][1]),
+    "q2": ("Which piece is doing least?", "least active pieces you named or brought into play", habits.MEASURE["q2"][1]),
+    "q3": ("What does my opponent want?", "real threats your move stopped", _stopped),
+    "q4": ("What are my candidate moves?", "positions with the best move among the moves you recorded",
+           habits.MEASURE["candidates"][1]),
+}
+
+
+def _sum(pairs) -> tuple[int, int]:
+    pairs = list(pairs)
+    return sum(k for k, _ in pairs), sum(n for _, n in pairs)
+
+
+def change(p: float | None, limited: bool = False) -> tuple[str, str, str]:
+    """(ui tone, badge, sentence) for the chance p that a rate really went up. With limited evidence the badge
+    stops at a trend: a few positions can't carry "improving"."""
+    if p is None:
+        return "neutral", "Not enough yet", ""
+    odds = bayes.odds(max(p, 1 - p))
+    if p >= bayes.LIKELY:
+        if limited:
+            return "good", "▲ Promising trend", f"Up, on few positions so far: {odds} that it's a real change."
+        if p >= bayes.VERY:
+            return "good", "▲ Improving", "Almost certainly a real change, not luck."
+        return "good", "▲ Improving", f"Probably a real change: {odds}."
+    if p >= 0.6:
+        return "good", "▲ Promising trend", f"Heading up, but not sure yet: {odds} that it's real."
+    if p > 0.4:
+        return "neutral", "± No clear change", "No real difference: it could go either way."
+    if p > 1 - bayes.LIKELY or limited:
+        return "caution", "▼ Recent decline", f"Slightly down, but that could still be luck: {odds} that it's real."
+    return "bad", "▼ Recent decline", f"Down, and probably not luck: {odds} that it's a real change."
+
+
+def question_trends(games: list[dict]) -> list[dict]:
+    """One entry per question: your last RECENT games against the games before, the chance the rate really rose
+    (sceptical prior, as for a focus) and the rate over a rolling RECENT games, oldest first."""
+    out = []
+    for key, (title, label, count) in QUESTIONS.items():
+        per = [count(g) for g in games]
+        (ka, na), (kb, nb) = _sum(per[-RECENT:]), _sum(per[:-RECENT])
+        rolling = []
+        for i in range(len(per)):
+            k, n = _sum(per[max(0, i - RECENT + 1): i + 1])
+            rolling.append(k / n if n >= 4 else None)
+        enough = min(na, nb) >= ui.MIN_LIMITED
+        p = (bayes.prob_greater_prior(ka, na, kb, nb, bayes.sceptic((ka + kb) / (na + nb))) if enough else None)
+        out.append({"key": key, "title": title, "label": label, "recent": (ka, na), "before": (kb, nb), "p": p,
+                    "limited": min(na, nb) < ui.MIN_STRONG, "games": len(per[-RECENT:]), "rolling": rolling})
+    return out
+
+
+def _question_card(t: dict) -> str:
+    (ka, na), (kb, nb) = t["recent"], t["before"]
+    tone, badge, words = change(t["p"], t["limited"])
+    last = f"your last {_plural(t['games'], 'game')}"
+    if t["p"] is None:
+        have = f"{ka} of {na} in {last}" if na else f"none came up in {last}"
+        body = (f"<p class='pqv off'>{ka} of {na}</p>" if na else "<p class='pqv off'>–</p>")
+        why = ("no earlier games to compare with yet" if not nb and na >= ui.MIN_LIMITED else
+               f"it takes {ui.MIN_LIMITED} in {last} and {ui.MIN_LIMITED} before to show a trend")
+        return (f"<div class='pq'><p class='pqt'><span>{_e(t['title'])}</span><span class='u-trend neutral'>{badge}</span></p>"
+                f"{body}<p class='pqs'>{_e(t['label'].capitalize())}: {have}; {why}.</p></div>")
+    spark = ui.spark(t["rolling"], tone, label=f"{t['label']}, rate over a rolling {RECENT} games")
+    return (f"<div class='pq'><p class='pqt'><span>{_e(t['title'])}</span><span class='u-trend {tone}'>{badge}</span></p>"
+            f"<p class='pqv'>{ka / na:.0%} <small>was {kb / nb:.0%}</small></p>{spark}"
+            f"<p class='pqs'>{_e(t['label'].capitalize())}: {ka} of {na} in {last}, {kb} of {nb} before. {_e(words)}</p>"
+            f"{ui.evidence(min(na, nb), f'positions in {last}' if na <= nb else 'positions in the games before')}</div>")
+
+
+def questions(games: list[dict]) -> str:
+    if len(games) < 2:
+        return ""
+    trends = question_trends(games)
+    n = len(games)
+    recent = min(RECENT, n)
+    cap = (f"Your last {_plural(recent, 'game')} against the {n - recent} before. The line is the rate over a rolling "
+           f"{RECENT} games." if n > RECENT else
+           f"A trend needs more than {RECENT} rapid games: you have {n}. Until then, the counts so far.")
+    return (f"<section class='pquestions'><h2>The four questions</h2><p class='cap'>{cap}</p>"
+            f"<div class='pqgrid'>{''.join(_question_card(t) for t in trends)}</div></section>")
+
+
+# ---------------------------------------------------------------- the style map over time
+
+
+def _xy(breadth: float, their_first: float) -> tuple[float, float]:
+    """Map position in %, centred on the masters' average with each side on its own scale (as in the game story)."""
+    bc, tc = style.CENTRE["breadth"], style.CENTRE["their_first"]
+    b, t = min(max(breadth, 0), X_MAX), min(max(their_first, 0), 1)
+    x = b / bc * 50 if b <= bc else 50 + (b - bc) / (X_MAX - bc) * 50
+    y = 50 - (t - tc) / (1 - tc) * 50 if t >= tc else 50 + (tc - t) / tc * 50
+    return x, y
+
+
+def _shift(games: list[dict], ids: list[str]) -> list[str]:
+    """Has either axis really moved? The last RECENT games on the map against the ones before, as pooled counts."""
+    on_map = [style.counts(g["report"]) for g in games if g["id"] in ids]
+    if len(on_map) <= RECENT:
+        return []
+    out = []
+    words = {"breadth": ("looking wider", "looking narrower", "3+ candidates recorded on"),
+             "their_first": ("starting with their idea more often", "starting with your own moves more often",
+                             "their idea recorded first on")}
+    for ax, (up, down, what) in words.items():
+        (ka, na), (kb, nb) = _sum(c[ax] for c in on_map[-RECENT:]), _sum(c[ax] for c in on_map[:-RECENT])
+        if min(na, nb) < ui.MIN_LIMITED:
+            continue
+        p = bayes.prob_greater_prior(ka, na, kb, nb, bayes.sceptic((ka + kb) / (na + nb)))
+        if p >= bayes.LIKELY or p <= 1 - bayes.LIKELY:
+            out.append(f"Lately you've been {up if p >= bayes.LIKELY else down}: {what} {ka} of {na} decisions "
+                       f"({ka / na:.0%}) in your last {RECENT} games, {kb} of {nb} ({kb / nb:.0%}) before. "
+                       f"{bayes.odds(max(p, 1 - p)).capitalize()} that it's a real shift.")
+    return out
+
+
+def style_trail(games: list[dict], rows: list[dict] | None = None) -> str:
+    """Your recent games on the style map, oldest faint, latest marked, your usual as a ring. Nothing until two
+    games have enough recorded decisions on both axes."""
+    trail = style.trail(games)
+    if len(trail) < 2:
+        return ""
+    prof = style.profile(games)
+    by_row = {r["id"]: r for r in rows or []}
+    by_key = {v[1]: v[0] for v in style.STYLES.values()}
+    cx, cy = _xy(style.CENTRE["breadth"], style.CENTRE["their_first"])
+    quads = "".join(f"<span class='pmq {key}' style='--qc:{STYLE_COLOR[key]}'>{by_key[key]}</span>" for key in ("gu", "sv", "hu", "cr"))
+    mr = style.MASTER_RANGE
+    (mx0, my1), (mx1, my0) = _xy(mr["breadth"][0], mr["their_first"][0]), _xy(mr["breadth"][1], mr["their_first"][1])
+    band = (f"<i class='pmband' style='left:{mx0:.1f}%;top:{my0:.1f}%;width:{mx1 - mx0:.1f}%;height:{my1 - my0:.1f}%' "
+            f"title='Where masters sit, pooled'><span>Masters</span></i>")
+    pts = [_xy(t["breadth"], t["their_first"]) for t in trail]
+    line = (f"<svg viewBox='0 0 100 100' preserveAspectRatio='none' aria-hidden='true'><polyline points='"
+            + " ".join(f"{x:.1f},{y:.1f}" for x, y in pts) + "'/></svg>")
+    dots = []
+    for i, (t, (x, y)) in enumerate(zip(trail, pts)):
+        r = by_row.get(t["id"]) or {}
+        tip = " · ".join(str(v) for v in (r.get("date"), f"vs {r['opp']}" if r.get("opp") else None) if v) or "Game"
+        latest = i == len(trail) - 1
+        dots.append(f"<a class='pmd{' latest' if latest else ''}' href='{_e(game_url(t['id']))}' title='{_e(tip)}' "
+                    f"aria-label='{_e(tip)}' style='left:{x:.1f}%;top:{y:.1f}%;opacity:{0.35 + 0.65 * (i + 1) / len(trail):.2f}'></a>")
+    usual, name = "", None
+    settled = all(prof[ax].get("label") for ax in style.AXES)
+    if all(prof[ax]["n"] for ax in style.AXES):
+        ux, uy = _xy(prof["breadth"]["mean"], prof["their_first"]["mean"])
+        usual = f"<i class='pmu' style='left:{ux:.1f}%;top:{uy:.1f}%' title='Your usual'></i>"
+        name = style.corner(prof["breadth"]["mean"], prof["their_first"]["mean"])
+    last = trail[-1]
+    now = style.corner(last["breadth"], last["their_first"])
+    if name and settled:
+        same = now[0] == name[0]
+        head = (f"Your usual: <b style='color:{STYLE_COLOR[name[1]]}'>{name[0]}</b>. Your latest game: "
+                + ("the same." if same else f"<b style='color:{STYLE_COLOR[now[1]]}'>{now[0]}</b>."))
+    else:
+        head = (f"Your latest game: <b style='color:{STYLE_COLOR[now[1]]}'>{now[0]}</b>. Your usual isn't settled yet"
+                f" (it takes {style.MIN_MOVES} recorded decisions over {style.MIN_GAMES} games).")
+    shift = _shift(games, [t["id"] for t in trail]) or ["No clear shift between your recent games and the ones before."
+                                                        if len(trail) > RECENT else ""]
+    n = sum(style.counts(g["report"])["breadth"][1] for g in games if g["id"] in {t["id"] for t in trail})
+    usual_key = "<span><i class='k usual'></i>your usual</span>" if usual else ""
+    return (f"<section class='pmapw'><h2>Your style map over time <small>beta</small></h2>"
+            f"<div class='pmap' role='img' aria-label='Your last {len(trail)} games on the thinking-style map'>"
+            f"{quads}<i class='pml v' style='left:{cx:.1f}%'></i><i class='pml h' style='top:{cy:.1f}%'></i>{band}{line}{usual}{''.join(dots)}</div>"
+            f"<p class='pmaxis'><span>Focused</span><span>how wide you look</span><span>Explorer</span></p>"
+            f"<p class='pmkey'><span><i class='k latest'></i>latest game</span><span><i class='k'></i>earlier games, oldest faintest</span>"
+            f"{usual_key}</p>"
+            f"<p class='pms'>{head} {' '.join(_e(s) for s in shift if s)}</p>"
+            f"<p class='pms muted'>Up is their idea first, down is your own moves first. Moving on this map is a change, "
+            f"not an improvement: no corner is better.</p>"
+            f"{ui.evidence(n, f'recorded decisions in {len(trail)} games')}</section>")
+
+
+# ---------------------------------------------------------------- streaks and milestones
+
+
+def _run(flags: list[bool]) -> int:
+    """How many of the latest games in a row hold."""
+    n = 0
+    for f in reversed(flags):
+        if not f:
+            break
+        n += 1
+    return n
+
+
+def milestones(games: list[dict], rows: list[dict] | None = None, focus_items: list[dict] | None = None) -> list[dict]:
+    """Only what is true right now: [{"kind": "streak" | "done", "text", "sub"}], streaks first."""
+    out = []
+    shown = [habits._shown(g) for g in games]
+    run = _run([n > 0 and k / n >= SHOWN for k, n in shown])
+    if run >= STREAK:
+        k, n = _sum(shown[-run:])
+        out.append({"kind": "streak", "text": f"{run} games in a row with an arrow or words on at least 9 of every 10 moves",
+                    "sub": f"{k} of {n} moves with recorded thinking in those games"})
+    threats = [habits._unstopped(g) for g in games]
+    faced = [(k, n) for k, n in threats if n]  # games with no real threat neither keep nor break the run
+    run = _run([k == 0 for k, _ in faced])
+    if run >= STREAK:
+        out.append({"kind": "streak", "text": f"{run} games in a row with every real threat stopped",
+                    "sub": f"{_sum(faced[-run:])[1]} threats faced in those games, outside time trouble"})
+    for e in focus_items or []:
+        if e.get("p") is not None and e["p"] >= bayes.LIKELY and e["games"] >= habits.MIN_GAMES:
+            (kb, nb), (ka, na) = e["before"], e["since"]
+            out.append({"kind": "done", "text": f"Improving since you took it on: {e['title']}",
+                        "sub": f"{e['label'].capitalize()}: {kb} of {nb} before, {ka} of {na} since. "
+                               f"{bayes.odds(e['p']).capitalize()} that it's a real change"})
+    prof = style.profile(games) if games else {}
+    labels = [prof[ax]["label"] for ax in style.AXES if (prof.get(ax) or {}).get("label")]
+    if labels:
+        n, used = max(prof[ax]["n"] for ax in style.AXES), max(prof[ax]["games"] for ax in style.AXES)
+        out.append({"kind": "done", "text": f"Thinking style settled: {', '.join(labels)}",
+                    "sub": f"From {n} recorded decisions over {used} games"})
+    scored = [r for r in rows or [] if r.get("acc") is not None and r.get("moves")]
+    if len(scored) >= RECENT and scored[-1]["acc"] > max(r["acc"] for r in scored[:-1]):
+        out.append({"kind": "done", "text": f"Your latest game was your most accurate so far: {scored[-1]['acc']:.0%}",
+                    "sub": f"Out of {len(scored)} rapid and classical games"})
+    mark = max((m for m in GAMES_MARKS if m <= len(games)), default=None)
+    if mark:
+        out.append({"kind": "done", "text": f"{mark} rapid and classical games reviewed",
+                    "sub": f"{len(games)} so far" if len(games) > mark else ""})
+    return out
+
+
+def milestones_html(items: list[dict]) -> str:
+    if not items:
+        return ""
+    rows = ""
+    for m in items:
+        sub = f"<small>{_e(m['sub'])}</small>" if m["sub"] else ""
+        rows += (f"<li class='{m['kind']}'><span class='pmi' aria-hidden='true'>{'▲' if m['kind'] == 'streak' else '✓'}</span>"
+                 f"<span><b>{_e(m['text'])}</b>{sub}</span></li>")
+    return f"<section class='pmiles'><h2>Streaks and milestones</h2><ul>{rows}</ul></section>"
+
+
+CSS = """
+.pfocus .fcard { padding:18px 20px; } .pfocus .ftop b { font-size:clamp(19px, 2.4vw, 24px); line-height:1.2; }
+.pfocus .peyebrow { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--fg2); font-weight:600; }
+.pfocus .fbadge { font-size:12.5px; padding:3px 11px; } .pfocus .fbar { font-size:13.5px; max-width:640px; }
+.pfocus .ftext { margin:10px 0 0; font-size:14.5px; color:var(--fg2); }
+.pqgrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap:12px; }
+.pq { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; display:grid; gap:6px; align-content:start; min-width:0; }
+.pq .pqt { display:flex; justify-content:space-between; gap:8px; align-items:baseline; margin:0; font-size:13.5px; color:var(--fg2); font-weight:600; }
+.pq .u-trend { white-space:nowrap; } .pq .pqv { margin:0; font-size:28px; font-weight:800; line-height:1.1; font-variant-numeric:tabular-nums; }
+.pq .pqv small { font-size:13px; font-weight:500; color:var(--muted); } .pq .pqv.off { color:var(--muted); font-size:22px; }
+.pq .pqs { margin:0; font-size:12.5px; color:var(--fg2); line-height:1.45; }
+.pcols { display:grid; grid-template-columns:minmax(0, 1.2fr) minmax(0, 1fr); gap:0 28px; align-items:start; }
+.pcols.one { grid-template-columns:minmax(0, 1fr); } @media (max-width:860px) { .pcols { grid-template-columns:minmax(0, 1fr); } }
+.pmapw h2 small { font-size:12px; font-weight:600; color:var(--muted); letter-spacing:.04em; }
+.pmap { position:relative; aspect-ratio:5 / 3; max-width:620px; border-radius:14px; overflow:hidden; background:var(--card); border:1px solid var(--line); }
+.pmap .pmq { position:absolute; font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--qc); padding:8px 10px; }
+.pmap .pmq.gu { left:0; top:0; } .pmap .pmq.sv { right:0; top:0; } .pmap .pmq.hu { left:0; bottom:0; } .pmap .pmq.cr { right:0; bottom:0; }
+.pmap .pml { position:absolute; border:0 dashed var(--line); } .pmap .pml.v { top:0; bottom:0; border-left-width:2px; }
+.pmap .pml.h { left:0; right:0; border-top-width:2px; }
+.pmap .pmband { position:absolute; border-radius:10px; border:1px dashed var(--muted); background:color-mix(in srgb, var(--fg) 5%, transparent);
+  display:grid; place-items:center; } .pmap .pmband span { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+.pmap svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.pmap polyline { fill:none; stroke:var(--fg2); stroke-width:1.5; stroke-opacity:.45; vector-effect:non-scaling-stroke; stroke-linejoin:round; }
+.pmap .pmd { position:absolute; width:10px; height:10px; border-radius:50%; background:var(--fg2); transform:translate(-50%, -50%); }
+.pmap .pmd:hover, .pmap .pmd:focus-visible { outline:2px solid var(--fg); outline-offset:2px; opacity:1 !important; }
+.pmap .pmd.latest { width:16px; height:16px; background:var(--c-action); box-shadow:0 0 0 3px var(--card); }
+.pmap .pmu { position:absolute; width:30px; height:30px; border-radius:50%; border:2px solid var(--fg); transform:translate(-50%, -50%); pointer-events:none; }
+.pmaxis { display:flex; justify-content:space-between; max-width:620px; margin:6px 0 0; font-size:12px; color:var(--muted); }
+.pmkey { display:flex; flex-wrap:wrap; gap:4px 16px; margin:8px 0 0; font-size:12.5px; color:var(--fg2); }
+.pmkey .k { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--fg2); opacity:.6; margin-right:6px; }
+.pmkey .k.latest { background:var(--c-action); opacity:1; } .pmkey .k.usual { background:none; border:2px solid var(--fg); opacity:1; }
+.pms { margin:10px 0 0; font-size:14px; color:var(--fg2); max-width:620px; } .pms.muted { color:var(--muted); font-size:12.5px; margin-top:6px; }
+.pmiles ul { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+.pmiles li { display:flex; gap:12px; align-items:flex-start; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+.pmiles .pmi { flex:none; width:26px; height:26px; border-radius:50%; display:grid; place-items:center; font-size:12px; font-weight:800;
+  color:var(--c-good); background:color-mix(in srgb, var(--c-good) 16%, transparent); }
+.pmiles li.streak .pmi { color:var(--c-action); background:color-mix(in srgb, var(--c-action) 16%, transparent); }
+.pmiles li b { display:block; font-size:14.5px; line-height:1.35; } .pmiles li small { display:block; margin-top:2px; font-size:12.5px; color:var(--muted); }
+.pempty { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 20px; color:var(--fg2); max-width:640px; }
+.pempty b { display:block; color:var(--fg); font-size:17px; margin-bottom:4px; }
+"""

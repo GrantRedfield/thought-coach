@@ -519,6 +519,19 @@ p.row { cursor:default; } .row b { color:var(--fg); } button.row:hover { backgro
 .practice { margin-top:18px; padding:14px 16px; border-radius:12px; border:1px solid color-mix(in srgb, var(--good) 45%, var(--line));
   background:color-mix(in srgb, var(--good) 8%, transparent); } .practice p { margin:0; } .practice .k { color:var(--good); margin-bottom:4px; }
 #tip { position:fixed; }
+/* Wide monitors: use the width instead of scrolling. A bigger board, the move list in a third column of its own
+   (scrolling inside itself), and the reports below side by side. Laptops and phones are unchanged. */
+@media (min-width:1700px) {
+  .review { max-width:min(96vw, 2360px); }
+  .ws { grid-template-columns:minmax(420px, min(34vw, calc(100vh - 500px), 820px)) minmax(0, 1fr); gap:22px; }
+  .ctxcol { display:grid; grid-template-columns:minmax(0, 1.35fr) minmax(300px, 1fr); gap:10px 18px; align-items:start;
+    grid-template-rows:auto auto auto auto 1fr; }
+  .ctxcol > .ctxhead { grid-column:1 / -1; } .ctxcol > details.ctx { grid-column:1; }
+  .ctxcol > details.ctx:last-child { grid-column:2; grid-row:2 / -1; }
+  .ctxcol > details.ctx:last-child .movelist { max-height:max(360px, calc(100vh - 520px)); scrollbar-width:thin; }
+  .report, .deep { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:0 14px; align-items:start; }
+  .report > h2, .report > .sub, .deep > h2, .deep > details.rs:first-of-type { grid-column:1 / -1; }
+}
 @media (max-width:1100px) { .ws { grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); } }
 @media (max-width:860px) {
   .review { padding:10px 14px 32px; }

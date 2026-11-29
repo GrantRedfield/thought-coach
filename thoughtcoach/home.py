@@ -18,7 +18,7 @@ import chess.svg
 
 from . import profile
 from .gametype import classify
-from . import bayes, donate, habits, order, practice, splits, timing
+from . import bayes, donate, habits, order, practice, progress_tab as progress, splits, timing, ui
 from .fmt import ACCURACY_EXPLAIN, acc, accuracy, game_url, home_url, went
 from .coach import human_tc
 
@@ -408,16 +408,23 @@ def style_print(games: list[dict]) -> str:
 {''.join(rows)}{best}</section>"""
 
 
-def focus_check(loaded: list[dict], stories: dict[str, dict]) -> str:
-    """Is your focus working? (habits.py): each focus you've played with, before against since."""
-    items = habits.compute(loaded, stories)
-    if not items:
+def focus_lead(items: list[dict], story: dict | None) -> str:
+    """The Progress tab's first card: your current focus (the one your latest game gave you) and whether its rate has
+    moved since you first got it. A focus you haven't played a rapid game with yet says so."""
+    cur = (story or {}).get("focus") or {}
+    e = next((x for x in items if x["key"] == cur.get("key")), None)
+    if e:
+        g = e["games"]
+        body = _focus_card(e, f"Your current focus · yours in {g} rapid or classical game{'s' * (g != 1)} so far")
+    elif cur.get("title"):
+        why = ("Your latest game gave you this one: no rapid or classical game with it yet, so there's nothing to compare."
+               if cur.get("key") in habits.MEASURE else
+               "This focus is about your voice and mood: it has no simple rate to track yet.")
+        body = (f"<div class='fcard'><p class='peyebrow'>Your current focus</p><p class='ftop'><b>{_e(cur['title'])}</b>"
+                f"<span class='fbadge'>{VERDICT_WORDS['waiting']}</span></p><p class='ftext'>{why}</p></div>")
+    else:
         return ""
-    shown, rest = items[:2], items[2:4]
-    fold = (f"<details class='fold more'><summary>Earlier focuses</summary><div class='fgrid'>"
-            f"{''.join(_focus_card(e) for e in rest)}</div></details>" if rest else "")
-    return (f"<section class='focuscheck'><h2>Is your focus working?</h2><p class='cap'>Games before each focus "
-            f"against the games since.</p><div class='fgrid'>{''.join(_focus_card(e) for e in shown)}</div>{fold}</section>")
+    return f"<section class='pfocus'><h2>Am I getting better at how I think?</h2>{body}</section>"
 
 
 def focus_state(e: dict) -> tuple[str, str, str]:
@@ -445,7 +452,9 @@ def focus_state(e: dict) -> tuple[str, str, str]:
     return "down", "not yet", f"Going the wrong way: about {10 - n} in 10 that it really got worse."
 
 
-def _focus_card(e: dict) -> str:
+def _focus_card(e: dict, lead: str = "") -> str:
+    """One focus, before against since. lead: an eyebrow line for the Progress tab's current focus, which also says
+    how much the comparison rests on."""
     (kb, nb), (ka, na) = e["before"], e["since"]
     tone, badge, words = focus_state(e)
     up = habits.MEASURE[e["key"]][2]
@@ -459,11 +468,46 @@ def _focus_card(e: dict) -> str:
                 f"style='width:{max(2, r / top * 100):.0f}%'></i></span><span class='fv'><b>{r:.0%}</b> "
                 f"<small>{k} of {n}</small></span></div>")
     better = ra is not None and rb is not None and ((ra > rb) == up) and ra != rb
+    if lead:  # on the Progress tab green means a supported improvement, not just a better number
+        better = better and tone in ("up", "lean")
     bars = bar("Before", rb, kb, nb, "b0") + bar("Since", ra, ka, na, "b1 good" if better else "b1")
     g = e["games"]
+    if lead:
+        ev = (ui.evidence(min(na, nb), "chances to use it since you took it on" if na <= nb else
+                          "chances to use it in the games before") if na and nb else "")
+        return (f"<div class='fcard {tone}'><p class='peyebrow'>{_e(lead)}</p><p class='ftop'><b>{_e(e['title'])}</b>"
+                f"<span class='fbadge'>{_e(VERDICT_WORDS.get(badge, badge))}</span></p>"
+                f"<p class='fwhat'>{_e(e['label'].capitalize())} ({'higher' if up else 'lower'} is better)</p>{bars}"
+                f"<p class='ftext'>{_e(words)}</p>{ev}</div>")
     return (f"<div class='fcard {tone}'><p class='ftop'><b>{_e(e['title'])}</b><span class='fbadge'>{_e(VERDICT_WORDS.get(badge, badge))}</span></p>"
             f"<p class='fwhat'>{_e(e['label'].capitalize())} ({'higher' if up else 'lower'} is better) · "
             f"{g} game{'s' * (g != 1)} since</p>{bars}<p class='ftext'>{_e(words)}</p></div>")
+
+
+def progress_tab(rows: list[dict], srows: list[dict], slow: list[dict], sprof: dict | None, latest_story: dict | None,
+                 items: list[dict], note: str) -> str:
+    """Am I getting better at how I think? The current focus, the four questions, the style map over time and what's
+    true of streaks and milestones, from rapid and slower games; the plain results and every game folded underneath."""
+    fold = lambda title, body: (f"<section class='profile'><details class='fold big'><summary>{title}</summary>"  # noqa: E731
+                                f"{body}</details></section>" if body else "")
+    chart = ("<section class='chart'><p class='cap'>Win chance an average move gave away, game by game (lower is better; "
+             f"hover a column for its accuracy)</p>{_games_chart(rows)}</section>")
+    if not srows:
+        lead = ("<div class='pempty'><b>Your progress starts with your first rapid game</b>How your thinking changes is "
+                "measured on rapid and classical games (10+0 or slower): at blitz speed there's too little drawing and "
+                "talking to measure.</div>")
+        return lead + fold("Every game at a glance", chart)
+    current = (latest_story or {}).get("focus") or {}
+    earlier = [e for e in items if e["key"] != current.get("key")][:4]
+    miles = progress.milestones_html(progress.milestones(slow, srows, items))
+    trail = progress.style_trail(slow, srows)
+    cols = f"<div class='pcols{'' if trail and miles else ' one'}'>{trail}{miles}</div>" if trail or miles else ""
+    return (note + focus_lead(items, latest_story) + progress.questions(slow) + cols
+            + fold("Rating, accuracy and results", form(srows, sprof))
+            + fold("Your thinking style in detail", style_print(slow))
+            + fold("Earlier focuses", f"<p class='cap'>Games before each focus against the games since.</p><div class='fgrid'>"
+                   f"{''.join(_focus_card(e) for e in earlier)}</div>" if earlier else "")
+            + fold("Every game at a glance", chart))
 
 
 def render(loaded: list[dict], prof: dict | None, stories: dict[str, dict], statuses: dict[str, dict]) -> str:
@@ -484,7 +528,6 @@ loud: the more the review sees, the more it can tell you.</p><div class="cta"><a
     srows = [r for r in rows if r["id"] in ids]
     sprof = profile.compute(slow) if len(slow) != len(loaded) and slow else (prof if slow else None)
     parts = profile.sections(sprof, kpis_shown=False) if len(srows) >= 2 else {}
-    focus = focus_check(slow, stories)
     fast = len(rows) - len(srows)
     note = (f"<p class='cap slownote'>Counting your {len(srows)} rapid and classical game{'s' * (len(srows) != 1)}. "
             f"{fast} blitz game{'s' * (fast != 1)} {'aren' if fast != 1 else 'isn'}'t counted: at that speed there's "
@@ -506,9 +549,7 @@ loud: the more the review sees, the more it can tell you.</p><div class="cta"><a
         training = ("<p class='trainlink'><a class='u-btn go' href='/training/'>Open today's training</a> "
                     "<span>Your patterns below, and positions from your games to practise.</span></p>" + training)
     tabs = [("home", "Home", home_panel),
-            ("form", "Progress", f"""{note}{form(srows, sprof) if srows else ''}{style_print(slow)}{focus}
-<section class="chart"><h2>Every game at a glance</h2><p class="cap">Win chance an average move gave away, game by game (lower is better; hover a column for its accuracy)</p>
-{_games_chart(rows)}</section>"""),
+            ("form", "Progress", progress_tab(rows, srows, slow, sprof, latest_story, items, note)),
             ("games", f"Games<small>{len(rows)}</small>", f"<section><div class='grid'>{cards(rows, statuses)}</div></section>"),
             ("training", "Training", training)]
     tabs = [t for t in tabs if t[2]]
@@ -520,7 +561,7 @@ loud: the more the review sees, the more it can tell you.</p><div class="cta"><a
 {panels}"""
 
 
-CSS = bayes.RANGE_CSS + practice.CSS + splits.CSS + donate.CSS + order.CSS + """
+CSS = bayes.RANGE_CSS + practice.CSS + splits.CSS + donate.CSS + order.CSS + progress.CSS + """
 [hidden] { display:none !important; }
 .stylefp h2 small { font-size:12px; font-weight:600; color:var(--muted); letter-spacing:.04em; text-transform:uppercase; }
 .stylefp .fp { margin:14px 0 0; max-width:560px; }
@@ -589,6 +630,16 @@ details.fold.big .profile h2 { margin-top:8px; }
   .hometabs .tab.story { flex:1 1 100%; justify-content:center; font-size:15px; padding:12px 16px; } }
 
 .wrap { max-width:1180px; margin:0 auto; }
+/* Wide monitors: use the width instead of scrolling. The page widens, and the long tabs (Progress, Training) lay
+   their sections out in two columns; anything marked full-width, and each tab's opening line, spans both. */
+@media (min-width:1700px) {
+  .wrap { max-width:min(94vw, 2200px); }
+  .panel[data-panel='training']:not([hidden]), .panel[data-panel='form']:not([hidden]) {
+    display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:0 28px; align-items:start; }
+  .panel[data-panel='training'] > .trainlink, .panel[data-panel='training'] > .slownote, .panel[data-panel='form'] > .slownote,
+  .panel > .span2, .panel > section.practice, .panel[data-panel='form'] > :first-child { grid-column:1 / -1; }
+  .panel[data-panel='games'] .grid { grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); }
+}
 .topbar { display:flex; align-items:center; gap:18px; margin:0 0 22px; }
 .topbar .brand { font-weight:700; font-size:17px; color:var(--fg); text-decoration:none; display:flex; align-items:center; gap:8px; }
 .topbar .brand img { width:24px; height:24px; } .topbar .sp { flex:1; }
