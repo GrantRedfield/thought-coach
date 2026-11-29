@@ -250,6 +250,84 @@ def style_trail(games: list[dict], rows: list[dict] | None = None) -> str:
 # ---------------------------------------------------------------- streaks and milestones
 
 
+# ---------------------------------------------------------------- the thinking fingerprint
+# Each measure that held up in the research as one strip, centred on the masters' average like the style map: the
+# two poles, where most masters sit, and you with the likely range. (key, title, what is counted, low pole, high
+# pole, what the low pole means, what the high pole means.) Behaviour, not ability: neither end is better.
+FINGERPRINT = [
+    ("breadth", "How wide you look", "the share of your decisions with 3 or more candidate moves drawn",
+     "Focused", "Explorer",
+     "On most decisions you draw one or two candidate moves and choose. It saves time; the cost can be a better move you never drew.",
+     "You often draw three or more candidate moves before choosing. More options get seen; it costs clock time."),
+    ("their_first", "What you look at first", "how often you drew your opponent's idea before any move of your own",
+     "Your move first", "Their idea first",
+     "Your first arrows are usually your own ideas. Their reply gets checked afterwards, or not at all.",
+     "You usually draw what your opponent wants before any move of your own."),
+    ("talk", "How you talk it through", "the share of your spoken sentences that are lines, of lines and verdicts together",
+     "Judge", "Calculator",
+     "When you talk, it is mostly verdicts: “this looks better for me”. Quick to say; it can skip the concrete line.",
+     "When you talk, it is mostly lines: “if he takes, I take, then…”. Concrete; it can lose the bigger picture."),
+]
+FP_JS = ("<script>(()=>{const s=document.currentScript.parentElement,I=s.querySelector('.fpinfo');let pin=null;"
+         "const show=k=>{I.querySelectorAll('.fpx').forEach(e=>e.hidden=k?e.dataset.k!==k:!e.classList.contains('fpdef'));"
+         "s.querySelectorAll('.fpw').forEach(b=>b.classList.toggle('on',b.dataset.k===k));};"
+         "s.querySelectorAll('.fpw').forEach(b=>{b.addEventListener('mouseenter',()=>show(b.dataset.k));"
+         "b.addEventListener('focus',()=>show(b.dataset.k));"
+         "b.addEventListener('click',()=>{pin=pin===b.dataset.k?null:b.dataset.k;show(pin);});});"
+         "s.querySelector('.fprows').addEventListener('mouseleave',()=>show(pin));})();</script>")
+
+
+def _fp_x(v: float, c: float, top: float) -> float:
+    """Across a strip: the masters' average sits in the middle, and each side has its own scale."""
+    v = min(max(v, 0), top)
+    return v / c * 50 if v <= c else 50 + (v - c) / (top - c) * 50
+
+
+def fingerprint(games: list[dict]) -> str:
+    """Your thinking fingerprint: one strip per measure you have enough rapid games for (nothing without any). The
+    words at the ends explain themselves on hover, focus or tap."""
+    prof, talk = style.profile(games), style.talk_profile(games)
+    rows, info, names = [], [], {}
+    for key, title, counted, lo_w, hi_w, lo_t, hi_t in FINGERPRINT:
+        p = talk if key == "talk" else prof.get(key)
+        need = style.MIN_SENTENCES if key == "talk" else style.MIN_MOVES
+        if not p or p["n"] < need or p["games"] < style.MIN_GAMES:
+            continue
+        c = style.TALK_CENTRE if key == "talk" else style.CENTRE[key]
+        top = 0.8 if key == "breadth" else 1.0
+        band = style.MASTER_RANGE.get(key)
+        names[key] = p.get("label")
+        mine_pct, c_pct = round(p["mean"] * 100), round(c * 100)
+        band_html = ""
+        if band:
+            b0, b1 = _fp_x(band[0], c, top), _fp_x(band[1], c, top)
+            band_html = f"<i class='fpm' style='left:{b0:.1f}%;width:{b1 - b0:.1f}%'></i>"
+        i0, i1 = _fp_x(p["lo"], c, top), _fp_x(p["hi"], c, top)
+        rows.append(
+            f"<div class='fpr'><p class='fpt'>{_e(title)}</p>"
+            f"<div class='fpp'><button type='button' class='fpw' data-k='{key}-lo'>{_e(lo_w)}</button>"
+            f"<button type='button' class='fpw' data-k='{key}-hi'>{_e(hi_w)}</button></div>"
+            f"<div class='fpb' role='img' aria-label='{_e(title)}: you {mine_pct}%, masters average {c_pct}%'>{band_html}"
+            f"<i class='fpi' style='left:{i0:.1f}%;width:{max(1.0, i1 - i0):.1f}%'></i>"
+            f"<i class='fpd' style='left:{_fp_x(p['mean'], c, top):.1f}%'><span>You {mine_pct}%</span></i></div></div>")
+        for side, word, text in (("lo", lo_w, lo_t), ("hi", hi_w, hi_t)):
+            you = " · you" if p.get("label") == word else ""
+            info.append(f"<p class='fpx' data-k='{key}-{side}' hidden><b>{_e(word)}{you}</b>{_e(text)} "
+                        f"<small>Measured as {_e(counted)}: yours is {mine_pct}% over {p['games']} games; "
+                        f"the masters' average is {c_pct}%.</small></p>")
+    if not rows:
+        return ""
+    both = names.get("breadth") and names.get("their_first")
+    corner = style.corner(prof["breadth"]["mean"], prof["their_first"]["mean"])[0] if both else None
+    tail = {"Calculator": " who talks in lines", "Judge": " who talks in verdicts"}.get(names.get("talk") or "", "")
+    head = f"{corner}{tail}" if corner else "Your thinking, next to the masters’"
+    return (f"<section class='pfp'><p class='peyebrow'>Your thinking fingerprint · beta</p><h2>{_e(head)}</h2>"
+            f"<div class='fprows'><i class='fpc' aria-hidden='true'><span>masters’ average</span></i>{''.join(rows)}</div>"
+            "<div class='fpinfo' aria-live='polite'><p class='fpx fpdef'>Hover or tap a word to see what it means. The dot is "
+            "you, with the likely range; the grey band is where most masters sit. Neither end of a strip is better.</p>"
+            f"{''.join(info)}</div>{FP_JS}</section>")
+
+
 def _run(flags: list[bool]) -> int:
     """How many of the latest games in a row hold."""
     n = 0
@@ -310,6 +388,28 @@ def milestones_html(items: list[dict]) -> str:
 
 
 CSS = """
+.pfp { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px 20px; margin:0 0 16px; }
+.pfp .peyebrow { margin:0 0 4px; font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--fg2); font-weight:600; }
+.pfp h2 { margin:0 0 14px; font-size:clamp(20px, 2.4vw, 26px); text-transform:none; letter-spacing:0; color:var(--fg); font-weight:800; }
+.fprows { position:relative; display:grid; gap:22px; padding-top:20px; }
+.fpc { position:absolute; left:50%; top:0; bottom:18px; border-left:2px dashed var(--muted); pointer-events:none; }
+.fpc span { position:absolute; top:-2px; left:8px; font-size:11.5px; color:var(--muted); white-space:nowrap; font-style:normal; }
+.fpr { position:relative; } .fpt { margin:0 0 2px; font-size:12.5px; color:var(--fg2); }
+.fpp { display:flex; justify-content:space-between; gap:12px; margin:0 0 8px; }
+.fpw { all:unset; cursor:pointer; font-weight:800; font-size:16px; color:var(--fg); border-bottom:1px dashed var(--muted); line-height:1.3; }
+.fpw:hover, .fpw:focus-visible, .fpw.on { color:var(--c-action, #e8590c); border-bottom-color:currentColor; }
+.fpw:focus-visible { outline:2px solid var(--accent); outline-offset:3px; border-radius:3px; }
+.fpb { position:relative; height:14px; border-radius:7px; background:var(--s1-soft, #ffffff14); margin-bottom:24px; }
+.fpb i { position:absolute; top:0; height:100%; font-style:normal; }
+.fpb .fpm { border-radius:7px; background:color-mix(in srgb, var(--fg2) 34%, transparent); }
+.fpb .fpi { top:5px; height:4px; border-radius:2px; background:var(--c-action, #e8590c); }
+.fpb .fpd { width:18px; height:18px; top:-2px; margin-left:-9px; border-radius:50%; background:var(--c-action, #e8590c);
+  box-shadow:0 0 0 2px var(--card); }
+.fpd span { position:absolute; top:22px; left:50%; transform:translateX(-50%); font-size:12.5px; font-weight:700; white-space:nowrap; color:var(--fg); }
+.fpinfo { margin:2px 0 0; min-height:66px; padding:10px 14px; border-radius:12px; background:var(--s1-soft, #ffffff0f); border-left:4px solid var(--c-action, #e8590c); }
+.fpinfo p { margin:0; font-size:14px; line-height:1.45; color:var(--fg2); } .fpinfo p.fpdef { color:var(--muted); }
+.fpinfo b { display:block; color:var(--fg); font-size:15px; margin-bottom:2px; }
+.fpinfo small { display:block; margin-top:4px; font-size:12px; color:var(--muted); }
 .pfocus .fcard { padding:18px 20px; } .pfocus .ftop b { font-size:clamp(19px, 2.4vw, 24px); line-height:1.2; }
 .pfocus .peyebrow { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--fg2); font-weight:600; }
 .pfocus .fbadge { font-size:12.5px; padding:3px 11px; } .pfocus .fbar { font-size:13.5px; max-width:640px; }

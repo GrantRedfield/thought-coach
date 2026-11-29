@@ -155,3 +155,17 @@ def test_talk_strip_needs_enough_said_this_game_and_is_provisional():
     html = story._talk_strip({"style_talk": usual, "style_this_talk": (14, 20)})
     assert "provisional" in html and html.count("class='tend ") == 2 and html.count("class='tinfo' data-t=") == 2
     assert "<em>you, usually</em>" in html  # the Calculator end is marked as yours
+
+
+def test_fingerprint_shows_a_strip_per_established_measure_and_explains_its_words():
+    from thoughtcoach import progress_tab
+    games = [dict(_style_game(8, first=2), talk=(16, 20)) for _ in range(8)]  # wide, own move first, mostly lines
+    html = progress_tab.fingerprint(games)
+    assert html.count("class='fpr'") == 3 and "Creator who talks in lines" in html
+    for word in ("Focused", "Explorer", "Your move first", "Their idea first", "Judge", "Calculator"):
+        assert f">{word}</button>" in html  # every word is a button
+    assert html.count("class='fpx' data-k=") == 6 and "Explorer · you" in html  # each has its explanation; yours is marked
+    assert html.count("class='fpm'") == 2  # the masters' band only where their spread is measured (not for talk yet)
+    assert progress_tab.fingerprint([_style_game(8)] * 2) == ""  # too few games: nothing
+    silent = progress_tab.fingerprint([_style_game(8, first=2)] * 8)
+    assert silent.count("class='fpr'") == 2 and "Calculator" not in silent  # no voice: the talk strip stays out

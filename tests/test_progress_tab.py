@@ -113,3 +113,75 @@ def test_since_your_last_visit_says_when_nothing_moved_and_needs_dated_games():
     assert pt.moved(pt.question_trends(games)) is None and "Nothing moved clearly" in page
     assert "Your focus" not in page
     assert pt.played_ms({"played": "sometime"}) is None
+
+
+# ---------------------------------------------------------------- something we noticed (noticed.py)
+
+
+def _nmove(n, mistake=False, loss=0.0, cands=(), opp=(), order=None, wp=0.5, reply=None, t=10.0):
+    return {"move_number": n, "mistake": mistake, "wp_loss": loss, "wp_before": wp, "own_time_s": t, "best_move_san": "e4",
+            "drawn_candidates": [{"move_san": s, "legal": True, "how": how, "engine_candidate": good} for s, how, good in cands],
+            "drawn_opponent_ideas": list(opp), "order": order, "reply": reply}
+
+
+def _ngame(gid, moves):
+    return {"id": gid, "analysis": {}, "report": {"game": {"id": gid, "time_control": "600+0"}, "summary": {},
+                                                  "thresholds": {"time_trouble": 30}, "moves": moves}}
+
+
+def test_noticed_one_slip_brings_another_only_when_the_counts_carry_it():
+    from thoughtcoach import noticed
+    # after each 12% slip the next three moves go wrong; elsewhere almost never
+    moves = []
+    for i in range(10):
+        moves += [_nmove(4 * i + 1, True, 0.12)] + [_nmove(4 * i + 2 + j, j < 2, 0.06 if j < 2 else 0) for j in range(3)]
+    moves += [_nmove(100 + i) for i in range(60)]
+    f = noticed.after_slip([_ngame("a", moves)])
+    assert f and f["title"] == "One slip tends to bring another" and "a real difference" in f["body"]
+    assert f["tone"] == "caution" and f["n"] >= 8
+    calm = [_nmove(i, i % 5 == 0, 0.06 if i % 5 == 0 else 0) for i in range(60)]
+    assert noticed.after_slip([_ngame("b", calm)]) is None  # no slips of 10%: nothing to compare
+    assert noticed.findings([_ngame("b", calm)]) == []
+
+
+def test_noticed_said_against_drawn_and_wording():
+    from thoughtcoach import noticed
+    moves = [_nmove(i, cands=[("Nf3", "arrow+said", True), ("Qh5", "arrow", False), ("Bc4", "arrow", i % 5 == 0)]) for i in range(40)]
+    f = noticed.said_drawn([_ngame("a", moves)])
+    assert f["title"] == "The ideas you say out loud are your better ones" and "40 of 40 (100%)" in f["body"]
+    for g in noticed.findings([_ngame("a", moves)], speech=True):
+        assert "considered" not in g["title"] + g["body"] + g["detail"]
+
+
+def test_noticed_confounded_directions_are_never_claimed():
+    from thoughtcoach import noticed
+    # moves with something recorded go wrong more (they're the hard ones): not a finding
+    moves = [_nmove(i, mistake=i % 2 == 0, loss=0.06, cands=[("Nf3", "arrow", True)]) for i in range(40)]
+    moves += [_nmove(100 + i) for i in range(40)]
+    assert noticed.quiet_cost([_ngame("a", moves)]) is None
+    # the other way round is one
+    moves = [_nmove(i, mistake=i % 2 == 0, loss=0.06) for i in range(40)]
+    moves += [_nmove(100 + i, cands=[("Nf3", "arrow", True)]) for i in range(40)]
+    assert noticed.quiet_cost([_ngame("a", moves)])["title"] == "Moves with nothing recorded go wrong more often"
+
+
+def test_noticed_speech_findings_stay_off_until_checked():
+    from thoughtcoach import noticed
+    tone = [{"mood": "worried", "wp_before": 0.8, "costly": False, "tt": False, "phrases": [], "quote": "this is bad"}] * 30
+    tone += [{"mood": "upbeat", "wp_before": 0.8, "costly": False, "tt": False, "phrases": [], "quote": "nice"}] * 30
+    g = _ngame("a", [])
+    g["report"]["tone"] = {"moves": tone}
+    assert noticed.SPEECH is False and noticed.findings([g]) == []
+    [f] = noticed.findings([g], speech=True)
+    assert f["key"] == "outlook" and f["title"] == "You tend to sound worse than your position is"
+
+
+def test_noticed_card_and_list():
+    from thoughtcoach import noticed
+    assert noticed.card([]) == "" and noticed.section([]) == ""
+    f = noticed._finding("after_slip", "One slip tends to bring another", "Body.", 39, "moves after a slip", 0.98, "caution", "Why.")
+    card, sec = noticed.card([f, f]), noticed.section([f])
+    assert card.startswith("<section class='noticed' hidden") and card.count("class='ntc'") == 2 and "All 2 findings" in card
+    assert "What happened" in card and "u-ev" in card  # labelled as an observation, with what it rests on
+    assert "What we&#x27;ve noticed" in sec or "What we've noticed" in sec
+    assert "<summary>One slip tends to bring another</summary>" in sec and "Why." in sec

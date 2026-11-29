@@ -19,7 +19,7 @@ import chess.svg
 
 from . import profile
 from .gametype import classify
-from . import bayes, donate, habits, order, practice, progress_tab as progress, splits, timing, ui
+from . import bayes, donate, habits, noticed, order, practice, progress_tab as progress, splits, timing, ui
 from .fmt import ACCURACY_EXPLAIN, acc, accuracy, game_url, home_url, went
 from .coach import human_tc
 
@@ -188,7 +188,7 @@ def hero(last: dict, story: dict | None, avg_before: tuple | None, recent: list[
     buttons = [f"<a class='btn ghost' href='{_e(game_url(last['id']))}'>Full review</a>"]
     if key and key.get("ply") and key.get("fen"):
         back = urllib.parse.quote(home_url(), safe="/")
-        buttons.append(f"<a class='btn ghost' href='/puzzles/#game/{_e(last['id'])}-{key['ply']}?back={back}'>Practise this moment</a>")
+        buttons.append(f"<a class='btn ghost' href='/puzzles/#game/{_e(last['id'])}-{key['ply']}?back={back}'>Practice this moment</a>")
     buttons.append("<a class='btn ghost' href='/training/'>Today's training</a>")
     focus = s.get("focus")
     focus_html = (f"<p class='hfocus'><span>Next game</span>{_e(focus['title'])}</p>" if focus else "")
@@ -550,9 +550,10 @@ def progress_tab(rows: list[dict], srows: list[dict], slow: list[dict], sprof: d
     miles = progress.milestones_html(progress.milestones(slow, srows, items))
     trail = progress.style_trail(slow, srows)
     cols = f"<div class='pcols{'' if trail and miles else ' one'}'>{trail}{miles}</div>" if trail or miles else ""
-    return (note + focus_lead(items, latest_story) + progress.questions(slow) + cols
+    return (note + progress.fingerprint(slow) + focus_lead(items, latest_story) + progress.questions(slow) + cols
             + fold("Rating, accuracy and results", form(srows, sprof))
             + fold("Your thinking style in detail", style_print(slow))
+            + fold("Your best game as a template", noticed.best_game(slow, srows))
             + fold("Earlier focuses", f"<p class='cap'>Games before each focus against the games since.</p><div class='fgrid'>"
                    f"{''.join(_focus_card(e) for e in earlier)}</div>" if earlier else "")
             + fold("Every game at a glance", chart))
@@ -584,19 +585,20 @@ loud: the more the review sees, the more it can tell you.</p><div class="cta"><a
     latest_story = stories.get(last["id"])
     avg = ((statistics.mean(r["per_move"] for r in before), statistics.mean(r["acc"] for r in before)) if before else None)
     items = habits.compute(slow, stories) if slow else []
-    home_panel = ((since_visit(slow, srows, items, latest_story) if slow else "")
+    found = noticed.findings(slow) if len(slow) >= 2 else []
+    home_panel = ((since_visit(slow, srows, items, latest_story) if slow else "") + noticed.card(found)
                   + f"<div class='adapt' data-latest='{_e(last['id'])}'>"
                   f"<div data-state='unread'>{hero(last, latest_story, avg, rows[:-1])}</div>"
                   f"<div data-state='reviewed' hidden>{train_hero(last, latest_story)}</div></div>"
                   + tiles_row(rows, latest_story, items) + donate.card(len(rows)))
     training = (practice.section(slow, ((latest_story or {}).get("focus") or {}).get("key")) if slow else "") + (
-        (note if parts else "") + parts.get("summary", "") + (order.section(slow) if slow else "")
+        (note if parts else "") + noticed.section(found) + parts.get("summary", "") + (order.section(slow) if slow else "")
         + (splits.section(slow) if slow else "") + parts.get("charts", "")
         + "".join(f"<section class='profile'><details class='fold big'><summary>{t}</summary>{parts[k]}</details></section>"
                   for k, t in (("questions", "The four questions"), ("voice", "Your voice and your play")) if parts.get(k)))
     if training:
         training = ("<p class='trainlink'><a class='u-btn go' href='/training/'>Open today's training</a> "
-                    "<span>Your patterns below, and positions from your games to practise.</span></p>" + training)
+                    "<span>Your patterns below, and positions from your games to practice.</span></p>" + training)
     tabs = [("home", "Home", home_panel),
             ("form", "Progress", progress_tab(rows, srows, slow, sprof, latest_story, items, note)),
             ("games", f"Games<small>{len(rows)}</small>", f"<section><div class='grid'>{cards(rows, statuses)}</div></section>"),
@@ -610,7 +612,7 @@ loud: the more the review sees, the more it can tell you.</p><div class="cta"><a
 {panels}"""
 
 
-CSS = bayes.RANGE_CSS + practice.CSS + splits.CSS + donate.CSS + order.CSS + progress.CSS + """
+CSS = bayes.RANGE_CSS + practice.CSS + splits.CSS + donate.CSS + order.CSS + progress.CSS + noticed.CSS + """
 [hidden] { display:none !important; }
 .stylefp h2 small { font-size:12px; font-weight:600; color:var(--muted); letter-spacing:.04em; text-transform:uppercase; }
 .stylefp .fp { margin:14px 0 0; max-width:560px; }
@@ -681,7 +683,7 @@ details.fold.big .profile h2 { margin-top:8px; }
 .wrap { max-width:1180px; margin:0 auto; }
 /* Wide monitors: use the width instead of scrolling. The page widens, and the long tabs (Progress, Training) lay
    their sections out in two columns; anything marked full-width, and each tab's opening line, spans both. */
-@media (min-width:1700px) {
+@media (min-width:1400px) {
   .wrap { max-width:min(94vw, 2200px); }
   .panel[data-panel='training']:not([hidden]), .panel[data-panel='form']:not([hidden]) {
     display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:0 28px; align-items:start; }
@@ -981,4 +983,4 @@ JS = """
 })();
 """
 
-JS += donate.JS
+JS += donate.JS + noticed.JS
