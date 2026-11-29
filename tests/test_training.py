@@ -95,3 +95,15 @@ def test_first_review_leads_with_one_moment_and_the_focus(tmp_path):
     (tmp_path / "g1.story.json").write_text(json.dumps(story), encoding="utf-8")
     assert first_insight(tmp_path, "g1")["insight"]["thin"] is True
     assert first_insight(tmp_path, "missing") == {}
+
+
+def test_page_links_never_point_at_a_drive():
+    from thoughtcoach import fmt
+    try:
+        for base in ("U:/lucidchess", "u:/lucidchess", "U:\lucidchess", "/u/lucidchess"):
+            fmt.SITE["base"] = base
+            assert fmt.home_url() == "/u/lucidchess/" and fmt.game_url("g1", story=True) == "/u/lucidchess/games/g1/story"
+        fmt.SITE["base"] = ""
+        assert fmt.home_url() == "/" and fmt.game_url("g1") == "/games/g1"
+    finally:
+        fmt.SITE["base"] = ""

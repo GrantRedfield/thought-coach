@@ -70,7 +70,9 @@ def spct(x: float | None, minus: str = "-") -> str:
 # ---------------------------------------------------------------- light / dark
 # Pages open dark (data-theme="dark" on <html>, so it holds even where scripts don't run); the
 # corner button switches to light and back, remembered per browser.
-THEME_HEAD = """<script>try { var t = localStorage.getItem("tc-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>"""
+# [hidden] always wins: a component styled display:grid/flex otherwise stays visible when a script hides it
+# (the donation card's "Not now" did nothing because of this).
+THEME_HEAD = """<style>[hidden] { display:none !important; }</style><script>try { var t = localStorage.getItem("tc-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>"""
 THEME_BUTTON = """<button class="theme-toggle" type="button" aria-label="Switch light or dark" title="Light / dark"
  onclick="var r=document.documentElement, t=r.dataset.theme==='light'?'dark':'light'; r.dataset.theme=t; try{localStorage.setItem('tc-theme',t)}catch(e){}">&#9680;</button>
 <style>.theme-toggle { position:fixed; right:12px; bottom:12px; z-index:50; width:34px; height:34px; border-radius:50%; cursor:pointer;
@@ -84,9 +86,18 @@ THEME_BUTTON = """<button class="theme-toggle" type="button" aria-label="Switch 
 SITE = {"base": ""}
 
 
+def _base() -> str:
+    """The base, always a site path. Git Bash on Windows rewrites an argument like "/u/alice" into "U:/alice", and
+    pages built that way linked to a drive (2026-11-24): turn any "X:/..." back into "/x/..."."""
+    b = SITE["base"] or ""
+    if len(b) >= 3 and b[0].isalpha() and b[1:3] in (":/", ":\\"):
+        b = "/" + b[0].lower() + "/" + b[3:].replace("\\", "/")
+    return b.rstrip("/")
+
+
 def home_url() -> str:
-    return SITE["base"] + "/"
+    return _base() + "/"
 
 
 def game_url(gid: str, story: bool = False) -> str:
-    return f"{SITE['base']}/games/{gid}" + ("/story" if story else "")
+    return f"{_base()}/games/{gid}" + ("/story" if story else "")

@@ -1394,6 +1394,7 @@ blockquote { margin:0; padding:10px 14px; border-left:3px solid var(--accent); b
 .flag:hover, .flag:focus-visible { color:#fff; background:#ffffff1a; outline:none; }
 .fb { position:absolute; top:58px; right:12px; z-index:7; width:min(320px, calc(100% - 24px)); background:#1b1b1a;
   border:1px solid #ffffff2e; border-radius:14px; padding:14px; box-shadow:0 12px 40px #000a; font-size:14px; }
+[hidden] { display:none !important; }
 .fb[hidden] { display:none; } .fb .fbh { margin:0 0 8px; font-weight:700; }
 .fb label { display:flex; gap:8px; align-items:center; margin:4px 0; color:#ffffffd9; cursor:pointer; }
 .fb textarea { width:100%; min-height:70px; margin:8px 0; border-radius:8px; border:1px solid #ffffff2e; background:#0b0b0c;

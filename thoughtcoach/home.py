@@ -405,6 +405,7 @@ loud: the more the review sees, the more it can tell you.</p><div class="cta"><a
 
 
 CSS = bayes.RANGE_CSS + practice.CSS + splits.CSS + donate.CSS + """
+[hidden] { display:none !important; }  /* hidden wins over display:grid/flex (the donation card's Not now) */
 .slownote { margin:0 0 12px; }
 .form h2 small { font-weight:400; color:var(--muted); font-size:13px; margin-left:8px; }
 details.fold.more { margin-top:10px; }
