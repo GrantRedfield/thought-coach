@@ -358,7 +358,7 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
   </header>
   {voice_off}
   <section class="summary2" aria-label="Your coaching summary">
-    {ui.insight("recommendation", f['title'], why_first, tone="action", action=ui.disclose(T("Why? And how to practise it"),
+    {ui.insight("recommendation", f['title'], why_first, tone="action", action=ui.disclose(T("Why? And how to practice it"),
       (f"<p>{_e(why_rest)}</p>" if why_rest else "")
       + f"<p class='habit'><b>{T('Practice habit')}:</b> {_e(f['habit'])}</p>"
       + (f"<p class='k'>What went well</p><ul class='wl'>{well}</ul>" if well else "")
@@ -448,7 +448,7 @@ header.top .gi p { margin:2px 0 0; color:var(--fg2); font-size:13.5px; }
   border-radius:10px; border:1px solid var(--line); background:var(--card); font-size:13.5px; }
 .mchip small { color:var(--muted); font-size:12px; } .mchip .n { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%;
   background:var(--accent); color:#fff; font-size:11.5px; font-weight:700; }
-.cl-line.practise a { font-weight:700; } .cl-line.practise .savepos { font:inherit; background:none; border:0; padding:0; color:var(--accent); cursor:pointer; font-weight:600; }
+.cl-line.practice a { font-weight:700; } .cl-line.practice .savepos { font:inherit; background:none; border:0; padding:0; color:var(--accent); cursor:pointer; font-weight:600; }
 .mchip.costly { border-left:3px solid var(--s2); } .mchip.good { border-left:3px solid var(--good); }
 .mchip:hover, .mchip.on { border-color:var(--accent); background:var(--s1-soft); }
 .mchip:focus-visible, .row:focus-visible, .nav button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
@@ -521,7 +521,7 @@ p.row { cursor:default; } .row b { color:var(--fg); } button.row:hover { backgro
 #tip { position:fixed; }
 /* Wide monitors: use the width instead of scrolling. A bigger board, the move list in a third column of its own
    (scrolling inside itself), and the reports below side by side. Laptops and phones are unchanged. */
-@media (min-width:1700px) {
+@media (min-width:1480px) {
   .review { max-width:min(96vw, 2360px); }
   .ws { grid-template-columns:minmax(420px, min(34vw, calc(100vh - 500px), 820px)) minmax(0, 1fr); gap:22px; }
   .ctxcol { display:grid; grid-template-columns:minmax(0, 1.35fr) minmax(300px, 1fr); gap:10px 18px; align-items:start;
@@ -634,10 +634,10 @@ JS = """
     // one observation first; the rest of the coaching opens under "Why?"
     const lines = d.coach.map(([k, t]) => `<p class='cl-line ${k}'>${esc(t)}</p>`);
     coach.innerHTML = (lines[0] || '') + (lines.length > 1 ? `<details class='u-more'><summary>Why?</summary><div>${lines.slice(1).join('')}</div></details>` : '');
-    // a costly decision: practise it on the board (and come back to this move), or keep it for later
+    // a costly decision: practice it on the board (and come back to this move), or keep it for later
     if (d.costly && D.gid && (!D.tries || D.tries.includes(d.ply))) {
       const back = encodeURIComponent(D.back + '#pos-' + st.pos), ref = 'mine:' + D.gid + '-' + d.ply;
-      coach.innerHTML += `<p class='cl-line practise'><a href="/puzzles/#${D.src}/${esc(D.gid)}-${d.ply}?back=${back}">Practise this position</a>`
+      coach.innerHTML += `<p class='cl-line practice'><a href="/puzzles/#${D.src}/${esc(D.gid)}-${d.ply}?back=${back}">Practice this position</a>`
         + (D.src === 'game' ? ` · <button type='button' class='savepos'>Save to training</button>` : '') + '</p>';
       const sv = coach.querySelector('.savepos');
       if (sv) sv.onclick = () => { sv.disabled = true; fetch('/api/training/save', { method: 'POST', headers: { 'Content-Type': 'application/json' },

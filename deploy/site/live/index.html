@@ -83,7 +83,7 @@
 </style>
 </head>
 <body class="glow">
-<main>
+<main class="scale">
   <nav class="top-nav" style="display:flex;align-items:center;gap:16px;margin-bottom:22px">
     <p class="brand"><a href="/"><span class="mark"></span>Thought Coach</a></p><span style="flex:1"></span>
     <a class="link" id="home" href="/" style="color:var(--fg2);text-decoration:none">Your games</a>
@@ -109,9 +109,9 @@
         <p class="eyebrow">Your first thinking insight</p>
         <h2 id="fi-h">One moment from your game</h2>
         <div class="fi-card" id="fi-moment"><small id="fi-eb"></small><b id="fi-title"></b><p id="fi-body"></p></div>
-        <div class="fi-card fi-focus"><small id="fi-flabel">What to practise next</small><b id="fi-ftitle"></b><p id="fi-habit"></p></div>
+        <div class="fi-card fi-focus"><small id="fi-flabel">What to practice next</small><b id="fi-ftitle"></b><p id="fi-habit"></p></div>
         <div class="fi-row"><a class="btn primary" id="fi-story" href="#">&#9654; Watch your game story</a>
-          <a class="btn" id="fi-practise" href="#" hidden>Practise this position</a></div>
+          <a class="btn" id="fi-practice" href="#" hidden>Practice this position</a></div>
         <p class="eyebrow fi-next">What's in your review</p>
         <ol class="fi-tour">
           <li><b>Game Story</b> The moments that decided this game, in a couple of minutes. Start here.</li>
@@ -348,8 +348,8 @@
       $('fi-title').textContent = m.title || '';
       $('fi-body').textContent = m.body || '';
       if (m.ply) {
-        $('fi-practise').hidden = false;
-        $('fi-practise').href = `/puzzles/#game/${encodeURIComponent(gid)}-${m.ply}?back=${encodeURIComponent(story)}`;
+        $('fi-practice').hidden = false;
+        $('fi-practice').href = `/puzzles/#game/${encodeURIComponent(gid)}-${m.ply}?back=${encodeURIComponent(story)}`;
       }
     } else $('fi-moment').hidden = true;
     $('fi-ftitle').textContent = f.title || '';

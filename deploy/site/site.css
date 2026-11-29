@@ -64,3 +64,11 @@ footer { margin-top:56px; color:var(--muted); font-size:14px; border-top:1px sol
 /* phones: links in running text may wrap (long addresses), and the top links are easy to tap */
 main a { overflow-wrap:anywhere; }
 @media (max-width:640px) { nav.top { flex-wrap:wrap; row-gap:2px; } nav.top a.link { display:inline-flex; align-items:center; min-height:44px; padding:0 6px; } }
+
+/* Big screens: pages that are a single reading column scale with the screen instead of sitting small in the middle.
+   The line length stays readable; type, spacing and controls all grow together. (Pages with their own wide layout
+   set main.fluid or override this.) */
+@media (min-width:1500px) { main.narrow, main.scale { zoom:1.15; } }
+@media (min-width:1800px) { main.narrow, main.scale { zoom:1.32; } }
+@media (min-width:2300px) { main.narrow, main.scale { zoom:1.6; } }
+@media (min-width:3000px) { main.narrow, main.scale { zoom:1.9; } }

@@ -1,6 +1,6 @@
 """Practice from your own games: positions where your thinking slipped, turned into questions.
 
-Play -> review -> practise -> measure: each position comes from one of your rapid or classical games, at a
+Play -> review -> practice -> measure: each position comes from one of your rapid or classical games, at a
 move where the review saw a gap, and asks the question that would have caught it:
 
   threat     their threat went unstopped              "What does White threaten?"
@@ -8,7 +8,7 @@ move where the review saw a gap, and asks the question that would have caught it
   candidates the good move wasn't in your recorded thinking "Find three candidate moves before you look."
   piece      the best move improved your most passive piece "Which piece is doing least, and where should it go?"
 
-Positions for your current focus come first. Whether practising helps is measured where it shows: in your
+Positions for your current focus come first. Whether practicing helps is measured where it shows: in your
 next games' rates (habits.py, the focus check), never claimed from the practice itself.
 """
 
@@ -91,7 +91,7 @@ LABEL = {"threat": "Their idea", "dropped": "Strong candidate rejected", "candid
 def section(games: list[dict], focus: str | None = None) -> str:
     ps = positions(games, focus)
     if not ps:
-        return ("<section class='practice'><h2>Practice</h2><p class='cap'>Positions to practise come from your own rapid "
+        return ("<section class='practice'><h2>Practice</h2><p class='cap'>Positions to practice come from your own rapid "
                 "and classical games, where your thinking slipped. None yet: they appear after your first few reviews.</p></section>")
     cards = []
     for p in ps:
@@ -104,7 +104,7 @@ def section(games: list[dict], focus: str | None = None) -> str:
             f"<p class='pl'><a href='https://lichess.org/analysis/standard/{html.escape(fen_url)}?color={side}' target='_blank' "
             f"rel='noopener'>Analyse on lichess</a> · <a href='{html.escape(game_url(p['game']))}'>From this game, move {p['move']}</a></p>"
             f"</details><a class='pplay' href='/puzzles/#game/{html.escape(p['game'])}-{p['ply']}?back={html.escape(home_url())}'>"
-            f"Practise it on the board</a></div>")
+            f"Practice it on the board</a></div>")
     return (f"<section class='practice'><h2>Practice from your own games</h2><p class='cap'><a href='/training/'>Your training</a>: "
             f"today's session, positions due for review and your history. <a href='/puzzles/#mine/1'>My Mistakes</a>: all your positions "
             f"on the board.</p><p class='cap'>Positions where your thinking "

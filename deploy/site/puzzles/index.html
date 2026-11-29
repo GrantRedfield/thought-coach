@@ -144,9 +144,9 @@
   .loading { list-style:none; color:var(--muted); font-size:14px; padding:6px 0; }
   /* wide monitors: the page uses the width (all seven skills in one row, more puzzles per row), and a puzzle gets
      a board as tall as the window allows with its answer beside it */
-  @media (min-width:1700px) {
+  @media (min-width:1400px) {
     main { max-width:min(94vw, 2200px); }
-    .modes { grid-template-columns:repeat(7, minmax(0, 1fr)); }
+    .modes { grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); }
     .pz-list { grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); }
     main:has(#one:not([hidden])) { max-width:min(94vw, 2200px); }
     .pz { grid-template-columns:min(46vw, max(520px, calc(100vh - 210px))) minmax(0, 1fr); gap:36px; }

@@ -22,7 +22,7 @@ def test_positions_are_picked_by_habit_not_by_size():
                    mv(24, q3={"status": "spotted", "threat_san": "Nf4", "swing": 0.2}),
                    mv(26, gap="wrongly_rejected", wp_loss=0.08),
                    mv(28, gap="missed_candidate", wp_loss=0.4),
-                   mv(30, wp_loss=0.03, gap="missed_candidate"),            # too small to practise
+                   mv(30, wp_loss=0.03, gap="missed_candidate"),            # too small to practice
                    mv(32, gap="missed_candidate", clock_before=10)])        # time trouble: no time to think
     ps = training.select(g)
     assert [p["kind"] for p in ps] == ["threat_seen", "threat", "dropped", "candidates"]

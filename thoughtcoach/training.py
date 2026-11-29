@@ -108,7 +108,7 @@ def _kind(m: dict, rushed: set[int]) -> str | None:
 
 
 def select(game: dict, thinking: dict | None = None, story: dict | None = None) -> list[dict]:
-    """The positions worth practising from one game (a profile.load entry), without engine scores yet."""
+    """The positions worth practicing from one game (a profile.load entry), without engine scores yet."""
     r = game["report"]
     tt = r.get("thresholds", {}).get("time_trouble", 30)
     white = r["game"].get("my_color") == "white"
@@ -214,7 +214,7 @@ def score(positions: list[dict], engine_path: str, nodes: int = SCORE_NODES) -> 
 
 def skills(games: list[dict]) -> list[dict]:
     """Per game, oldest first: for each skill, (times it went wrong or right, chances). The training page
-    compares the games before you practised a skill with the games since."""
+    compares the games before you practiced a skill with the games since."""
     out = []
     for g in games:
         row = {"id": g["id"], "date": g.get("played") or g["report"]["game"].get("date"), "rates": {}}

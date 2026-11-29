@@ -72,10 +72,10 @@ def spct(x: float | None, minus: str = "-") -> str:
 # corner button switches to light and back, remembered per browser.
 # [hidden] always wins: a component styled display:grid/flex otherwise stays visible when a script hides it
 # (the donation card's "Not now" did nothing because of this).
-# "Practise this position" links to your own games' positions (/puzzles/#game/<game>-<ply>): a position can be left
+# "Practice this position" links to your own games' positions (/puzzles/#game/<game>-<ply>): a position can be left
 # out of your training set after the page was made (a deeper engine check disagreed with the review). Hide those
 # links rather than send you to a page that says so. Your positions come from /api/training (signed in only).
-PRACTISE_GUARD = """<script>(function () {
+PRACTICE_GUARD = """<script>(function () {
   // Opening a game's story or review marks it as seen (in this browser): the home page then leads with training.
   try { var g = /[/]games[/]([A-Za-z0-9]{8})([/]|$)/.exec(location.pathname);
     if (g) { var s = JSON.parse(localStorage.getItem('tc-seen') || '[]'); if (s.indexOf(g[1]) < 0) { s.push(g[1]);
@@ -95,7 +95,7 @@ PRACTISE_GUARD = """<script>(function () {
   }).catch(function () {});
 })();</script>"""
 
-THEME_HEAD = """<style>[hidden] { display:none !important; }</style>""" + PRACTISE_GUARD
+THEME_HEAD = """<style>[hidden] { display:none !important; }</style>""" + PRACTICE_GUARD
 THEME_BUTTON = ""  # (the light/dark switch is gone: the site is dark only)
 
 

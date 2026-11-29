@@ -60,7 +60,7 @@
 </style>
 </head>
 <body>
-<main>
+<main class="scale">
   <nav class="top"><p class="brand"><a href="/"><span class="mark"></span>Thought Coach</a></p><span class="sp"></span>
     <a class="link" id="nav-games" href="/start" hidden>Home</a><a class="link" href="/puzzles/">Puzzles</a><a class="link" href="/questions">The four questions</a></nav>
   <h1>Your training</h1>
@@ -197,7 +197,7 @@
     const hd = $('hidedays'); if (hd) hd.onclick = () => { try { localStorage.setItem('tc-days', 'off'); } catch (e) {} page(); };
     wireHistory();
   }
-  // Your habits as tiles: what it measures, how often it went wrong, the evidence, the recent trend, where to practise.
+  // Your habits as tiles: what it measures, how often it went wrong, the evidence, the recent trend, where to practice.
   // "Went wrong" is the one direction used throughout (for a more-is-better habit, the times it didn't happen).
   function habits(f) {
     const ws = (TR.plan && TR.plan.ranked) || [];
@@ -216,14 +216,14 @@
         <p class="hs">${tr}</p><p class="ev">${esc(ev)} · ${w.games} games</p>
         <details><summary>Why?</summary><p>${esc(cap(w.label))}: ${k} of ${w.n} across ${w.games} games.
           ${w.reference != null ? `Strong players in the reference set: about ${pct(w.reference)} went wrong (a comparison, not a target).` : ''}
-          ${rn ? `In your last few games: ${rk} of ${rn}.` : ''} ${w.practised ? `Practised ${w.practised} time${w.practised === 1 ? '' : 's'} in the last two weeks, ${w.solved} solved.` : ''}
+          ${rn ? `In your last few games: ${rk} of ${rn}.` : ''} ${w.practiced ? `Practiced ${w.practiced} time${w.practiced === 1 ? '' : 's'} in the last two weeks, ${w.solved} solved.` : ''}
           ${(w.notes || []).map(esc).join(' ')}</p></details>
-        <a class="hp" href="${go}">Practise this${mine.length ? ` · ${mine.length} from your games` : ''}</a></div>`;
+        <a class="hp" href="${go}">Practice this${mine.length ? ` · ${mine.length} from your games` : ''}</a></div>`;
     };
     return `<div class="card"><h2>Your thinking habits</h2><p class="fine" style="margin:0 0 12px">From your rapid and classical reviews, most worth training first.
       Counts come from your recorded thinking: an idea you had but didn't draw or say isn't in them.</p><div class="habits">${ws.map(tile).join('')}</div></div>`;
   }
-  // The Thinking Profile, as habits to train: each with its evidence, how it went lately and where to practise it.
+  // The Thinking Profile, as habits to train: each with its evidence, how it went lately and where to practice it.
   function patterns() {
     const ws = (TR.plan && TR.plan.ranked) || [];
     if (!ws.length) return '';
@@ -235,17 +235,17 @@
       const what = `${cap(w.label)}: ${w.more_is_better ? w.n - w.bad : w.bad} of ${w.n}, across ${w.games} games. It went wrong ${pct(w.bad / w.n)} of the time`;
       return `<div class="pat"><h3>${esc(w.name)}<span class="tag ${w.strength}">${strength}</span></h3>
         <p>${esc(what)}${w.reference != null ? ` (strong players: about ${pct(w.reference)})` : ''}. Lately ${recent}.</p>
-        ${w.practised ? `<p>Practised ${w.practised} time${w.practised === 1 ? '' : 's'} in the last two weeks, ${w.solved} solved.</p>` : ''}
-        <p><a href="/puzzles/#${w.mode === 'master' ? 'master' : w.mode}/1">${esc(MODE_NAME[w.mode] || 'Practise')}</a>${mine.length ? ` · <a href="${link('mine:' + mine[0].id)}">${mine.length} position${mine.length === 1 ? '' : 's'} from your games</a>` : ''}</p></div>`;
+        ${w.practiced ? `<p>Practiced ${w.practiced} time${w.practiced === 1 ? '' : 's'} in the last two weeks, ${w.solved} solved.</p>` : ''}
+        <p><a href="/puzzles/#${w.mode === 'master' ? 'master' : w.mode}/1">${esc(MODE_NAME[w.mode] || 'Practice')}</a>${mine.length ? ` · <a href="${link('mine:' + mine[0].id)}">${mine.length} position${mine.length === 1 ? '' : 's'} from your games</a>` : ''}</p></div>`;
     };
     return `<div class="card"><h2>Your thinking patterns</h2><p class="fine">From your rapid and classical reviews, most worth training first. A count is what your
       recorded thinking showed: a move you thought of but didn't draw or say isn't in it. Habits seen in only one game rank lower, so one bad game can't decide your focus.</p>
       ${ws.map(row).join('')}</div>`;
   }
-  // Practice and games, side by side: what you practised, and the same habit in the games before and since.
+  // Practice and games, side by side: what you practiced, and the same habit in the games before and since.
   function carry() {
     const ts = TR.transfer || [];
-    if (!ts.length) return `<div class="card"><h2>Is it showing in your games?</h2><p class="fine">Once you've practised a habit, this compares your games before
+    if (!ts.length) return `<div class="card"><h2>Is it showing in your games?</h2><p class="fine">Once you've practiced a habit, this compares your games before
       your first exercise on it with the games since.</p></div>`;
     const row = (t) => {
       const [kb, nb, gb] = t.before, [ka, na, ga] = t.since, up = t.more_is_better;
@@ -258,7 +258,7 @@
         <div><b>${nb ? pct((up ? nb - kb : kb) / nb) : '-'}</b>went wrong in your games before (${up ? nb - kb : kb} of ${nb}, ${gb} games)</div>
         <div><b>${na ? pct((up ? na - ka : ka) / na) : '-'}</b>went wrong in your games since (${up ? na - ka : ka} of ${na}, ${ga} games)</div></div><p>${say}</p></div>`;
     };
-    return `<div class="card"><h2>Is it showing in your games?</h2><p class="fine">Four different things, kept apart: how much you practised, how you did on the exercises,
+    return `<div class="card"><h2>Is it showing in your games?</h2><p class="fine">Four different things, kept apart: how much you practiced, how you did on the exercises,
       what your recorded thinking showed in real games, and (not shown here) your results. Fewer mistakes in recorded thinking after practice is encouraging, not proof the practice caused it.</p>
       ${ts.map(row).join('')}</div>`;
   }

@@ -36,7 +36,7 @@ from .coach import human_tc
 from .gametype import classify
 from .strike import EXPLAIN as STRIKE_EXPLAIN
 from . import badges, style, ui, ahead, bayes, masters, studies, timing, tone
-from .fmt import PRACTISE_GUARD, move_went, went, game_url, home_url, pct
+from .fmt import PRACTICE_GUARD, move_went, went, game_url, home_url, pct
 
 MAX_BEATS = 5  # three to five moments by default (a decisive game: fewer)
 MIN_SCORE = 0.3  # a quiet game gets a shorter story rather than filler
@@ -1422,7 +1422,7 @@ def _strength(story: dict) -> str | None:
 
 
 def try_slide(story: dict, b: dict, player: str | None, index: int) -> str:
-    """'Before you read on: what would you play here?' The position before the move, no arrows, and a way to practise
+    """'Before you read on: what would you play here?' The position before the move, no arrows, and a way to practice
     it in the puzzle trainer (which brings you back to this card) or to skip straight to the explanation."""
     fen = (story.get("try_fen") or {}).get(b["ply"]) or b.get("fen")
     if not fen:
@@ -1440,7 +1440,7 @@ def try_slide(story: dict, b: dict, player: str | None, index: int) -> str:
             "<p class='body tryslide'>Find two candidate moves worth calculating, and what the opponent wants, then choose. "
             "The next card shows what happened.</p>"
             f"<p class='tried tryslide' data-ref='{'sample' if player else 'mine'}:{_e(pid)}' hidden></p>"
-            f"<div class='end tryslide'><a class='practise' href='{_e(url)}'>Practise this position</a>"
+            f"<div class='end tryslide'><a class='practice' href='{_e(url)}'>Practice this position</a>"
             "<button type='button' class='skip'>Skip to the explanation</button></div>")
 
 
@@ -1507,7 +1507,7 @@ def render(story: dict, player: str | None = None) -> str:
               if w0 is not None and w1 is not None and abs(w1 - w0) >= 0.03 else
               f"<p class='evline'>{_e(b['stat'])}</p>" if b.get("stat") and "%" in b["stat"] else "")
         tryit = (f"<a class='u-btn tryit' href='/puzzles/#{'sample' if player else 'game'}/{_e(story['id'])}-{b['ply']}"
-                 f"?back={urllib.parse.quote(game_url(story['id'], story=True) + '/#s' + str(len(slides) + 1), safe='/')}'>Practise this position</a>"
+                 f"?back={urllib.parse.quote(game_url(story['id'], story=True) + '/#s' + str(len(slides) + 1), safe='/')}'>Practice this position</a>"
                  if b["ply"] in (story.get("tries") or []) else "")
         slides.append((b["kind"], meta + f"""<p class='eyebrow'><span class='n'>{i}</span>{chip}Moment {i} of {n} · {_e(b['eyebrow'])}</p>
 <h2>{_e(title)}</h2>{stat}{visual}
@@ -1543,9 +1543,9 @@ def render(story: dict, player: str | None = None) -> str:
     strength = _strength(story)
     keep = (f"<div class='twocol'><div class='kept good'><p class='k'>One strength</p><p>{_e(strength)}</p></div>"
             f"<div class='kept'><p class='k'>One thing to work on</p><p>{_e(f['title'])}</p></div></div>") if strength else ""
-    practise = ("" if player else "<a class='u-btn go practisenow' href='/training/'>Practise it now</a>")
+    practice = ("" if player else "<a class='u-btn go practicenow' href='/training/'>Practice it now</a>")
     slides.append(("focus", f"""{last}<p class='eyebrow'>Your focus for the next game · {_e(f['tag'])}</p><h2>{_e(f['title'])}</h2>
-{keep}<p class='habit'>{_e(f['habit'])}</p>{practise}{ui.disclose("Why this focus?", f"<p>{_link_moves(_e(f['why']), story)}{(' ' + _e(f['across'])) if f.get('across') else ''}</p>")}
+{keep}<p class='habit'>{_e(f['habit'])}</p>{practice}{ui.disclose("Why this focus?", f"<p>{_link_moves(_e(f['why']), story)}{(' ' + _e(f['across'])) if f.get('across') else ''}</p>")}
 {VOICE_HINT if story.get('voice_off') else ''}<div class='end'>{f"<a href='{GUIDE}'>How to show your thinking</a>" if f['key'] == 'input' else ''}<a href='{_e(game_url(story['id']))}'>See the full review</a><a href='https://lichess.org/{_e(story['id'])}{"/black" if story.get("color") == "black" else ""}' target='_blank' rel='noopener'>Analyze on lichess</a><a href='{_e(home_url())}'>All your games</a>
 <button type='button' class='replay'>Watch again</button></div>"""))
     minutes = max(1, round(len(slides) * 12 / 60))  # about 12 seconds a card, read at your own pace
@@ -1562,7 +1562,7 @@ def render(story: dict, player: str | None = None) -> str:
     plies_json = json.dumps({"plies": story.get("plies") or [], "white": story.get("color") != "black"}).replace("</", "<\\/")
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Your game · {_e(story['id'])}</title>
-<style>{CSS}{badges.CSS}{ui.CSS}</style>{PRACTISE_GUARD}</head><body><main class="story" aria-live="polite">
+<style>{CSS}{badges.CSS}{ui.CSS}</style>{PRACTICE_GUARD}</head><body><main class="story" aria-live="polite">
 <div class="bars">{bars}</div><details class="chapters"><summary aria-label="All cards">☰</summary><ol>{chapters}</ol></details>
 <div class="resume" hidden><button type="button" class="u-btn go">Resume where you stopped</button><button type="button" class="u-btn fromstart">Start over</button></div><button class="close" type="button" onclick="location.href='{_e(game_url(story['id']))}'" aria-label="Close">×</button>
 {body}<button class="nav prev" type="button" aria-label="Previous card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
@@ -1685,6 +1685,9 @@ blockquote { margin:0; padding:10px 14px; border-left:3px solid var(--accent); b
   .slide { padding:64px 104px 44px; }
   .hint { bottom:12px; }
   .inner { max-width:1080px; margin:0 auto; }
+  /* big monitors: the card's content scales up, so a story fills the screen it is on */
+  @media (min-width:1900px) and (min-height:980px) { .story { max-width:1440px; } .inner { zoom:1.22; } }
+  @media (min-width:2400px) and (min-height:1300px) { .story { max-width:1770px; } .inner { zoom:1.5; } }
   .inner:has(> .visual:not(.wide)) { display:grid; grid-template-columns:minmax(0, 1.05fr) minmax(0, 1fr); column-gap:56px;
     align-items:center; align-content:center; }
   .inner:has(> .visual:not(.wide)) > * { grid-column:2; }
@@ -1920,9 +1923,9 @@ JS = """
   const replay = document.querySelector('.replay');
   if (replay) replay.onclick = () => show(0);
   document.querySelectorAll('.skip').forEach(b => b.onclick = () => show(i + 1));
-  // back from practising a position: what you chose there, and straight to that card
+  // back from practicing a position: what you chose there, and straight to that card
   document.querySelectorAll('.tried').forEach(t => { try { const r = JSON.parse(sessionStorage.getItem('tc-tried:' + t.dataset.ref) || 'null');
-    if (r && r.san) { t.textContent = `You chose ${r.san} when you practised it (${r.grade}). The next card shows what happened in the game.`; t.hidden = false;
+    if (r && r.san) { t.textContent = `You chose ${r.san} when you practiced it (${r.grade}). The next card shows what happened in the game.`; t.hidden = false;
       const nx = t.closest('.slide').nextElementSibling, inner = nx && nx.querySelector('.inner');  // and on the card it explains
       if (inner) { const c = document.createElement('p'); c.className = 'tried'; c.textContent = `You chose ${r.san} here (${r.grade}). This is what happened in the game.`; inner.prepend(c); } } } catch (e) {} });
   const hs = /^#s([0-9]+)$/.exec(location.hash); if (hs) setTimeout(() => show(+hs[1]), 0);

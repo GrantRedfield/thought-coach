@@ -25,9 +25,24 @@
   .ready { font-weight:800; color:var(--good); font-size:18px; margin:4px 0 10px; }
   ul.dos { margin:8px 0 14px; padding-left:20px; display:grid; gap:6px; }
   .fairplay { border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:10px; padding:10px 14px; font-weight:700; }
-  /* wide monitors: the four steps side by side, two by two, so setup fits on one screen */
-  @media (min-width:1500px) { main.narrow { max-width:min(92vw, 1500px); }
-    ol.steps { grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); align-items:start; } }
+  /* Any desktop width: the page uses the screen. Steps 1-3 stack on the left; "Play your first game", the long one,
+     is one tall card on the right, so the two columns end up about level and there are no holes. */
+  main.narrow { zoom:1; }  /* this page has its own wide layout */
+  @media (min-width:1000px) {
+    main.narrow { max-width:min(94vw, 1760px); }
+    ol.steps { grid-template-columns:minmax(0, 1fr) minmax(0, 1.05fr); align-items:start; column-gap:18px; }
+    ol.steps > li:nth-child(1) { grid-area:1 / 1; } ol.steps > li:nth-child(2) { grid-area:2 / 1; }
+    ol.steps > li:nth-child(3) { grid-area:3 / 1; }
+    ol.steps > li:nth-child(4) { grid-area:1 / 2 / span 4 / 2; align-self:stretch; }
+    ol.steps { grid-template-rows:auto auto auto 1fr; }
+  }
+  /* big monitors: larger type and header, so the page doesn't look small in the middle of the screen */
+  @media (min-width:1700px) {
+    main.narrow { font-size:18px; } main.narrow h1 { font-size:46px; } .lead { font-size:21px; max-width:none; }
+    ol.steps h2 { font-size:23px; } ol.steps > li { padding:24px 28px 24px 76px; } ol.steps > li::before { left:24px; top:22px; width:36px; height:36px; }
+    ol.steps .btn { padding:13px 22px; font-size:17px; } ol.steps ul.dos li { margin:8px 0; }
+    .brand { font-size:24px; } .brand .mark { width:34px; height:34px; margin-right:11px; vertical-align:-8px; }
+  }
 </style>
 </head>
 <body>

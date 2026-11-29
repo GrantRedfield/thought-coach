@@ -979,7 +979,7 @@ def puzzle_voice_result(event: dict, jid: str) -> dict:
 # ---------------------------------------------------------------- personal training (signed in, your own data only)
 #
 #   GET  /api/training              your positions, patterns, history, saved and due positions, today's focus, and
-#                                   how the skills you've practised went in your games since (never anyone else's)
+#                                   how the skills you've practiced went in your games since (never anyone else's)
 #   POST /api/training/attempt      {"ref", "uci", "ok", "arrows", "note", "secs", "mode"}: one finished exercise
 #   POST /api/training/save         {"ref", "on"}: keep a position for later, or stop keeping it
 # A ref names the exercise: mine:<game>-<ply> (your game), pz:<id> (a master puzzle), dr:<id> (a drill),
@@ -1095,7 +1095,7 @@ def _date(x) -> str:
 
 
 def transfer(data: dict, state: dict) -> list[dict]:
-    """For each skill you've practised: the games before your first exercise on it against the games since.
+    """For each skill you've practiced: the games before your first exercise on it against the games since.
     Descriptive only: practice and games are compared, never claimed to have caused a change."""
     first: dict[str, float] = {}
     count: dict[str, int] = {}
@@ -1122,7 +1122,7 @@ def transfer(data: dict, state: dict) -> list[dict]:
 def plan(data: dict, state: dict, now: float) -> dict:
     """What to work on next, and why, from your games and your practice. Each weakness's score (how often against
     a strong-player reference, what it costs, how recent, how much evidence) is adjusted by your practice: a skill
-    you've practised a lot lately and are solving well steps back; one you keep missing in exercises moves up."""
+    you've practiced a lot lately and are solving well steps back; one you keep missing in exercises moves up."""
     ws = data.get("weaknesses") or []
     if not ws:
         return {"focus": None, "reasons": [], "ranked": []}
@@ -1143,10 +1143,10 @@ def plan(data: dict, state: dict, now: float) -> dict:
             notes.append(f"It's still hard in exercises: {ok} of {len(mine)} solved in the last two weeks.")
         if len(mine) >= 15:
             adj *= 0.8
-            notes.append("You've practised it a lot lately; mixing in another skill helps.")
+            notes.append("You've practiced it a lot lately; mixing in another skill helps.")
         ranked.append({**{k: w[k] for k in ("key", "name", "mode", "label", "bad", "n", "games", "games_with", "rate",
                                              "reference", "recent", "strength", "examples", "more_is_better")},
-                       "score": round(w["score"] * adj, 3), "practised": len(mine), "solved": ok, "notes": notes,
+                       "score": round(w["score"] * adj, 3), "practiced": len(mine), "solved": ok, "notes": notes,
                        "positions": have.get(w["key"], 0)})
     ranked.sort(key=lambda r: -r["score"])
     f = ranked[0]

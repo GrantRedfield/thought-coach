@@ -364,7 +364,7 @@ def run() -> int:
             sqs.delete_message(QueueUrl=source, ReceiptHandle=msg["ReceiptHandle"])
             last_job = time.time()
             continue
-        if job.get("type") == "training":  # positions to practise, picked again from the saved reviews
+        if job.get("type") == "training":  # positions to practice, picked again from the saved reviews
             print(f"training positions for {job.get('user')}", file=sys.stderr)
             try:
                 training_one(s3, data, job.get("user", ""), only=None if job.get("all") else set(), site=site)

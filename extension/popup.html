@@ -56,7 +56,8 @@
     <label class="row"><input type="checkbox" id="voice"> Record my voice while I play <span class="muted">(optional: the more you say, the more the review can tell you)</span></label>
     <label class="row"><input type="checkbox" id="ask"> Ask before reviewing each game</label>
     <p class="muted" style="margin:4px 0 0">Rapid and slower games are sent for review automatically. Bullet and blitz games are kept here: send one with <b>review it</b> under Recent games.</p>
-    <details>
+    <!-- developer setting (your own server and upload key): kept working, not shown -->
+    <details hidden>
       <summary class="muted">Advanced: a server on this PC</summary>
       <div class="row"><input type="text" id="server" spellcheck="false"><button id="save">Save</button></div>
       <div id="server-msg" class="muted"></div>

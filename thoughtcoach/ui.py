@@ -81,7 +81,7 @@ def evidence(n: int, what: str = "positions", coverage: float | None = None) -> 
 def insight(kind: str, title: str, body: str = "", tone: str = "neutral", action: str = "") -> str:
     """kind: "observation" (what the recording and engine show), "interpretation" (what it likely means) or
     "recommendation" (what to do): labelled, so the three are never confused."""
-    label = {"observation": "What happened", "interpretation": "What it suggests", "recommendation": "What to practise"}[kind]
+    label = {"observation": "What happened", "interpretation": "What it suggests", "recommendation": "What to practice"}[kind]
     return (f"<div class='u-insight {tone}'><p class='k'>{label}</p><p class='t'>{_e(title)}</p>"
             f"{f'<p class=b>{_e(body)}</p>' if body else ''}{action}</div>")
 
