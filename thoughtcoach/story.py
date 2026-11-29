@@ -35,10 +35,10 @@ from .critical import _said
 from .coach import human_tc
 from .gametype import classify
 from .strike import EXPLAIN as STRIKE_EXPLAIN
-from . import ahead, bayes, masters, studies, timing, tone
-from .fmt import move_went, went, game_url, home_url, pct
+from . import badges, style, ui, ahead, bayes, masters, studies, timing, tone
+from .fmt import PRACTISE_GUARD, move_went, went, game_url, home_url, pct
 
-MAX_BEATS = 6
+MAX_BEATS = 5  # three to five moments by default (a decisive game: fewer)
 MIN_SCORE = 0.3  # a quiet game gets a shorter story rather than filler
 RELATIVE = 0.33  # a card needs at least this share of the top moment's weight
 DECISIVE_LOSS, DECISIVE_SHARE = 0.25, 0.6  # one move this costly, and this share of all you lost: it decided the game
@@ -48,11 +48,11 @@ BLUE, DARK_BLUE, GREEN, RED, ORANGE, PURPLE = "#3c78d8", "#1f4fa8", "#15781b", "
 
 ACCENT = {  # card background accents, by kind
     "try": "#15781b",
-    "intro": "#2a78d6", "masters": "#5f3dc4", "turning": "#d9480f", "trust": "#e8590c", "threat": "#c92a2a", "threat_seen": "#2b8a3e",
+    "intro": "#2a78d6", "masters": "#5f3dc4", "turning": "#d9480f", "trust": "#e8590c", "threat": "#c92a2a", "threat_seen": "#2b8a3e", "threat_late": "#c92a2a",
     "weak_made": "#e67700", "weak_found": "#2b8a3e", "weak_missed": "#e67700", "worst": "#7048e8",
     "worst_named": "#2b8a3e", "insight": "#0c8599", "strike": "#f08c00", "decided": "#c92a2a", "clock": "#495057",
     "result": "#343a40", "focus": "#2f9e44", "tide": "#1098ad", "gave_up": "#862e9c", "instinct": "#1c7ed6",
-    "inner": "#5f3dc4", "voice": "#0b7285", "truths": "#5c7cfa", "caught": "#e8590c", "rosy": "#d9480f", "worry_held": "#e67700", "gloomy": "#1971c2", "pattern": "#9c36b5",
+    "inner": "#5f3dc4", "voice": "#0b7285", "truths": "#5c7cfa", "style": "#1098ad", "caught": "#e8590c", "rosy": "#d9480f", "worry_held": "#e67700", "gloomy": "#1971c2", "pattern": "#9c36b5",
 }
 MOOD_COLOR = {"upbeat": "#51cf66", "worried": "#ff922b", "neutral": "#ffffffaa"}
 MOOD_WORD = {"upbeat": "upbeat", "worried": "worried", "neutral": "calculating", "quiet": "quiet"}
@@ -232,6 +232,10 @@ def moods(c: Ctx) -> list[dict]:
     wrong, worry when the engine wanted you to attack, and worry while you were doing well."""
     out = []
     rows = [r for r in c.tone.values() if not r["tt"]]
+    asked = re.compile(r"^(is|are|am|can|could|should|would|will|do|does|did|was|were|what|why|how|where|which)\b", re.I)
+    for r in rows:  # (a question isn't a mood either way: keep its count, never quote it as one)
+        if r.get("quote") and (asked.match(r["quote"].strip()) or r["quote"].strip().endswith("?")):
+            r = r.update(quote=None) or r
     for r in rows:
         nxt = [x for x in rows if r["ply"] <= x["ply"] <= r["ply"] + 4 and x["wp_loss"] >= 0.10]
         if r["mood"] == "upbeat" and r["quote"] and nxt:
@@ -327,10 +331,38 @@ def trust(c: Ctx) -> list[dict]:
         if not m["mistake"] or c.in_tt(m) or not rejected:
             continue
         board = chess.Board(m["fen"])
+        o = m.get("order") or {}
+        # the order you drew in says how you lost it: it came first, you went back to something else, or it came late
+        if o.get("best_rank") == 1:
+            how = f"{rejected[0]} was your first arrow. You moved on and played {m['move_san']} ({move_went(m)})."
+        elif o.get("returned") and o.get("first_played"):
+            how = (f"You drew {rejected[0]}, then went back to your first idea, {m['move_san']} ({move_went(m)}). "
+                   f"The move you left was the good one.")
+        elif o.get("best_rank"):
+            how = (f"{rejected[0]} was arrow {o['best_rank']} of {o['ideas']}, and you played {m['move_san']} "
+                   f"({move_went(m)}). The good move was already on the board.")
+        else:
+            how = f"You drew {rejected[0]}, then played {m['move_san']} ({move_went(m)}). The first idea was the right one."
         out.append(_beat("trust", m["ply"], m["wp_loss"] * 2.5, f"Trust your candidates · move {m['move_number']}",
-                         f"You had {rejected[0]}", f"You drew {rejected[0]}, then played {m['move_san']} "
-                         f"({move_went(m)}). The first idea was the right one.", c.quote(m["ply"]), board,
+                         f"You had {rejected[0]}", how, c.quote(m["ply"]), board,
                          [_arrow(board, rejected[0], GREEN), _arrow(board, m["move_san"], DARK_BLUE)]))
+    return out
+
+
+def threat_late(c: Ctx) -> list[dict]:
+    """A costly move where you drew their reply, but only after your own moves: the order matters, because a move
+    chosen before you've looked at their idea is chosen without it."""
+    out = []
+    for m in c.moves:
+        o, rep = m.get("order") or {}, m.get("reply") or {}
+        if not m["mistake"] or c.in_tt(m) or o.get("threat_first") is not False or not rep.get("recorded"):
+            continue
+        board = chess.Board(m["fen"])
+        out.append(_beat("threat_late", m["ply"], m["wp_loss"] * 2.2, f"Their idea came last · move {m['move_number']}",
+                         "You saw it, after your own moves",
+                         f"You drew your own moves first, and {rep['san']} only later. {m['move_san']} let it happen "
+                         f"({move_went(m)}). Look at what they want before choosing yours.", c.quote(m["ply"]), board,
+                         [_arrow(board, m["move_san"], DARK_BLUE)]))
     return out
 
 
@@ -662,7 +694,7 @@ def patterns(c: Ctx) -> list[dict]:
     return out
 
 
-SOURCES = (turning_point, rushed, moods, comfortable, trust, threats, weaknesses, worst_piece, insights, strike, clock,
+SOURCES = (turning_point, rushed, moods, comfortable, trust, threat_late, threats, weaknesses, worst_piece, insights, strike, clock,
            masters_way, patterns)
 
 
@@ -823,7 +855,7 @@ def focus(c: Ctx, history: dict | None = None) -> dict:
                   and any(w.get("created_by") for w in (m.get("q1") or {}).get("weaknesses", []))]
     why = {"q3": f"Threats left unstopped: {_tally(costly('opponent_idea'))}.",
            "candidates": f"Moves where the good move wasn't in your recorded thinking: {_tally(costly('missed_candidate', 'no_thoughts'))}.",
-           "trust": f"Good moves you drew and then dropped: {_tally(costly('wrongly_rejected'))}.",
+           "trust": f"Good moves you recorded and then dropped: {_tally(costly('wrongly_rejected'))}.",
            "time": f"Moves in time trouble: {_tally([m for m in c.moves if m['mistake'] and m.get('gap') == 'time_trouble'])}.",
            "sharp": "",
            "ahead": "",
@@ -887,7 +919,7 @@ def focus(c: Ctx, history: dict | None = None) -> dict:
                       f"into the game. It doesn't appear in your arrows or words, and {m['move_san']} {cost}.")
         else:
             whose = "their" if w["side"] == "theirs" else "your"
-            reason = (f"At {move} the engine's best line went after {whose} {w['kind']} on {w['square']}, which you "
+            reason = (f"At {move} the engine's best line went after {whose} {w['kind']} on {w['square']}, which "
                       f"none of your arrows or words pointed at. {m['move_san']} {cost}.")
             if w["side"] == "theirs":
                 habit = ("Every few moves, circle the weakest point in their camp (a hole, a loose piece, a pawn "
@@ -930,7 +962,7 @@ def history_from_profile(p: dict) -> dict:
     n = len(p.get("games", []))
     q = p.get("questions", {})
     cause = {"q3": "threats left unstopped", "candidates": "moves where the good move wasn't in your recorded thinking",
-             "trust": "good moves you drew and then dropped", "time": "moves in time trouble"}
+             "trust": "good moves you recorded and then dropped", "time": "moves in time trouble"}
     note = {k: f"Across your {n} games, {cause[k]} account for {pct(v)} of all the win chance you've lost."
             for k, v in share.items() if v and n >= 2}  # one game isn't a pattern
     if q.get("q3", [0, 0])[1] and n >= 2:
@@ -1008,10 +1040,189 @@ def build(report: dict, analysis: dict, thinking: dict | None, game: chess.pgn.G
             "moves_with_thoughts": report["summary"].get("moves_with_thoughts", 0), "beats": beats,
             "curve": curve, "focus": focus(c, history), "orientation": c.me, "decided_by": decided_by,
             "type": classify(analysis, g), "voice": voice_card(c), "plies": _plies(c), "last_focus": (history or {}).get("last_focus"),
+            "badges": {str(p): b["primary"] for p, b in badges.of_report(report).items()},
+            "marks": {str(m["ply"]): {"all": (badges.of_report(report).get(m["ply"]) or {}).get("all", []),
+                                      "rejected": (m.get("q4") or {}).get("wrongly_rejected") or [],
+                                      "threat": (m.get("q3") or {}).get("threat_san"), "played": m["move_san"]}
+                      for m in report.get("moves", []) if not m.get("skipped")},
             "voice_off": report.get("voice") == "off", "tries": tries[:MAX_TRIES],
             "try_fen": {ply: c.by_ply[ply]["fen"] for ply in tries[:MAX_TRIES]},
             "truths": [{"head": f["head"], "body": f["body"], "sure": f["sure"], "n": f["n"], "good": f["good"]}
-                       for f in (history or {}).get("truths", [])], "games": (history or {}).get("games")}
+                       for f in (history or {}).get("truths", [])], "games": (history or {}).get("games"),
+            "style": style.compare((history or {}).get("style"), report),
+            "style_map": style.place((history or {}).get("style"), report),
+            "style_more": {k: (history or {}).get(k) for k in ("style_talk", "style_trail", "style_works", "style_this_talk")}}
+
+
+X_MAX = 0.8  # the map's wide axis runs 0-80% (no one draws 3+ candidates on every decision)
+STYLE_COLOR = {"sv": "#38d9a9", "cr": "#ff922b", "gu": "#4dabf7", "hu": "#f783ac"}
+
+
+def _style_map(sm: dict, more: dict | None = None) -> str:
+    """Your thinking style as a map: how wide you look (across) against what you look at first (up and down), split
+    into four styles at the masters' average. Your usual is a white dot in its likely box, this game a yellow one.
+    Hover or tap a style for what it means; the panel under the map says what this game was."""
+    # Centred on the masters' average, so the four styles are the same size: each side of the centre has its own scale
+    # (left 0% -> centre, right centre -> X_MAX; up centre -> 100%, down centre -> 0%). Which style and which side of
+    # the masters stay true; distances aren't comparable across the centre, which is why the axes carry no numbers.
+    bc, tc = sm["centre"]["breadth"], sm["centre"]["their_first"]
+
+    def x(v):
+        v = min(max(v, 0), X_MAX)
+        return v / bc * 50 if v <= bc else 50 + (v - bc) / (X_MAX - bc) * 50
+
+    def y(v):
+        v = min(max(v, 0), 1)
+        return 50 - (v - tc) / (1 - tc) * 50 if v >= tc else 50 + (tc - v) / tc * 50
+
+    cx, cy = x(sm["centre"]["breadth"]), y(sm["centre"]["their_first"])
+    areas = {"sv": (cx, 0, 100 - cx, cy), "cr": (cx, cy, 100 - cx, 100 - cy),
+             "gu": (0, 0, cx, cy), "hu": (0, cy, cx, 100 - cy)}
+    by_key = {v[1]: v for v in style.STYLES.values()}
+    u, g = sm["usual"], sm["game"]
+    ux, uy = x(u["breadth"]["mean"]), y(u["their_first"]["mean"])
+    usual_key = next(v[1] for v in style.STYLES.values() if v[0] == sm["usual_style"])
+    game_key = next((v[1] for v in style.STYLES.values() if v[0] == sm["game_style"]), None)
+
+    quads, infos = [], []
+    for key, (lx, ty, w, h) in areas.items():
+        name, _, tag, looks, strong, watch = by_key[key]
+        marks = " ".join(t for t, k in (("your usual", usual_key), ("this game", game_key)) if k == key)
+        quads.append(f"<button type='button' class='q' data-s='{key}' style='left:{lx:.1f}%;top:{ty:.1f}%;width:{w:.1f}%;"
+                     f"height:{h:.1f}%;--qc:{STYLE_COLOR[key]}' aria-label='{name}: {tag}'><span class='qn'>{name}</span></button>")
+        infos.append(f"<div class='si' data-s='{key}' hidden style='--qc:{STYLE_COLOR[key]}'><p class='sin'>{name}"
+                     f"<span>{_e(tag)}</span>{f'<em>{marks}</em>' if marks else ''}</p>"
+                     f"<p><b>What it looks like</b>{_e(looks)}</p><p><b>Natural strength</b>{_e(strong)}</p>"
+                     f"<p><b>Watch for</b>{_e(watch)}</p></div>")
+
+    more = more or {}
+    # where masters sit (their pooled spread, never one master), labelled inside; and your recent games, faint
+    mr = style.MASTER_RANGE
+    band = (f"<i class='mband' style='left:{x(mr['breadth'][0]):.1f}%;width:{x(mr['breadth'][1]) - x(mr['breadth'][0]):.1f}%;"
+            f"top:{y(mr['their_first'][1]):.1f}%;height:{y(mr['their_first'][0]) - y(mr['their_first'][1]):.1f}%'>"
+            f"<span>Masters</span></i>")
+    tr = more.get("style_trail") or []
+    past = "".join(f"<i class='pdot' style='left:{x(t['breadth']):.1f}%;top:{y(t['their_first']):.1f}%;"
+                   f"opacity:{0.35 + 0.5 * (i + 1) / len(tr):.2f}'></i>" for i, t in enumerate(tr))
+    dots = f"<i class='dot usual' style='left:{ux:.1f}%;top:{uy:.1f}%'><span>Your usual</span></i>"
+    line = ""
+    if len(g) == 2:
+        gx, gy = x(g["breadth"]["rate"]), y(g["their_first"]["rate"])
+        dots += f"<i class='dot game' style='left:{gx:.1f}%;top:{gy:.1f}%'><span>This game</span></i>"
+        line = (f"<svg class='trail' viewBox='0 0 100 100' preserveAspectRatio='none' aria-hidden='true'>"
+                f"<line x1='{ux:.1f}' y1='{uy:.1f}' x2='{gx:.1f}' y2='{gy:.1f}'/></svg>")
+
+    # the headline and the plain-words comparison
+    uname, gname = sm["usual_style"], sm["game_style"]
+    ucol, gcol = STYLE_COLOR[usual_key], STYLE_COLOR.get(game_key or "", "#fff")
+    if not gname:
+        head = f"Usually, you're a <b style='color:{ucol}'>{uname}</b>"
+    elif sm["same"] or gname == uname:
+        head = f"This game: your usual <b style='color:{ucol}'>{uname}</b>"
+    else:
+        head = f"This game: <b style='color:{gcol}'>{gname}</b>"
+    parts = []
+    if "breadth" in g:
+        b, d = g["breadth"], g["breadth"]["rate"] - u["breadth"]["mean"]
+        how = "as wide as usual" if abs(d) < 0.15 else "wider than usual" if d > 0 else "narrower than usual"
+        parts.append(f"You looked {how}: 3+ candidates on {b['k']} of {b['n']} decisions "
+                     f"(usually {round(u['breadth']['mean'] * 100)}%).")
+    if "their_first" in g:
+        t, d = g["their_first"], g["their_first"]["rate"] - u["their_first"]["mean"]
+        how = "as often as usual" if abs(d) < 0.15 else "more often than usual" if d > 0 else "less often than usual"
+        parts.append(f"You started with their idea {how}: {t['k']} of {t['n']} times "
+                     f"(usually {round(u['their_first']['mean'] * 100)}%).")
+    lean = "" if sm["established"] else " (leaning that way: one of the two isn't settled yet)"
+    usual_line = (f"Usually you're a <b style='color:{ucol}'>{uname}</b>{lean}, from {sm['games']} games. " if gname else
+                  f"From {sm['games']} games{lean}. ")
+    summary = f"<div class='si sdef'><p>{usual_line}{' '.join(_e(x_) for x_ in parts)}</p><p class='tapme'>Tap or hover a style to see what it means.</p></div>"
+
+    past_key = f"<span><i class='k past'></i>Your last {len(tr)} games</span>" if tr else ""
+    return f"""<h2 class='shead'>{head}</h2>
+<div class='sbox'>
+<div class='smapw'>
+  <div class='sgrid'>
+    <div class='yax' aria-hidden='true'><b>Their idea<br>first</b><i class='ln'></i><b>Your move<br>first</b></div>
+    <div class='smap' role='group' aria-label='Thinking style map. Up: you look at their idea first. Right: you consider more moves.'>
+      {''.join(quads)}
+      <i class='mline v' style='left:{cx:.1f}%'></i><i class='mline h' style='top:{cy:.1f}%'></i>
+      {band}{past}{line}{dots}
+    </div>
+    <div></div>
+    <div class='xax' aria-hidden='true'><span class='xend'>◀ Fewer moves considered</span><span class='xend'>More moves considered ▶</span></div>
+  </div>
+  <p class='axcap'><b>Across:</b> how often you drew 3 or more candidate moves. <b>Up:</b> how often you drew your opponent's idea before any move of your own.</p>
+  <p class='mkey'><span><i class='k usual'></i>Your usual</span><span><i class='k game'></i>This game</span>{past_key}</p>
+</div>
+<div class='sinfo' aria-live='polite'>{summary}{''.join(infos)}</div>
+</div>"""
+
+
+def _talk_strip(more: dict | None) -> str:
+    """How you talk, Judge <-> Calculator: your usual (once there's enough), this game, and the masters' average."""
+    tp = (more or {}).get("style_talk")
+    k, n = (more or {}).get("style_this_talk") or (0, 0)
+    # voice on, enough said across your games AND in this one
+    if not tp or tp["n"] < style.MIN_SENTENCES or tp["games"] < style.MIN_GAMES or n < style.MIN_GAME_TALK:
+        return ""
+
+    def pos(v):
+        return f"{min(max(v, 0), 1) * 100:.1f}%"
+
+    label = tp["label"]
+    d = k / n - tp["mean"]
+    now = " · this game more of a Calculator" if d >= 0.15 else " · this game more of a Judge" if d <= -0.15 else " · this game about your usual"
+    head = (f"Usually a <b>{label}</b>" if label else "Between the two") + now
+    say = style.TALK_TEXT.get(label) or "You mix spelled-out lines and quick verdicts about evenly."
+    usual, centre, players = round(tp["mean"] * 100), round(style.TALK_CENTRE * 100), round(style.TALK_PLAYERS * 100)
+    ends, infos = [], []
+    for name, cls in (("Judge", "j"), ("Calculator", "c")):
+        looks, strong, watch = style.TALK_ENDS[name]
+        tag = "<em>you, usually</em>" if label == name else ""
+        arrow = ("◀ ", "") if cls == "j" else ("", " ▶")
+        ends.append(f"<button type='button' class='tend {cls}' data-t='{cls}' aria-label='{name}: what it means'>"
+                    f"{arrow[0]}<b>{name}</b>{arrow[1]}</button>")
+        infos.append(f"<div class='tinfo' data-t='{cls}' hidden><p class='tin'>{name}{tag}</p><p><b>What it looks like</b>{_e(looks)}</p>"
+                     f"<p><b>Natural strength</b>{_e(strong)}</p><p><b>Watch for</b>{_e(watch)}</p></div>")
+    return f"""<div class='talk'><p class='tk'>How you talk <span class='prov'>provisional</span></p><p class='th'>{head}</p>
+<div class='tbar' role='img' aria-label='Judge to Calculator: your usual {usual}%, this game {round(k / n * 100)}%, masters {centre}%'>
+<i class='tm' style='left:{pos(style.TALK_CENTRE)}'><span>masters {centre}%</span></i>
+<i class='tdot usual' style='left:{pos(tp["mean"])}'><span>Your usual {usual}%</span></i>
+<i class='tdot game' style='left:{pos(k / n)}'><span>This game {round(k / n * 100)}%</span></i></div>
+<div class='tends'>{''.join(ends)}</div>
+<div class='tpanel' aria-live='polite'><div class='tinfo tdef'><p>{_e(say)} Of the lines and verdicts you said, the share that were lines: {k} of {n} this game, {tp['n']} sentences over {tp['games']} games. Neither end is better.</p>
+<p class='tnote'>Provisional: players using the extension run higher than masters (about {players}% against {centre}%), probably because masters were commenting for viewers. The middle will move once more players have games. Tap or hover Judge or Calculator to see what each means.</p></div>{''.join(infos)}</div></div>"""
+
+
+def _works_slide(w: dict) -> str:
+    """Which way of thinking has gone best in your games: each corner's share of decisions that went wrong."""
+    by_key = {v[1]: v for v in style.STYLES.values()}
+    rows = []
+    worst = max((k / n for k, n in w["tally"].values() if n), default=0.01) or 0.01
+    for key in ("sv", "cr", "gu", "hu"):
+        k, n = w["tally"][key]
+        name, _, tag = by_key[key][:3]
+        r = k / n if n else 0
+        val = f"{round(r * 100)}%" if n >= 5 else "–"
+        rows.append(f"<div class='wrow{' best' if key == w['best'] else ''}' style='--qc:{STYLE_COLOR[key]}'>"
+                    f"<p class='wn'>{name}<small>{_e(tag)}</small></p>"
+                    f"<div class='wtrk'><i style='width:{(r / worst * 100) if n else 0:.0f}%'></i></div>"
+                    f"<p class='wv'>{val}<small>{k} of {n}</small></p></div>")
+    if w["best"]:
+        name, _, tag = by_key[w["best"]][:3]
+        k, n = w["tally"][w["best"]]
+        rest_k, rest_n = sum(v[0] for v in w["tally"].values()) - k, w["n"] - n
+        head = f"You go wrong least as a <b style='color:{STYLE_COLOR[w['best']]}'>{name}</b>"
+        lead = (f"When you thought like a {name} ({tag.lower()}), {k} of {n} decisions went wrong ({round(k / n * 100)}%), "
+                f"against {round(rest_k / rest_n * 100)}% the rest of the time. So far, that's where your decisions hold up best.")
+    else:
+        head = "No way of thinking works clearly best for you yet"
+        lean = by_key[w["lean"]][0] if w.get("lean") else None
+        lead = (f"Across {w['n']} decisions, each style goes wrong about as often as the others"
+                + (f" ({lean} is slightly ahead, not clearly enough to call)" if lean else "") + ". More games will tell.")
+    why = ui.disclose("How is this measured?", "<p>Every decision you drew arrows for (outside time trouble) goes in the corner you played it in: wide (3 or more candidates) or not, and their idea first or yours. The bar is the share of those decisions that were costly (a clear drop in win chance). A style is named only when it's clearly better than the rest together (80%+ sure). It shows what went with fewer mistakes in your games, not that one causes the other: some positions call for a wide look, others don't.</p>")
+    return f"""<p class='eyebrow'>Your thinking style · beta</p><h2 class='shead'>{head}</h2>
+<p class='lead'>{_e(lead)}</p><div class='works'>{''.join(rows)}</div><p class='wcap'>Share of your decisions that went wrong, by the way you thought</p>{why}"""
 
 
 def _type_tag(t: dict | None) -> str:
@@ -1163,6 +1374,53 @@ VOICE_HINT = ("<p class='body' style='opacity:.75;font-size:.9em'>Voice was off 
               "thinking.</p>")
 
 
+MOVE_ONLY = re.compile(r"^\d+\.(\.\.)?\s*\S+$")
+
+
+def _headline(b: dict, mark: dict | None) -> tuple[str, str]:
+    """A coaching headline for a card whose title is only a move ("14... Nc7"): what the recording shows happened,
+    with one line of evidence first and the card's own text after it (under "Why?")."""
+    if not MOVE_ONLY.match(b["title"].strip()) or not mark:
+        return b["title"], b["body"]
+    kinds, played = mark.get("all") or [], mark.get("played") or "the move you played"
+    if "rejected" in kinds and mark.get("rejected"):
+        head, line = "You found the idea, then played something else", f"{mark['rejected'][0]} was in your recorded thinking, and you played {played}."
+    elif "threat" in kinds:
+        head = "Their idea was left on the board"
+        line = f"{mark['threat']} was still there after {played}." if mark.get("threat") else f"{played} didn't answer their threat."
+    elif "not_recorded" in kinds:
+        head, line = "The best move wasn't in your recorded thinking", f"You played {played}, and no strong move was drawn or said."
+    elif "unknown" in kinds:
+        head, line = "A costly move, with nothing recorded", "Nothing was drawn or said at this move, so there's no evidence of why."
+    else:
+        head, line = "The move that turned the game", f"You played {played}."
+    return head, f"{line} {b['body']}"
+
+
+def _split_first(text: str) -> tuple[str, str]:
+    """The first sentence, and the rest. A sentence ends at . ! or ? followed by a capital, except after a bare move
+    number ("14... Qd7", "At 22. Qc1"); after a move ("you played Ne1. Your win chance") it does end."""
+    text = text or ""
+    for m in re.finditer(r"[.!?]+\s+(?=[A-Z“'\"])", text):
+        word = text[:m.start()].rsplit(" ", 1)[-1]
+        if re.fullmatch(r"\d+\.*", word):  # "14" before "...", or "22" before "."
+            continue
+        return text[:m.start() + len(m.group(0).rstrip())], text[m.end():]
+    return text, ""
+
+
+POSITIVE = {"threat_seen", "weak_found", "worst_named", "instinct", "tide"}
+
+
+def _strength(story: dict) -> str | None:
+    """One thing that went well in THIS game, for the final card (a story is about its game: patterns across your
+    games live on your home page). None when nothing stood out."""
+    for b in story.get("beats") or []:
+        if b["kind"] in POSITIVE and not (b["kind"] == "tide" and not b.get("took")):
+            return b["title"]
+    return None
+
+
 def try_slide(story: dict, b: dict, player: str | None, index: int) -> str:
     """'Before you read on: what would you play here?' The position before the move, no arrows, and a way to practise
     it in the puzzle trainer (which brings you back to this card) or to skip straight to the explanation."""
@@ -1189,6 +1447,14 @@ def try_slide(story: dict, b: dict, player: str | None, index: int) -> str:
 def render(story: dict, player: str | None = None) -> str:
     """`player`: whose game this is when it isn't the reader's own (the public sample): told in the third person."""
     slides = []
+    # (first, so the intro's count and numbered dots match the cards)
+    # a masters comparison on a move that already has its own card goes under that card's "Why?"
+    folded = {}
+    plies_with = {b["ply"] for b in story["beats"] if b["kind"] != "masters"}
+    for b in story["beats"]:
+        if b["kind"] == "masters" and b["ply"] in plies_with:
+            folded[b["ply"]] = b
+    story = {**story, "beats": [b for b in story["beats"] if not (b["kind"] == "masters" and b["ply"] in folded)]}
     o = story["orientation"]
     curve = {p: v for p, v in story["curve"]}
     marks = []
@@ -1207,49 +1473,98 @@ def render(story: dict, player: str | None = None) -> str:
     slides.append(("intro", f"""<p class='eyebrow'>{_e(human_tc(story['tc']))} · you had {_e(story['color'])} · {_e(story['result'])}</p>
 <h1>{_e(story['me'])}<span>vs</span>{_e(story['them'])}</h1>
 <p class='verdict'>{verdict}</p>{_type_tag(story.get('type'))}<div class='visual wide'>{_curve_svg(story['curve'], marks)}</div>
-<p class='lead'>Your win chance, move by move. {lead}</p>
-<div class='stats'><div><b>{story['arrows']}</b>arrows drawn</div><div><b>{story['said']}</b>things said aloud</div>
+<p class='lead'>Your win chance, move by move. {lead} <span class='dur'>__DURATION__</span></p>
+<div class='stats'><div><b>{story['arrows']}</b>arrows drawn</div><div><b>{story['said']}</b>speech segments recorded</div>
 <div><b>{story['moves_with_thoughts']}</b>moves with thoughts</div></div>"""))
     if story.get("voice"):
         slides.append(("voice", _voice_slide(story)))
+    n = len(story["beats"])
+    tried = set()  # one "what would you play?" card per position, even when two moments share a move
     for i, b in enumerate(story["beats"], 1):
-        if b["ply"] in (story.get("tries") or []):
+        if b["ply"] in (story.get("tries") or []) and b["ply"] not in tried:
+            tried.add(b["ply"])
             slides.append(("try", try_slide(story, b, player, len(slides))))
         meta = f"<span hidden class='meta' data-ply='{b['ply']}'></span>"
         board = _frames_svg(b, o) if b.get("frames") else _board_svg(b, o)
-        stat = f"<div class='stat'>{_e(b['stat'])}</div>" if b.get("stat") else ""
+        # a big number is evidence, not the headline: shown small, under the explanation
+        stat = ""
         inside = board if b.get("frames") else f"<div class='board'>{board}</div>{_key(b)}" if board else ""
         visual = f"<div class='visual'>{inside}</div>" if inside else ""
         quote = f"<blockquote>“{_e(b['quote'])}”<cite>{'he said, during the game' if player else 'you, during the game'}</cite></blockquote>" if b.get("quote") else ""
-        slides.append((b["kind"], meta + f"""<p class='eyebrow'><span class='n'>{i}</span>{_e(b['eyebrow'])}</p>
-<h2>{_e(b['title'])}</h2>{stat}{visual}
-<p class='body'>{_link_moves(_e(b['body']), story)}</p>{quote}{f"<p class='note'>{_e(b['note'])}</p>" if b.get('note') else ''}{_study(b)}"""))
+        bk = (story.get("badges") or {}).get(str(b["ply"]))
+        chip = badges.chip(bk, True) + " " if bk and bk != "routine" else ""
+        title, body_text = _headline(b, (story.get("marks") or {}).get(str(b["ply"])))
+        # one explanation up front; the rest of it, the note and the study open under "Why?"
+        first, rest = _split_first(body_text)
+        mb = folded.get(b["ply"]) if b["kind"] != "masters" else None
+        more = ((f"<p>{_link_moves(_e(rest), story)}</p>" if rest else "")
+                + (f"<p><b>{_e(mb['title'])}.</b> {_link_moves(_e(mb['body']), story)}</p>" if mb else "")
+                + (f"<p class='note'>{_e(b['note'])}</p>" if b.get("note") else "") + _study(b))
+        why = ui.disclose("Why?", more) if more else ""
+        # the evaluation, as supporting evidence under the coaching headline (not the headline itself)
+        w0, w1 = curve.get(b["ply"] - 1), curve.get(b["ply"])
+        ev = (f"<p class='evline'>Win chance {round(w0 * 100)}% → {round(w1 * 100)}%</p>"
+              if w0 is not None and w1 is not None and abs(w1 - w0) >= 0.03 else
+              f"<p class='evline'>{_e(b['stat'])}</p>" if b.get("stat") and "%" in b["stat"] else "")
+        tryit = (f"<a class='u-btn tryit' href='/puzzles/#{'sample' if player else 'game'}/{_e(story['id'])}-{b['ply']}"
+                 f"?back={urllib.parse.quote(game_url(story['id'], story=True) + '/#s' + str(len(slides) + 1), safe='/')}'>Practise this position</a>"
+                 if b["ply"] in (story.get("tries") or []) else "")
+        slides.append((b["kind"], meta + f"""<p class='eyebrow'><span class='n'>{i}</span>{chip}Moment {i} of {n} · {_e(b['eyebrow'])}</p>
+<h2>{_e(title)}</h2>{stat}{visual}
+<p class='body'>{_link_moves(_e(first), story)}</p>{ev}{quote}{why}{tryit}"""))
     f = story["focus"]
-    if story.get("truths"):
-        items = "".join(
-            f"<div class='truth {'good' if t['good'] else 'weak'}'><p class='th'>{_e(t['head'])}</p><p class='tb'>{_e(t['body'])}</p>"
-            f"<p class='ts'><span>{_e(bayes.verdict(t['sure']).capitalize())} · "
-            f"{t['n']} moves</span></p></div>"
-            for t in story["truths"])
-        slides.append(("truths", f"""<p class='eyebrow'>Across your {story.get('games') or ''} games</p><h2>What your games say</h2>
-<p class='lead'>One game can be luck. These held up across all of them.</p><div class='truths'>{items}</div>"""))
+    if story.get("style") and not player:
+        rows = []
+        for x in story["style"]:
+            lo, hi = x["ends"]
+            bar = (f"<div class='sbar' role='img' aria-label='This game {round(x['rate'] * 100)}%, your usual {round(x['usual'] * 100)}%'>"
+                   f"<i class='usual' style='left:{x['usual'] * 100:.0f}%'></i><i class='this' style='left:{x['rate'] * 100:.0f}%'></i></div>"
+                   f"<p class='sends'><span>{_e(lo)}</span><span>{_e(hi)}</span></p>")
+            rows.append(f"<div class='srow'><p class='k'>{_e(x['title'])} · your style: <b>{_e(x['style'])}</b></p>"
+                        f"<p class='sh'>{_e(x['how'])}</p>{bar}"
+                        f"<p class='sd'>This game: {x['k']} of {x['n']} {_e(x['what'])} ({round(x['rate'] * 100)}%). "
+                        f"Your usual: {round(x['usual'] * 100)}%, from {x['games']} games.</p></div>")
+        measured = ui.disclose("How is this measured?", "<p>From the order and number of your arrows, outside time trouble. Across: of your decisions, the share where you drew 3 or more different candidate moves. Up: of the moves where you drew your opponent's idea at all, the share where it came before any move of your own. The centre, where the dashed lines cross, is the masters' average, and the grey box is where most masters sit, so the four styles are named against them. Each side of the centre has its own scale, so the map shows which style and which side of the masters, not exact distances. Your usual is shown only once your games put you clearly to one side on enough moves. It describes your recorded thinking, not your personality, and no style is better: strong players sit in all four.</p>")
+        if story.get("style_map"):
+            slides.append(("style", f"""<p class='eyebrow'>Your thinking style · beta</p>{_style_map(story['style_map'], story.get('style_more'))}
+{_talk_strip(story.get('style_more'))}{measured}"""))
+        else:
+            slides.append(("style", f"""<p class='eyebrow'>Your thinking style · beta</p><h2>This game against your usual</h2>
+<div class='srows'>{''.join(rows)}</div>
+{measured}"""))
+    works = (story.get("style_more") or {}).get("style_works")
+    if works and not player:
+        slides.append(("style", _works_slide(works)))
+    # (patterns across your games aren't a card here: a story is about its game; they're on your home page)
     lf = story.get("last_focus")
     last = (f"<p class='lastfocus'><span>Last game's focus: <b>{_e(lf['title'])}</b></span>{_link_moves(_e(lf['line']), story)}"
             + (f"<small>{_e(lf['check'])}</small>" if lf.get("check") else "") + "</p>"
             if lf and lf.get("line") else "")
+    strength = _strength(story)
+    keep = (f"<div class='twocol'><div class='kept good'><p class='k'>One strength</p><p>{_e(strength)}</p></div>"
+            f"<div class='kept'><p class='k'>One thing to work on</p><p>{_e(f['title'])}</p></div></div>") if strength else ""
+    practise = ("" if player else "<a class='u-btn go practisenow' href='/training/'>Practise it now</a>")
     slides.append(("focus", f"""{last}<p class='eyebrow'>Your focus for the next game · {_e(f['tag'])}</p><h2>{_e(f['title'])}</h2>
-<p class='habit'>{_e(f['habit'])}</p><p class='body'>{_link_moves(_e(f['why']), story)}{(' ' + _e(f['across'])) if f.get('across') else ''}</p>
+{keep}<p class='habit'>{_e(f['habit'])}</p>{practise}{ui.disclose("Why this focus?", f"<p>{_link_moves(_e(f['why']), story)}{(' ' + _e(f['across'])) if f.get('across') else ''}</p>")}
 {VOICE_HINT if story.get('voice_off') else ''}<div class='end'>{f"<a href='{GUIDE}'>How to show your thinking</a>" if f['key'] == 'input' else ''}<a href='{_e(game_url(story['id']))}'>See the full review</a><a href='https://lichess.org/{_e(story['id'])}{"/black" if story.get("color") == "black" else ""}' target='_blank' rel='noopener'>Analyze on lichess</a><a href='{_e(home_url())}'>All your games</a>
 <button type='button' class='replay'>Watch again</button></div>"""))
+    minutes = max(1, round(len(slides) * 12 / 60))  # about 12 seconds a card, read at your own pace
+    slides = [(k, h.replace("__DURATION__", f"About {minutes} min, at your own pace.")) for k, h in slides]
     body = "".join(f"<section class='slide' data-kind='{k}' style='--accent:{ACCENT.get(k, '#495057')}'><div class='inner'>{h}</div></section>"
                    for k, h in slides)
+    names = {"intro": "The game", "voice": "Your voice", "try": "Try it first", "style": "Your style", "truths": "Across your games",
+             "focus": "Your focus"}
+    chapters = "".join(
+        f"<li><button type='button' data-go='{k}'>{_e(names.get(kind) or re.sub(r'<[^>]+>', '', (re.search(r'<h2[^>]*>(.*?)</h2>', h) or [None, kind])[1]))}</button></li>"
+        for k, (kind, h) in enumerate(slides))
     bars = "".join("<i><b></b></i>" for _ in slides)
     # Built outside the f-string: a backslash inside its braces needs Python 3.12 (the worker runs 3.11).
     plies_json = json.dumps({"plies": story.get("plies") or [], "white": story.get("color") != "black"}).replace("</", "<\\/")
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Your game · {_e(story['id'])}</title>
-<style>{CSS}</style></head><body><main class="story" aria-live="polite">
-<div class="bars">{bars}</div><button class="close" type="button" onclick="location.href='{_e(game_url(story['id']))}'" aria-label="Close">×</button>
+<style>{CSS}{badges.CSS}{ui.CSS}</style>{PRACTISE_GUARD}</head><body><main class="story" aria-live="polite">
+<div class="bars">{bars}</div><details class="chapters"><summary aria-label="All cards">☰</summary><ol>{chapters}</ol></details>
+<div class="resume" hidden><button type="button" class="u-btn go">Resume where you stopped</button><button type="button" class="u-btn fromstart">Start over</button></div><button class="close" type="button" onclick="location.href='{_e(game_url(story['id']))}'" aria-label="Close">×</button>
 {body}<button class="nav prev" type="button" aria-label="Previous card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
 <button class="nav next" type="button" aria-label="Next card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
 <button class="flag" type="button" aria-haspopup="dialog">Feedback on this card</button>
@@ -1419,7 +1734,132 @@ blockquote { margin:0; padding:10px 14px; border-left:3px solid var(--accent); b
 .tried { margin:12px 0 0; padding:10px 14px; border-radius:12px; background:#ffffff1a; font-size:15px; }
 .end a, .end button { font:inherit; font-size:15px; color:#000; background:#fff; border:0; border-radius:999px; padding:10px 16px;
   text-decoration:none; cursor:pointer; } .end button { background:#ffffff26; color:#fff; }
-.bars { position:absolute; top:12px; left:12px; right:48px; display:flex; gap:4px; z-index:4; }
+.srows { display:grid; gap:14px; margin:10px 0; } .srow .k { margin:0; font-size:13px; color:#ffffffb3; } .srow .k b { color:#fff; }
+.srow .sh { margin:2px 0 8px; font-size:20px; font-weight:800; } .srow .sd { margin:6px 0 0; font-size:13.5px; color:#ffffffcc; }
+.shead { margin:4px 0 12px; } .shead b { font-weight:800; }
+.sbox { display:grid; grid-template-columns:minmax(0, 1fr); gap:14px; align-items:center; }
+@media (min-width:820px) { .sbox { grid-template-columns:minmax(0, 1.3fr) minmax(0, 1fr); gap:22px; } }
+.smapw { max-width:560px; width:100%; }
+.sgrid { display:grid; grid-template-columns:74px minmax(0, 1fr); gap:0 8px; }
+/* the axes on the map's edges, in plain horizontal words: an up-down arrow with a label at each end, and one at each
+   end of the bottom edge */
+.yax { display:flex; flex-direction:column; align-items:flex-end; text-align:right; font-size:13px; font-weight:800; color:#fff;
+  line-height:1.15; }
+.yax .ln { flex:1; width:3px; margin:8px 12px 8px 0; background:#ffffffb3; border-radius:2px; position:relative; }
+.yax .ln::before, .yax .ln::after { content:""; position:absolute; left:50%; margin-left:-6px; border:6px solid transparent; }
+.yax .ln::before { top:-9px; border-bottom:8px solid #ffffffb3; border-top:0; }
+.yax .ln::after { bottom:-9px; border-top:8px solid #ffffffb3; border-bottom:0; }
+.xax { display:flex; justify-content:space-between; gap:8px; margin-top:8px; }
+.xax .xend { font-size:13px; font-weight:800; color:#fff; white-space:nowrap; }
+.smap { position:relative; aspect-ratio:5 / 4; border-radius:12px; overflow:hidden; border:2px solid #ffffff55; background:#0c0c0e; }
+.smap .q { position:absolute; margin:0; padding:8px 10px; border:0; border-radius:0; cursor:pointer; text-align:left;
+  display:flex; font:inherit; color:#fff; background:color-mix(in srgb, var(--qc) 20%, #0c0c0e);
+  transition:background .15s, filter .15s; align-items:flex-start; }
+.smap .q[data-s='cr'], .smap .q[data-s='hu'] { align-items:flex-end; }
+.smap .q[data-s='sv'], .smap .q[data-s='cr'] { justify-content:flex-end; text-align:right; }
+.smap .q:hover, .smap .q:focus-visible, .smap .q.on { background:color-mix(in srgb, var(--qc) 38%, #0c0c0e); outline:none; }
+.smap .q:focus-visible { box-shadow:inset 0 0 0 3px #fff; }
+.smap .qn { font-size:clamp(13px, 3.4vw, 19px); font-weight:900; letter-spacing:.04em; text-transform:uppercase;
+  color:var(--qc); background:color-mix(in srgb, var(--qc) 18%, #0c0c0e); padding:2px 8px; border-radius:6px; }
+.smap .mline { position:absolute; pointer-events:none; border:0 dashed #ffffffcc; }
+.smap .mline.v { top:0; bottom:0; border-left-width:2px; } .smap .mline.h { left:0; right:0; border-top-width:2px; }
+.smap .mlab { position:absolute; transform:translate(6px, 4px); font-size:10.5px; color:#fff; pointer-events:none;
+  background:#000b; padding:1px 5px; border-radius:4px; white-space:nowrap; }
+.smap .trail { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.smap .trail line { stroke:#ffd43b; stroke-width:3; stroke-dasharray:6 4; vector-effect:non-scaling-stroke; }
+.smap .mband { position:absolute; pointer-events:none; border-radius:12px; background:#3a3a40e6; border:2px solid #ffffffd9;
+  display:grid; place-items:center; }
+.smap .mband span { font-size:12px; font-weight:800; color:#fff; letter-spacing:.04em; text-transform:uppercase; white-space:nowrap; }
+.smap .pdot { position:absolute; width:9px; height:9px; border-radius:50%; background:#b197fc; transform:translate(-50%, -50%);
+  pointer-events:none; box-shadow:0 0 0 2px #0c0c0e; }
+.mkey { display:flex; flex-wrap:wrap; gap:4px 14px; margin:6px 0 0 38px; font-size:12px; color:#ffffffb3; }
+.mkey span { display:inline-flex; align-items:center; gap:6px; }
+.mkey .k { display:inline-block; width:10px; height:10px; border-radius:50%; }
+.mkey .k.usual { background:#fff; } .mkey .k.game { background:#ffd43b; } .mkey .k.past { background:#b197fc; }
+.mkey .k.band { border-radius:3px; background:#ffffff1f; border:1px dashed #ffffff8c; }
+.talk { max-width:560px; margin:16px 0 6px; padding:12px 14px; border-radius:12px; background:#ffffff0f; }
+.talk .tk { margin:0; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:#ffffffb3; }
+.talk .th { margin:2px 0 30px; font-size:17px; font-weight:800; } .talk .th b { color:#b197fc; }
+.tbar { position:relative; height:10px; border-radius:5px; background:linear-gradient(90deg, #38d9a933, #ffffff12 50%, #b197fc33); }
+.tbar i { position:absolute; top:50%; transform:translate(-50%, -50%); font-style:normal; }
+.tbar .tm { width:2px; height:24px; background:#ffffffb3; }
+.tbar .tm span { position:absolute; top:26px; left:50%; transform:translateX(-50%); font-size:10.5px; color:#ffffffb3; white-space:nowrap; }
+.tbar .tdot { width:14px; height:14px; border-radius:50%; box-shadow:0 0 0 3px #0c0c0e; }
+.tbar .tdot.usual { background:#fff; } .tbar .tdot.game { background:#ffd43b; }
+.tbar .tdot span { position:absolute; bottom:calc(100% + 5px); left:50%; transform:translateX(-50%); font-size:11px; font-weight:800;
+  color:#000; background:#fff; padding:0 5px; border-radius:4px; white-space:nowrap; }
+.tbar .tdot.game span { background:#ffd43b; bottom:auto; top:calc(100% + 18px); }
+.talk .tends { display:flex; justify-content:space-between; gap:8px; margin:46px 0 0; }
+.talk .tend { font:inherit; font-size:13px; color:#ffffffd9; background:#ffffff0d; border:1px solid #ffffff26; border-radius:8px;
+  padding:4px 10px; cursor:pointer; }
+.talk .tend b { font-weight:800; } .talk .tend.j b { color:#63e6be; } .talk .tend.c b { color:#b197fc; }
+.talk .tend:hover, .talk .tend:focus-visible, .talk .tend.on { background:#ffffff1f; border-color:#ffffff59; outline:none; }
+.talk .prov { margin-left:6px; padding:1px 6px; border-radius:4px; border:1px solid #ffffff33; font-size:10px; letter-spacing:.04em; }
+.talk .tpanel { margin-top:10px; min-height:92px; }
+.talk .tinfo p { margin:0 0 6px; font-size:13px; line-height:1.45; color:#ffffffcc; } .talk .tinfo p:last-child { margin:0; }
+.talk .tinfo p b { display:block; font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color:#ffffff99; }
+.talk .tinfo .tin { font-size:16px; font-weight:800; color:#fff; } .talk .tinfo .tin em { margin-left:8px; font-style:normal;
+  font-size:11px; font-weight:700; color:#ffffffb3; border:1px solid #ffffff40; padding:0 6px; border-radius:4px; }
+.talk .tinfo[data-t='j'] .tin { color:#63e6be; } .talk .tinfo[data-t='c'] .tin { color:#b197fc; }
+.talk .tnote { font-size:12px !important; color:#ffffff8c !important; }
+.works { display:grid; gap:10px; max-width:560px; margin:12px 0 6px; }
+.wrow { display:grid; grid-template-columns:minmax(0, 1.1fr) minmax(0, 1fr) 76px; gap:10px; align-items:center; padding:8px 10px;
+  border-radius:10px; background:#ffffff0a; border-left:4px solid var(--qc); }
+.wrow.best { background:color-mix(in srgb, var(--qc) 18%, transparent); }
+.wrow .wn { margin:0; font-weight:800; color:var(--qc); font-size:15px; }
+.wrow .wn small { display:block; font-weight:500; font-size:11.5px; color:#ffffffa6; }
+.wrow .wtrk { height:10px; border-radius:5px; background:#ffffff14; overflow:hidden; }
+.wrow .wtrk i { display:block; height:100%; background:var(--qc); opacity:.8; border-radius:5px; }
+.wrow .wv { margin:0; text-align:right; font-weight:800; font-variant-numeric:tabular-nums; }
+.wrow .wv small { display:block; font-weight:500; font-size:11px; color:#ffffffa6; }
+.wcap { margin:0 0 6px; font-size:12px; color:#ffffff8c; }
+@media (max-width:520px) { .wrow { grid-template-columns:1fr 64px; } .wrow .wtrk { grid-column:1 / -1; grid-row:2; } .mkey { margin-left:30px; } }
+.smap .ubox { position:absolute; pointer-events:none; border:2px solid #fff; background:#ffffff33; border-radius:8px; }
+.smap .dot { position:absolute; width:16px; height:16px; border-radius:50%; transform:translate(-50%, -50%); pointer-events:none; }
+.smap .dot.usual { background:#fff; box-shadow:0 0 0 3px #0c0c0e; }
+.smap .dot.game { width:22px; height:22px; background:#ffd43b; box-shadow:0 0 0 3px #0c0c0e, 0 0 0 5px #ffd43b55;
+  animation:spulse 1.8s ease-in-out 3; }
+@keyframes spulse { 50% { box-shadow:0 0 0 3px #0c0c0e, 0 0 0 14px #ffd43b00; } }
+@media (prefers-reduced-motion: reduce) { .smap .dot.game { animation:none; } }
+.smap .dot span { position:absolute; left:50%; top:calc(100% + 5px); transform:translateX(-50%); white-space:nowrap;
+  font-size:11.5px; font-weight:800; color:#000; background:#fff; padding:1px 6px; border-radius:5px; }
+.smap .dot.game span { background:#ffd43b; top:auto; bottom:calc(100% + 6px); }
+.axcap { margin:8px 0 0 82px; font-size:12px; color:#ffffffa6; } .axcap b { color:#ffffffd9; }
+.sinfo { max-width:560px; min-height:120px; }
+.sinfo .si { border-radius:12px; padding:12px 14px; background:#ffffff14; border-left:5px solid var(--qc, #ffd43b); }
+.sinfo .si p { margin:0 0 7px; font-size:14px; line-height:1.45; color:#ffffffe0; } .sinfo .si p:last-child { margin:0; }
+.sinfo .si p b { display:block; font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--qc); }
+.sinfo .sdef p b { display:inline; font-size:inherit; text-transform:none; letter-spacing:0; }
+.sinfo .sin { font-size:21px !important; font-weight:900; color:var(--qc) !important; }
+.sinfo .sin span { display:block; font-size:13px; font-weight:600; color:#ffffffb3; }
+.sinfo .sin em { display:inline-block; margin-top:4px; font-style:normal; font-size:11.5px; font-weight:800; color:#000;
+  background:var(--qc); padding:1px 7px; border-radius:5px; }
+.sinfo .tapme { font-size:12px !important; color:#ffffff8c !important; }
+@media (max-width:520px) { .sgrid { grid-template-columns:62px minmax(0, 1fr); gap:0 6px; } .axcap { margin-left:68px; }
+  .yax { font-size:11.5px; } .xax .xend { font-size:11.5px; }
+  .smap .q { padding:6px 6px; } .smap .dot span { font-size:10.5px; } }
+.sbar { position:relative; height:10px; border-radius:5px; background:linear-gradient(90deg, #ffffff22, #ffffff44); }
+.sbar i { position:absolute; top:-4px; width:4px; height:18px; border-radius:2px; transform:translateX(-50%); }
+.sbar .usual { background:#ffffff99; } .sbar .this { background:#ffd43b; width:6px; }
+.sends { display:flex; justify-content:space-between; margin:4px 0 0; font-size:12px; color:#ffffff99; }
+.evline { margin:4px 0 0; font-size:13.5px; color:#ffffffb3; font-variant-numeric:tabular-nums; }
+.slide .u-more { margin-top:8px; } .slide .u-more > summary { color:#fff; } .slide .u-more > div { color:#ffffffd9; }
+.slide .u-btn { margin-top:12px; } .slide .u-btn:not(.go) { color:#fff; background:#ffffff1f; border-color:#ffffff33; }
+.twocol { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:8px 0 12px; }
+.kept { padding:10px 12px; border-radius:12px; background:#ffffff12; } .kept .k { margin:0 0 2px; font-size:12px; text-transform:uppercase;
+  letter-spacing:.08em; color:#ffffffb3; } .kept p { margin:0; font-weight:700; } .kept.good { box-shadow:inset 3px 0 0 #51cf66; }
+@media (max-width:520px) { .twocol { grid-template-columns:1fr; } }
+.chapters { position:absolute; top:22px; left:12px; z-index:7; } .chapters > summary { list-style:none; cursor:pointer; color:#fff;
+  font-size:20px; padding:4px 8px; border-radius:8px; } .chapters > summary::-webkit-details-marker { display:none; }
+.chapters ol { position:absolute; top:36px; left:0; margin:0; padding:6px; list-style:none; min-width:240px; max-height:70vh; overflow:auto;
+  background:#1d1d1b; border:1px solid #ffffff2e; border-radius:12px; box-shadow:0 12px 30px #0009; counter-reset:c; }
+.chapters li { counter-increment:c; } .chapters li button { all:unset; display:block; width:100%; box-sizing:border-box; cursor:pointer;
+  padding:8px 10px; border-radius:8px; color:#fff; font-size:14px; } .chapters li button::before { content:counter(c) ". "; color:#ffffff80; }
+.chapters li button:hover, .chapters li button:focus-visible { background:#ffffff1a; }
+.resume { position:absolute; left:50%; bottom:44px; transform:translateX(-50%); z-index:8; display:flex; gap:8px; flex-wrap:wrap; justify-content:center;
+  padding:10px; border-radius:14px; background:#1d1d1bee; border:1px solid #ffffff2e; } .resume .fromstart { color:#fff; }
+.dur { color:#ffffffb3; }
+.bars { position:absolute; top:12px; left:48px; right:48px; display:flex; gap:4px; z-index:4; }
 .bars i { flex:1; height:3px; background:#ffffff40; border-radius:2px; overflow:hidden; }
 .bars b { display:block; height:100%; width:0; background:#fff; transition:width .35s ease; }
 .close { position:absolute; top:4px; right:8px; z-index:6; background:none; border:0; color:#fff; font-size:28px; cursor:pointer; }
@@ -1460,13 +1900,19 @@ JS = """
     step();
     frameTimer = setInterval(() => { k = (k + 1) % fr.length; step(); }, FRAME_MS);
   }
+  // anonymous counts: a player's own story opened, and read to the last card (the public sample counts separately)
+  const own = location.pathname.indexOf('/u/') === 0; let ended = false;
+  if (own) try { navigator.sendBeacon('/api/event', 'story_open'); } catch (e) {}
   function show(n) {
     i = Math.max(0, Math.min(slides.length - 1, n));
     slides.forEach((s, k) => s.classList.toggle('on', k === i));
     bars.forEach((b, k) => b.style.width = k <= i ? '100%' : '0');
     prev.disabled = i === 0;
     next.disabled = i === slides.length - 1;
+    if (i === slides.length - 1 && !ended && own) { ended = true; try { navigator.sendBeacon('/api/event', 'story_end'); } catch (e) {} }
     count.textContent = `${i + 1} / ${slides.length}`;
+    try { localStorage.setItem('tc-story-at:' + location.pathname, String(i)); } catch (e) {}
+    const r = document.querySelector('.resume'); if (r && i > 0) r.hidden = true;
     frames(slides[i]);
   }
   prev.onclick = () => show(i - 1);
@@ -1480,12 +1926,53 @@ JS = """
       const nx = t.closest('.slide').nextElementSibling, inner = nx && nx.querySelector('.inner');  // and on the card it explains
       if (inner) { const c = document.createElement('p'); c.className = 'tried'; c.textContent = `You chose ${r.san} here (${r.grade}). This is what happened in the game.`; inner.prepend(c); } } } catch (e) {} });
   const hs = /^#s([0-9]+)$/.exec(location.hash); if (hs) setTimeout(() => show(+hs[1]), 0);
+  // the card list: jump to any card
+  const chap = document.querySelector('.chapters');
+  document.querySelectorAll('.chapters [data-go]').forEach(b => b.onclick = () => { chap.open = false; show(+b.dataset.go); });
+  // resume where you stopped (this browser remembers the card you were on, per game)
+  const RKEY = 'tc-story-at:' + location.pathname;
+  const res = document.querySelector('.resume');
+  try { const at = +localStorage.getItem(RKEY) || 0;
+    if (!hs && at > 0 && at < slides.length - 1) { res.hidden = false;
+      res.querySelector('.go').onclick = () => { res.hidden = true; show(at); };
+      res.querySelector('.fromstart').onclick = () => { res.hidden = true; }; } } catch (e) {}
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !fb.hidden) { closeFb(); return; }
     if (busy(e)) return;
     if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); next.classList.remove('invite'); show(i + 1); }
     else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); show(i - 1); }
     else if (e.key === 'Home') show(0); else if (e.key === 'End') show(slides.length - 1);
+  });
+  // The style map: hovering (or tapping, or focusing) a style shows what it means under the map; leaving the map, or
+  // tapping the same style again, goes back to what this game was.
+  document.querySelectorAll('.smap').forEach((map) => {
+    const panel = map.closest('.inner').querySelector('.sinfo');
+    if (!panel) return;
+    let pinned = null;
+    const showS = (k) => {
+      panel.querySelectorAll('.si').forEach((el) => { el.hidden = k ? el.dataset.s !== k : !el.classList.contains('sdef'); });
+      map.querySelectorAll('.q').forEach((q) => q.classList.toggle('on', q.dataset.s === k));
+    };
+    map.querySelectorAll('.q').forEach((q) => {
+      q.addEventListener('mouseenter', () => showS(q.dataset.s));
+      q.addEventListener('focus', () => showS(q.dataset.s));
+      q.addEventListener('click', () => { pinned = pinned === q.dataset.s ? null : q.dataset.s; showS(pinned); });
+    });
+    map.addEventListener('mouseleave', () => showS(pinned));
+  });
+  // How you talk: hovering or tapping Judge / Calculator explains it under the strip; leaving goes back.
+  document.querySelectorAll('.talk').forEach((tk) => {
+    let pinned = null;
+    const showT = (t) => {
+      tk.querySelectorAll('.tinfo').forEach((el) => { el.hidden = t ? el.dataset.t !== t : !el.classList.contains('tdef'); });
+      tk.querySelectorAll('.tend').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
+    };
+    tk.querySelectorAll('.tend').forEach((b) => {
+      b.addEventListener('mouseenter', () => showT(b.dataset.t));
+      b.addEventListener('focus', () => showT(b.dataset.t));
+      b.addEventListener('click', () => { pinned = pinned === b.dataset.t ? null : b.dataset.t; showT(pinned); });
+    });
+    tk.querySelector('.tends').addEventListener('mouseleave', () => showT(pinned));
   });
   // Swipe on a touch screen: left for the next card, right to go back.
   let x0 = null, y0 = null;

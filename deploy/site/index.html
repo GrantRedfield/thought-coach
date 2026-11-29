@@ -114,6 +114,8 @@
   @media (min-width:981px) { .qc summary { pointer-events:none; } }
 
   /* 5. Game Story */
+  #story h2 { font-size:clamp(24px, 2.8vw, 34px); margin:0 0 8px; } #story .sub { margin:0 0 18px; }
+  #story .story { max-width:860px; margin:0 auto; }
   .story { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 340px); gap:32px; align-items:center; }
   .story ol { margin:0 0 18px; padding:0; list-style:none; counter-reset:s; }
   .story li { position:relative; padding:8px 0 8px 36px; color:var(--fg2); counter-increment:s; }
@@ -245,8 +247,8 @@
     body { padding-top:12px; }
     /* phones: the title, the video and its three next steps; the rest of the top (said again by the video and the
        buttons, or by the setup page) stays on larger screens */
-    .hero .eyebrow, .hero .sub2, .hero #cta, .hero .trustline, .hero .pzcta, .hero .mobnote,
-    .exlabel, .exdesc, .novideo { display:none; }
+    .hero .trustline { display:none; }
+    .top2 > .hero > .sub2 { margin-top:2px; }
     .hero h1 br { display:none; }  /* the desktop line break makes ragged lines here: let the lines balance */
     main .hero h1 { text-wrap:balance; margin-bottom:22px; }
     main.wide nav.top { margin-bottom:8px; position:relative; flex-wrap:nowrap; }
@@ -281,214 +283,56 @@
     <a class="link" id="nav-train" href="/training/" hidden>Training</a>
     <a class="link" href="/sample/">Sample review</a>
     <a class="link" href="/puzzles/">Puzzles</a>
-    <a class="link" href="/questions">The four questions</a>
-    <a class="link" href="/research">Research</a>
     <a class="link" href="/start">Get started</a></span>
   </nav>
 
   <!-- 1. hero, beside a real example -->
   <div class="top2">
     <section class="hero">
-      <p class="eyebrow">Your personal chess thinking coach</p>
       <h1>Review how you <em>think</em>, <br>not just what you played.</h1>
-      <p class="sub2">Discover the thinking habits costing you games. Thought Coach analyzes your recorded thoughts, candidate moves,
-        and decisions to uncover blind spots that traditional game review cannot see.</p>
+      <p class="sub2">Draw arrows for the moves you consider while you play on lichess, and talk if you like.
+        After the game, see exactly where your thinking went wrong.</p>
       <div class="row" id="cta">
-        <a class="btn primary" href="/sample/">Explore a sample review</a>
-        <a class="btn" href="/start" data-ev="get_started">Get started</a>
+        <a class="btn primary" href="/start" data-ev="get_started">Get started, free</a>
+        <a class="btn" href="/sample/">See a sample review</a>
       </div>
-      <p class="trustline">Completely free · Open source · Post-game analysis only</p>
-      <a class="pzcta" href="/puzzles/#daily" data-ev="daily_puzzle"><span class="ic" aria-hidden="true">&#9822;</span>
-        <span><b>Today's thinking puzzle</b><span>A position from a real master game. Find the move, then compare your
-        thinking with the master's.</span></span><span class="go">Solve &rarr;</span></a>
-      <p class="mobnote">Recording your games needs a desktop browser. On your phone, try the puzzles and explore the sample review and the research.</p>
+      <p class="trustline">Free · Open source · Nothing shown during the game</p>
+      <p class="mobnote">Recording needs a desktop browser.</p>
     </section>
     <section class="example">
-      <p class="exlabel">See how Thought Coach works in about a minute.</p>
-      <p class="exdesc">Discover how your recorded thinking becomes actionable chess coaching, and how thinking puzzles help you practice better decisions.</p>
       <div id="example-card"></div>
-      <div class="exnext"><a class="btn primary" href="/puzzles/#daily" data-ev="daily_puzzle">Try a Thinking Puzzle</a>
-        <a class="btn" href="/sample/">Explore a Game Review</a><a class="btn" href="/start" data-ev="get_started">Get Started</a></div>
-      <p class="novideo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.5 6H15a2 2 0 0 1 2 2v2.5l4-2.5v8"/><path d="M15 15v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2"/></svg><span><b>No camera or video needed</b>: just your arrows, and your voice if you like.</span></p>
     </section>
   </div>
 
-  <!-- 2–10. one guided tour instead of a long scroll: a topic list, one topic at a time -->
-  <div class="tour" id="tour">
-    <nav class="tour-nav" role="tablist" aria-label="About Thought Coach"></nav>
-    <div class="tour-body">
-  <!-- 2. how it differs -->
-  <section class="blk tp" id="compare" data-desc="What engine review can't tell you" data-tab="Why it's different" role="tabpanel">
-    <h2>Engines answer what. Thought Coach asks why.</h2>
-    <div class="vs">
-      <div class="col old"><h3>Traditional game review</h3>
-        <ul><li>What was the best move?</li><li>Where did you blunder?</li><li>How accurate were you?</li></ul></div>
-      <div class="col new"><h3>Thought Coach</h3>
-        <ul><li>Why did you reject a strong move?</li><li>What opponent resources did you overlook?</li><li>Which thinking habits repeatedly cost you games?</li></ul></div>
-    </div>
-    <p class="punch">Finding the best move is useful. Understanding why you didn't find it is how you improve.
-      <span>Thought Coach uses Stockfish for the first part too, then reads your recorded thinking for the second.</span></p>
+  <section class="blk" id="how">
+    <ol class="three">
+      <li><h3>Play</h3><p>Draw your candidate moves and their threats as arrows. Talk if you like.</p></li>
+      <li><h3>Review</h3><p>Minutes later: the moments that mattered, and what your thinking did at each.</p></li>
+      <li><h3>Train</h3><p>Practise the positions where your thinking slipped.</p></li>
+    </ol>
   </section>
 
-  <!-- 3. one real coaching insight -->
-  <section class="blk tp" id="insight" data-desc="A strong move found, then dropped" data-tab="A real insight" role="tabpanel">
-    <p class="eyebrow">One real coaching insight</p>
-    <h2>What normal game review would never tell you</h2>
-    <div class="panel" id="insight-card"><p class="cap">Loading the example…</p></div>
-  </section>
-
-  <!-- 4. the four questions -->
-  <section class="blk tp" id="questions" data-desc="What strong players check on every move" data-tab="Four questions" role="tabpanel">
-    <h2>Four questions, in the order strong players ask them</h2>
-    <p class="sub">Each review checks which of these show up in your recorded thinking, and which don't.</p>
-    <div class="q4">
-      <details class="qc"><summary><span class="n">1</span><h3>What does your opponent want?</h3></summary>
-        <p>Their threat or plan, before you choose your move.</p><p class="ex">Try: draw their best move as an arrow before you choose yours.</p></details>
-      <details class="qc"><summary><span class="n">2</span><h3>Where are the weaknesses?</h3></summary>
-        <p>Loose pawns, holes and an exposed king, on both sides.</p><p class="ex">Try: before a pawn move, circle the squares it stops guarding.</p></details>
-      <details class="qc"><summary><span class="n">3</span><h3>What are your candidates?</h3></summary>
-        <p>Two or three real options, so the best one can be on the list.</p><p class="ex">Try: draw two different moves before you play one.</p></details>
-      <details class="qc"><summary><span class="n">4</span><h3>Which piece is doing least?</h3></summary>
-        <p>Improving your worst piece is often the best quiet move.</p><p class="ex">Try: make one of your candidates a move for that piece.</p></details>
-    </div>
-    <a class="more" href="/questions">How to use them in a game →</a>
-  </section>
-
-  <!-- 5. the Game Story -->
-  <section class="blk tp" id="story" data-desc="A lesson from your own game" data-tab="Game Story" role="tabpanel">
+  <section class="blk" id="story">
     <div class="story">
       <div>
-        <p class="eyebrow">Game Story</p>
-        <h2 style="font-size:clamp(22px, 2.5vw, 30px); margin:0 0 10px">A chess lesson from your own game.</h2>
-        <p style="color:var(--fg2); margin:0 0 16px; max-width:52ch">A few minutes after each game, Thought Coach turns it into a short story you tap through, like a coach going over the game with you.</p>
-        <ol>
-          <li><b>The moments that mattered,</b> chosen from the game, not every move.</li>
-          <li><b>Your recorded thinking at each one:</b> the arrows you drew and what you said.</li>
-          <li><b>What went well and what didn't,</b> checked by Stockfish.</li>
-          <li><b>One focus for your next game,</b> with the moment that shows why.</li>
-        </ol>
-        <div class="row"><a class="btn primary" href="/sample/games/LO7pFAat/story/">Explore the sample Game Story</a>
-          <a class="btn" href="/sample/">The full sample review</a></div>
+        <h2>Every game becomes a short story.</h2>
+        <p class="sub">A real one: tap through it.</p>
+        <div class="row"><a class="btn" href="/sample/games/LO7pFAat/story/">Open it full screen</a></div>
       </div>
-      <div class="phone"><iframe src="/sample/games/LO7pFAat/story/" title="The sample Game Story: tap or use the arrows to go through it" loading="lazy"></iframe>
-        <p class="phcap">Live: a real game's story. Tap through it.</p></div>
+      <div class="phone"><iframe src="/sample/games/LO7pFAat/story/" title="A real Game Story: tap or use the arrows to go through it" loading="lazy"></iframe></div>
     </div>
   </section>
-
-  <!-- 6. the thinking profile -->
-  <section class="blk tp" id="profile" data-desc="The patterns across your games" data-tab="Your profile" role="tabpanel">
-    <p class="eyebrow">Your thinking profile</p>
-    <h2>Every game reveals something. Together, they reveal your habits.</h2>
-    <p class="sub">Across your rapid and classical games, Thought Coach looks for the patterns no single review can show, sets
-      them next to strong players' recorded games, and tells you what to work on next.</p>
-    <div class="prof">
-      <div class="panel">
-        <h3>Recurring patterns in recorded decisions</h3>
-        <p class="cap">A real profile: the developer's 10 most recent rapid and classical games (2400 on lichess).</p>
-        <div class="mx"><span class="ml">Strong moves considered, then rejected<small>the best move was among those drawn, and a move costing 5%+ was played</small></span>
-          <span class="bars2"><span class="br you">This player<span class="t"><i style="width:91%"></i></span><b>25%</b></span>
-            <span class="br ms">Masters<span class="t"><i style="width:25%"></i></span><b>7%</b></span></span></div>
-        <div class="mx"><span class="ml">Critical positions that went wrong<small>only one move held, and the move played cost 10%+</small></span>
-          <span class="bars2"><span class="br you">This player<span class="t"><i style="width:91%"></i></span><b>39%</b></span>
-            <span class="br ms">Masters<span class="t"><i style="width:32%"></i></span><b>14%</b></span></span></div>
-        <div class="mx"><span class="ml">Real threats left unstopped<small>a threat worth 10%+ that the move played didn't answer</small></span>
-          <span class="bars2"><span class="br you">This player<span class="t"><i style="width:91%"></i></span><b>9%</b></span>
-            <span class="br ms">Masters<span class="t"><i style="width:51%"></i></span><b>5%</b></span></span></div>
-        <div class="mx"><span class="ml">Least active piece brought into play <span class="ok">a strength</span><small>when a piece was clearly passive, a candidate improved it</small></span>
-          <span class="bars2"><span class="br you">This player<span class="t"><i style="width:91%"></i></span><b>67%</b></span>
-            <span class="br ms">Masters<span class="t"><i style="width:41%"></i></span><b>30%</b></span></span></div>
-        <p class="lbl">Based on 10 games (12 to 85 cases per row), so these are early readings: the home page shows each rate's likely range and says when a sample is too small to trust.</p>
-      </div>
-      <div class="panel">
-        <h3>What it means for this player</h3>
-        <p class="cap">Read from the same 10 games</p>
-        <ul class="pat">
-          <li><b>Finds the move, then lets it go.</b>The best move was often among his candidates, and he switched to something costlier more than three times as often as strong players.</li>
-          <li><b>Critical moments go wrong more than they should.</b>When only one move held, 39% of his moves were costly. In the same review, strong players' rate is 14%.</li>
-        </ul>
-        <div class="focus"><p class="eyebrow">Training focus for the next game</p>
-          <p><b>Answer the threat you saw.</b> When you've drawn their threat, play it on the board in your head after your chosen move: does your move still hold?</p></div>
-        <p class="lbl">After you pick up a focus, your next games are checked to see whether that habit is changing, with how sure that is, so one lucky game isn't called progress.</p>
-      </div>
-    </div>
-  </section>
-
-  <!-- 7. selected master findings -->
-  <section class="blk tp" id="research" data-desc="How strong players think, in numbers" data-tab="Research" role="tabpanel">
-    <p class="eyebrow">Research</p>
-    <h2>How strong players think, in the same review</h2>
-    <div class="rs" aria-label="The research data">
-      <span><b data-stat="games">605</b>rapid and classical games</span><span><b data-stat="players">7</b>strong players</span>
-      <span><b data-stat="moves">14,555</b>moves reviewed</span><span><b><span data-stat="thinking_pct">65</span>%</b>with recorded thinking</span>
-    </div>
-    <div class="finds">
-      <div class="find"><div class="big"><span data-stat="trust_pct">4</span>%</div><h3>Good moves found, then dropped</h3>
-        <p>When a good move was among the ideas they recorded, strong players played a clearly worse one only about 1 time in <span data-stat="trust_one_in">24</span>.</p></div>
-      <div class="find"><div class="big"><span data-stat="critical_costly_pct">14</span>% <small style="font-size:15px; font-weight:600; color:var(--muted)">vs <span data-stat="all_costly_pct">5</span>%</small></div><h3>Critical positions</h3>
-        <p>Even strong players' moves go wrong far more often when only one move holds: <span data-stat="critical_costly_pct">14</span>% are costly, against <span data-stat="all_costly_pct">5</span>% overall.</p></div>
-      <div class="find"><div class="big"><span data-stat="threats_pct">5</span>%</div><h3>Opponent threats left unstopped</h3>
-        <p>Most threats are answered without a word: only about 1 real threat in 20 goes unanswered.</p></div>
-    </div>
-    <p class="caveat">Descriptive findings from strong players' own recorded games, pooled so no single player stands for "masters".
-      They are not validated rating-group benchmarks.</p>
-    <a class="more" href="/research">Explore the research and methodology →</a>
-  </section>
-
-  <!-- 8. the improvement cycle -->
-  <section class="blk tp" id="loop" data-desc="Play, analyze, train, measure" data-tab="The cycle" role="tabpanel">
-    <h2>Built for long-term improvement</h2>
-    <p class="sub">Each game adds to your profile, and your next focus comes from what keeps repeating.</p>
-    <ol class="cycle">
-      <li><b>Play</b><span>A rapid or classical game on lichess, with your thinking recorded.</span></li>
-      <li><b>Analyze</b><span>Your Game Story and full review, a few minutes after the game.</span></li>
-      <li><b>Train</b><span>One focus, plus practice positions from your own games.</span></li>
-      <li><b>Measure</b><span>Your next games show whether that habit is changing.</span></li>
-      <li class="rep"><b>Repeat</b><span>The profile sharpens with every game you add.</span></li>
-    </ol>
-  </section>
-
-  <!-- 9. getting started -->
-  <section class="blk tp" id="how" data-desc="Three steps to your first review" data-tab="Get started" role="tabpanel">
-    <h2>Three steps to your first review</h2>
-    <ol class="three">
-      <li><h3>Connect</h3><p>Sign in with lichess and install the free Chrome extension.</p></li>
-      <li><h3>Play</h3><p>Record your thinking with arrows for the moves you consider, and voice if you like.</p></li>
-      <li><h3>Improve</h3><p>After the game, review your decisions and get coaching on your thinking.</p></li>
-    </ol>
-    <ul class="notes">
-      <li>Voice recording is optional</li><li>No move suggestions or engine help during games</li>
-      <li>Best on a desktop browser</li><li>Not affiliated with or endorsed by lichess</li>
-    </ul>
-    <div class="row" style="margin-top:18px"><a class="btn primary" href="/start" data-ev="get_started">Get started</a>
-      <a class="btn" href="/play">Tips for your first games</a></div>
-  </section>
-
-  <!-- 10. trust, then the last call -->
-  <section class="blk tp" id="trust" data-desc="Free, private, post-game only" data-tab="Trust &amp; privacy" role="tabpanel">
-    <h2>Fair play, privacy, open source</h2>
-    <ul class="trust">
-      <li><b>Free and open source</b><a href="https://github.com/GrantRedfield/thought-coach">Code on GitHub</a> (AGPL-3.0)</li>
-      <li><b>No advertisements</b>Not sold, not used for ads or to train AI models.</li>
-      <li><b>Voice is optional</b>Audio is deleted once it's text. <a href="/privacy">Privacy</a></li>
-      <li><b>Post-game only</b>Nothing is shown during a game. <a href="/privacy">Fair play</a></li>
-      <li><b>Open methodology</b>How every number is made. <a href="/research">Research</a></li>
-    </ul>
-  </section>
-
-    </div>
-  </div>
 
   <section class="final">
     <h2>What would it find in your games?</h2>
-    <p>Look through a real review first, or set it up and play your next rapid game with it. It's completely free.</p>
     <div class="row">
-      <a class="btn primary" href="/sample/">Explore a sample review</a>
-      <a class="btn" href="/start" data-ev="get_started">Get started</a>
+      <a class="btn primary" href="/start" data-ev="get_started">Get started, free</a>
+      <a class="btn" href="/sample/">See a sample review</a>
     </div>
   </section>
 
   <footer>Thought Coach — Chess Thinking Analysis · <a href="https://github.com/GrantRedfield/thought-coach">open source</a> · engine: Stockfish ·
-    <a href="/research">Research</a> · <a href="/privacy">Privacy and fair play</a> · <a href="/feedback">Feedback and beta testing</a> · not affiliated with lichess.org</footer>
+    <a href="/questions">The four questions</a> · <a href="/research">Research</a> · <a href="/privacy">Privacy and fair play</a> · <a href="/terms">Terms</a> · <a href="/feedback">Feedback and beta testing</a> · not affiliated with lichess.org</footer>
   <script>
     // The real examples are published with the site but kept outside the code repository (they quote a player who gave permission).
     // (started in the head) phones get their own opening frame, so only one image is fetched
@@ -498,59 +342,6 @@
         // scripts added with innerHTML don't run: run the example's own (its playback order and sound)
         box.querySelectorAll('script').forEach((old) => { const n = document.createElement('script'); n.textContent = old.textContent; old.replaceWith(n); }); })
       .catch(() => { document.querySelector('section.example').hidden = true; document.querySelector('.top2').classList.add('solo'); });
-    // The tour: a topic list with one topic at a time on wide screens; on phones and tablets, a vertical accordion
-    // with every topic heading visible (several can be open, so opening one never moves the others). A link to
-    // #trust, #profile... opens that topic.
-    (() => {
-      const nav = document.querySelector('.tour-nav'), panels = [...document.querySelectorAll('.tour .tp')];
-      const narrow = matchMedia('(max-width:980px)');
-      let cur = 0; const open = new Set();
-      const btns = panels.map((p, i) => {
-        const b = document.createElement('button');
-        b.type = 'button'; b.setAttribute('role', 'tab'); b.id = 'tab-' + p.id; b.setAttribute('aria-controls', p.id);
-        b.innerHTML = `<span class="i">${i + 1}</span>${p.dataset.tab}`; nav.appendChild(b);
-        b.onclick = () => { cur = i; render(); };
-        const h = document.createElement('button');
-        h.type = 'button'; h.className = 'tp-head'; h.setAttribute('aria-controls', p.id); h.setAttribute('aria-expanded', 'false');
-        h.innerHTML = `<b>${p.dataset.tab}</b><small>${p.dataset.desc || ''}</small><i aria-hidden="true"></i>`;
-        h.onclick = () => { open.has(i) ? open.delete(i) : open.add(i); render(); };
-        p.before(h);
-        const next = panels[i + 1];
-        const step = document.createElement('div'); step.className = 'tour-step';
-        step.innerHTML = `<span>${i + 1} of ${panels.length}</span>` + (next ? `<button type="button">Next: ${next.dataset.tab} →</button>`
-          : `<button type="button">Back to the start ↺</button>`);
-        step.querySelector('button').onclick = () => {
-          cur = next ? i + 1 : 0; render(); document.getElementById('tour').scrollIntoView({ block: 'start', behavior: 'smooth' }); };
-        p.appendChild(step);
-        return { b, h };
-      });
-      function render() {
-        const acc = narrow.matches;
-        panels.forEach((p, k) => {
-          p.hidden = acc ? !open.has(k) : k !== cur;
-          p.setAttribute('role', acc ? 'region' : 'tabpanel');
-          btns[k].b.setAttribute('aria-selected', String(k === cur)); btns[k].b.tabIndex = k === cur ? 0 : -1;
-          btns[k].h.setAttribute('aria-expanded', String(acc && open.has(k)));
-        });
-      }
-      nav.addEventListener('keydown', (e) => {
-        const d = ['ArrowDown', 'ArrowRight'].includes(e.key) ? 1 : ['ArrowUp', 'ArrowLeft'].includes(e.key) ? -1 : 0;
-        if (!d) return; e.preventDefault(); cur = Math.max(0, Math.min(panels.length - 1, cur + d)); render(); btns[cur].b.focus();
-      });
-      const fromHash = () => {
-        const k = panels.findIndex(p => '#' + p.id === location.hash); if (k < 0) return;
-        cur = k; open.add(k); render();
-        (narrow.matches ? btns[k].h : document.getElementById('tour')).scrollIntoView({ block: 'start' });
-      };
-      // the four questions: always open on wide screens, tap to open on phones and tablets
-      const qs = [...document.querySelectorAll('details.qc')];
-      const qmode = () => qs.forEach(d => { d.open = !narrow.matches; });
-      narrow.addEventListener('change', () => { render(); qmode(); });
-      render(); qmode(); fromHash(); addEventListener('hashchange', fromHash);
-    })();
-    fetch('/example/insight.html').then((r) => r.ok ? r.text() : Promise.reject())
-      .then((h) => { document.getElementById('insight-card').innerHTML = h; })
-      .catch(() => { document.getElementById('insight').hidden = true; });
   </script>
 </main>
 <button class="theme-toggle" type="button" aria-label="Switch light or dark" title="Light / dark"
@@ -559,6 +350,10 @@
 // Anonymous step counts (no cookie, no id): how many people reach each step.
 const ev = (n) => { try { navigator.sendBeacon('/api/event', n); } catch (e) {} };
 ev('home');
+// where this visit came from, as one of seven broad buckets (the address itself is never sent or kept)
+try { const h = document.referrer ? new URL(document.referrer).hostname : '';
+  if (h !== location.hostname) ev('src_' + (!h ? 'direct' : /google\.|bing\.|duckduckgo|yahoo\.|ecosia|brave\./.test(h) ? 'search' : /lichess/.test(h) ? 'lichess'
+    : /reddit/.test(h) ? 'reddit' : /youtube|youtu\.be/.test(h) ? 'youtube' : /twitter|x\.com|t\.co$|facebook|discord|bsky|mastodon|twitch/.test(h) ? 'social' : 'other')); } catch (e) {}
 document.addEventListener('click', (e) => { const a = e.target.closest('[data-ev]'); if (a) ev(a.dataset.ev); });
 fetch('/api/me').then((r) => r.json()).then((me) => {
   if (!me.signed_in) return;

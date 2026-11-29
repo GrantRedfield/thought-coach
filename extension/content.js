@@ -433,6 +433,7 @@
 
     const color = myColor(wrap);
     if (color !== d.my_color && document.querySelector('.rclock-bottom')) d.my_color = color;
+    if (!d.speed) d.speed = gameSpeed();
 
     const fen = placement(wrap);
     if (fen && fen !== d.placement) {
@@ -571,6 +572,69 @@
     }
   }
 
+
+  // ------------------------------------------------------------------ after sending
+  //
+  // A card on the lichess page once the game has gone (or couldn't go): what happens next, and a way to watch
+  // the review come together. It goes by itself after a while; the Chrome notification says the same.
+
+  const SENT_SECONDS = 14;
+
+  function sentCard(m) {
+    document.getElementById('thoughtcoach-sent')?.remove();
+    const host = document.createElement('div');
+    host.id = 'thoughtcoach-sent';
+    const root = host.attachShadow({ mode: 'closed' });
+    const icon = chrome.runtime.getURL('icon48.png');
+    const text = m.ok
+      ? { t: 'Game submitted', d: [m.arrows != null ? `${m.arrows} arrow${m.arrows === 1 ? '' : 's'} recorded` : '',
+            m.voice_min ? `about ${m.voice_min} min of voice` : ''].filter(Boolean).join(' · ') + (m.arrows != null ? '. ' : '') + 'Preparing your coaching review.',
+          go: m.live ? 'View review status' : null, url: m.live }
+      : m.why === 'connect'
+        ? { t: 'Not connected yet', d: 'Sign in once and this game is reviewed straight away.', go: 'Connect Thought Coach', url: m.setup }
+        : m.why === 'held'
+          ? { t: `${m.speed[0].toUpperCase()}${m.speed.slice(1)} game saved, not sent`,
+              d: 'Only rapid and slower games are reviewed automatically. Want this one reviewed? Send it yourself, now or later from the extension.',
+              act: 'Review this game' }
+        : m.why === 'refused'
+          ? { t: "This game wasn't reviewed", d: m.error || 'Thought Coach only reviews finished games you played in.', go: null }
+          : { t: 'Saved, sending soon', d: "Thought Coach couldn't be reached. Your game is kept and sent automatically.", go: null };
+    root.innerHTML = `<style>
+      .card { position:fixed; right:20px; bottom:20px; z-index:2147483647; width:340px; box-sizing:border-box; display:grid;
+        grid-template-columns:40px 1fr; gap:4px 12px; align-items:start; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+        color:#f0efec; background:#1f1f1d; border:1px solid ${m.ok ? '#e8590c' : '#3a3a37'}; border-radius:14px; padding:14px 14px 12px;
+        box-shadow:0 12px 40px #0009; animation:in .25s ease both; }
+      @keyframes in { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
+      @media (prefers-reduced-motion: reduce) { .card { animation:none; } }
+      img { width:40px; height:40px; grid-row:span 2; }
+      b { font-size:15px; } p { margin:0; color:#c3c2b7; font-size:13px; }
+      .row { grid-column:2; display:flex; gap:8px; margin-top:8px; }
+      a, button { font:inherit; font-size:13px; font-weight:700; border-radius:10px; padding:7px 12px; cursor:pointer; text-decoration:none; }
+      a { background:#e8590c; color:#fff; } button { background:transparent; color:#f0efec; border:1px solid #3a3a37; }
+      button.act { background:#e8590c; border-color:#e8590c; color:#fff; } button:disabled { opacity:.7; cursor:default; }
+      a:focus-visible, button:focus-visible { outline:2px solid #ffc078; outline-offset:2px; }
+    </style>
+    <div class="card" role="status"><img src="${icon}" alt=""><b></b><p></p>
+      <div class="row">${text.go ? '<a target="_blank" rel="noopener"></a>' : ''}${text.act ? '<button type="button" class="act"></button>' : ''}<button type="button" class="close">Close</button></div></div>`;
+    root.querySelector('b').textContent = (m.ok ? '✓ ' : '') + text.t;
+    root.querySelector('p').textContent = text.d;
+    const a = root.querySelector('a');
+    if (a) { a.textContent = text.go; a.href = text.url; a.addEventListener('click', () => host.remove()); }
+    root.querySelector('.close').addEventListener('click', () => host.remove());
+    const act = root.querySelector('.act');
+    if (act) {
+      act.textContent = text.act;
+      act.addEventListener('click', () => {
+        act.disabled = true;
+        act.textContent = 'Sending…';
+        chrome.runtime.sendMessage({ type: 'resend', game_id: m.game_id }).catch(() => {}).finally(() => host.remove());
+      });
+    }
+    document.body.append(host);
+    let left = SENT_SECONDS;
+    const t = setInterval(() => { if (!host.isConnected) return clearInterval(t); if (--left <= 0 && !host.matches(':hover')) { clearInterval(t); host.remove(); } }, 1000);
+  }
+
   // ------------------------------------------------------------------ ask before reviewing
   //
   // Once the game is over (never during it), a small panel asks whether to review it. No answer in
@@ -580,7 +644,43 @@
 
   const ASK_SECONDS = 20;
 
+  // Only rapid and slower games are sent by themselves. Bullet and blitz are kept in the extension, and the
+  // player sends one when they want it reviewed (the card's button, or the popup's "review it").
+  const AUTO_SPEEDS = new Set(['rapid', 'classical', 'correspondence']);
+
+  /** Lichess's speed for the game on screen, from its header ("10+0 • Rated • Rapid"), or null. */
+  function gameSpeed() {
+    const text = (document.querySelector('.game__meta .setup') || {}).textContent || '';
+    const word = text.match(/\b(UltraBullet|Bullet|Blitz|Rapid|Classical|Correspondence)\b/i);
+    if (word) return word[1].toLowerCase();
+    const tc = text.match(/([\d½¼¾.]+)\s*\+\s*(\d+)/);
+    if (!tc) return null;
+    const mins = { '½': 0.5, '¼': 0.25, '¾': 0.75 }[tc[1]] ?? parseFloat(tc[1]);
+    const est = mins * 60 + 40 * parseInt(tc[2], 10);  // lichess's own estimate of a game's length
+    return est < 180 ? 'bullet' : est < 480 ? 'blitz' : 'rapid';
+  }
+
+  /** A faster game: hand it to the extension to keep (not send), and say how to send it. */
+  async function holdGame(data, speed) {
+    const recording = await withAudio(data);
+    try {
+      const reply = await chrome.runtime.sendMessage({ type: 'hold', recording, speed });
+      if (reply && reply.saved) {
+        store.del(STORE_PREFIX + data.game_id);
+        await deleteAudio(data.game_id);
+        sentCard({ ok: false, why: 'held', speed, game_id: data.game_id });
+        return;
+      }
+    } catch (err) {
+      voice.error = `keeping the recording: ${err}`;
+    }
+    data.skipped = true;  // kept on this page instead: the popup's "Send this game" still sends it
+    store.set(STORE_PREFIX + data.game_id, JSON.stringify(data));
+  }
+
   async function askThenUpload(data) {
+    const speed = data.speed || gameSpeed();
+    if (speed && !AUTO_SPEEDS.has(speed)) return holdGame(data, speed);
     let ask = true;
     try {
       ask = (await chrome.runtime.sendMessage({ type: 'should_ask' })).ask;
@@ -608,7 +708,7 @@
         @keyframes in { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
         @media (prefers-reduced-motion: reduce) { .card { animation:none; } }
         h2 { margin:0 0 4px; font-size:15px; display:flex; align-items:center; gap:8px; }
-        h2 i { width:18px; height:18px; border-radius:4px; background:#2a78d6; display:inline-block; transform:rotate(45deg) scale(.7); }
+        h2 img { width:22px; height:22px; }
         p { margin:0 0 12px; color:#c3c2b7; font-size:13px; }
         .row { display:flex; gap:8px; }
         button { font:inherit; font-size:13.5px; font-weight:600; border-radius:10px; padding:8px 12px; cursor:pointer; border:1px solid #3a3a37; }
@@ -620,7 +720,7 @@
         .bar span { display:block; height:100%; width:100%; background:#2a78d6; transform-origin:left; }
       </style>
       <div class="card" role="dialog" aria-labelledby="t" aria-describedby="d">
-        <h2 id="t"><i></i>Review this game with Thought Coach?</h2>
+        <h2 id="t"><img src="${chrome.runtime.getURL('icon48.png')}" alt="">Review this game with Thought Coach?</h2>
         <p id="d">Your arrows${voiceEnabled() ? ', voice' : ''} and moves go to thoughtcoach.org. Your story is ready a few minutes later.</p>
         <div class="row"><button class="yes" type="button">Review it <span class="n"></span></button>
           <button class="no" type="button">Skip this game</button></div>
@@ -689,6 +789,8 @@
       const data = (current && current.data) || storedGame(gameIdFromUrl());
       if (msg.type === 'status') {
         reply({ text: statusText(), game_id: gameIdFromUrl(), has_recording: !!data, ended: !!(data && data.ended_at) });
+      } else if (msg.type === 'tc_sent') {
+        sentCard(msg);
       } else if (msg.type === 'send_again') {
         if (data && data.ended_at) uploadGame(data).then(() => reply({ ok: true }));
         else reply({ ok: false, error: data ? 'the game is not over yet' : 'no recording on this page' });

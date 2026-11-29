@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Thought Coach",
-  "version": "0.8.13",
+  "version": "0.8.17",
   "description": "Records your arrows, piece pickups and (optional) voice in your lichess games, then reviews your thinking after the game.",
   "permissions": [
     "storage",
@@ -50,5 +50,15 @@
       "48": "icon48.png"
     }
   },
-  "homepage_url": "https://thoughtcoach.org"
+  "homepage_url": "https://thoughtcoach.org",
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icon48.png"
+      ],
+      "matches": [
+        "https://lichess.org/*"
+      ]
+    }
+  ]
 }

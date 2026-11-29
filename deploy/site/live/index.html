@@ -267,8 +267,10 @@
       if (best >= 8) card(`run-${best >= 15 ? 15 : 8}`, '', `<small>A solid stretch</small><b>${best}</b> accurate moves in a row, up to ${esc(label(moves[end]))}.`);
     }
     moves.forEach((m) => { if ((m.loss || 0) >= 0.12) card(`drop-${m.ply}`, '', `<small>Stockfish flags a moment</small>${esc(label(m))}: your win chance fell <b>${pts(m.loss)}</b>. Your story will show why.`); });
-    if (d.said) card('said', '', `<small>What you said</small><b>${d.said}</b> things said out loud during the game.`);
+    if (d.said) card('said', '', `<small>What you said</small><b>${d.said}</b> speech segments recorded during the game.`);
     (d.quotes || []).forEach((qt, i) => card(`quote-${i}`, '', `<small>At ${mm(qt.s)} into the game, you said</small><q>${esc(qt.text)}</q>`));
+    (d.voice_notes || []).forEach((n, i) => card(`voice-${i}`, '', `<small>From your voice</small><b>${esc(n.head)}</b> ${esc(n.body)}`
+      + (n.quote ? `<q>${esc(n.quote)}</q>${n.move ? `<small>you, around ${esc(n.move)}</small>` : ''}` : '')));
     if (d.mentions) card('mentions', '', `<small>Moves you talked about</small><b>${d.mentions}</b> moves and squares picked out of what you said.`);
     if (d.moves_with_thoughts) card('mwt', '', `<small>Your thinking</small><b>${d.moves_with_thoughts}</b> of your moves had a thought behind them (an arrow or words).`);
     if (d.costly !== undefined) card('costly', '', d.costly ? `<small>For your story</small><b>${d.costly}</b> costly move${d.costly === 1 ? '' : 's'} to unpack.` : `<small>For your story</small>No costly moves at all. Nice.`);

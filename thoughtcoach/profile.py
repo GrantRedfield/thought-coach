@@ -75,9 +75,18 @@ def load(out: Path, games: Path) -> list[dict]:
         me = chess.WHITE if report["game"]["my_color"] == "white" else chess.BLACK
         found.append({"id": gid, "report": report, "analysis": analysis,
                       "opp": _opp_clocks(games / f"{gid}.pgn", me), "mtime": path.stat().st_mtime,
-                      "played": _played(games / f"{gid}.pgn") or report["game"].get("date") or ""})
+                      "talk": _talk(out / f"{gid}.transcript.json"),
+                      "played": _played(games / f"{gid}.pgn")
+                      or f"{report['game'].get('date') or ''} {report['game'].get('time') or ''}".strip()})
     found.sort(key=lambda g: (g["played"], g["mtime"]))
     return found
+
+
+def _talk(path: Path) -> tuple[int, int]:
+    """Lines and verdicts in what you said this game (style.talk_of), (0, 0) without voice."""
+    from .style import talk_file
+
+    return talk_file(path) if path.exists() else (0, 0)
 
 
 def _rate(rows: list[dict]) -> dict:

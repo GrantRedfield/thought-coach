@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Get started · Thought Coach — Chess Thinking Analysis</title>
+<meta property="og:title" content="Get started · Thought Coach — Chess Thinking Analysis">
+<meta property="og:description" content="Set up Thought Coach in about two minutes: sign in with lichess, add the free extension, and play a rapid game. Arrows alone give a full review; voice is optional.">
+<meta property="og:image" content="https://thoughtcoach.org/apple-touch-icon.png">
+<meta property="og:url" content="https://thoughtcoach.org/start">
+<meta name="twitter:card" content="summary">
 <meta name="description" content="Set up Thought Coach in about two minutes: sign in with lichess, add the free extension, and play a rapid game. Arrows alone give a full review; voice is optional.">
 <script>try { var t = localStorage.getItem("tc-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -33,12 +38,9 @@
   </nav>
 
   <h1>Get set up</h1>
-  <p class="lead">About two minutes, then play: connect lichess and add the extension, play a game while you capture your
-    thinking, and review your decisions. This page ticks each step off as you go. <a href="/sample/">See a sample review first</a>.</p>
+  <p class="lead">About two minutes. Each step ticks itself off. <a href="/sample/">See a sample review first</a>.</p>
   <div class="alert" id="signin-msg" hidden></div>
-  <p class="note"><b>Best on a computer.</b> Thought Coach works with lichess in a desktop browser (Chrome, Edge or Brave),
-    where you can right-click arrows for the moves you're considering and think out loud into your microphone. A laptop's
-    built-in mic or any headset is enough.</p>
+  <p class="note"><b>You need:</b> a lichess account and Chrome, Edge or Brave on a computer. A microphone is optional.</p>
   <p class="note" id="mobile-note" hidden>You're on a phone or tablet. The extension needs Chrome, Edge or Brave on a
     computer, because that's where you play with arrows. <b>Not at your desktop? <a href="/puzzles/">Start with thinking puzzles</a></b>:
     they work on a phone, with no extension. You can also sign in here now and finish on your computer, or look at
@@ -49,9 +51,7 @@
     <li id="s-signin" class="now">
       <h2>Connect your lichess account <span class="chip ok" id="who" hidden></span></h2>
       <div id="signin-todo">
-        <p>So your recorded games and reviews belong to you. Reviews are <b>private by default</b>: only you can open them
-          unless you choose to share one. Lichess only tells us your username; you sign in on lichess itself, so we never see
-          your password and get no access to your account.</p>
+        <p>Your reviews are <b>private</b> unless you share one. You sign in on lichess itself: we only learn your username.</p>
         <a class="btn primary" href="/api/login?next=/start">Connect lichess</a>
       </div>
     </li>
@@ -62,8 +62,8 @@
         Brave on a computer. Open this page there to finish setting up; <a href="/puzzles/">thinking puzzles</a> and the
         <a href="/sample/">sample review</a> work here.</p>
       <div id="ext-todo">
-        <p>The extension records <b>your own</b> thinking inputs on lichess: the arrows you draw, the pieces you pick up and,
-          if you switch it on, your voice. It sends the game here when lichess says it's over. It never shows anything during a game.</p>
+        <p>It records <b>your own</b> arrows, the pieces you pick up and, if you like, your voice, and sends the game here
+          when it's over. It never shows anything during a game.</p>
         <div class="row" id="store-row" hidden><a class="btn primary" id="store-btn" href="#" target="_blank" rel="noopener">Add to Chrome</a>
           <span class="muted"><small>Free, from the Chrome Web Store (works in Chrome, Edge and Brave). Then come back to this
           tab: it ticks itself off.</small></span></div>
@@ -88,10 +88,8 @@
 
     <li id="s-voice" class="later">
       <h2>Choose how to record <span class="chip ok" id="voice-chip">Voice on</span></h2>
-      <p><b>Draw arrows as you consider moves</b>, the way you already do on lichess: that alone gives a full review (the
-        candidates you weighed, the threats you drew, the good moves that weren't on your list). <b>Thinking out loud is
-        optional</b>: it adds the lines you calculate and how you judged them. Chrome asks for your microphone at your first game,
-        and the audio is deleted once it's turned into text.</p>
+      <p><b>Arrows alone give a full review.</b> <b>Thinking out loud is optional</b> and adds the lines you calculate.
+        The audio is deleted once it's turned into text.</p>
       <label class="switch" id="voice-row" hidden><input type="checkbox" id="voice-on" checked>
         <span id="voice-label">Record my voice while I play</span></label>
       <p class="muted" id="voice-old" hidden><small>Switch it on or off in the extension: click the Thought Coach icon in
@@ -109,8 +107,9 @@
           <p style="margin:0 0 6px"><b>Puzzles from players' games.</b> A position from a game you review can become a
             <a href="/puzzles/">puzzle</a> for other players: only the position, the clock and the engine's answer, credited as
             "a Thought Coach player's game" with a rating range. Never your username, a link to the game, your arrows, your words
-            or your voice. Switching it off stops new positions being used. <a href="/privacy#puzzles">More on this</a></p>
-          <label class="switch"><input type="checkbox" id="pz-on" checked> <span>Let positions from my games become puzzles</span></label>
+            or your voice. The same switch covers pooled research on how players think (only combined figures, never yours alone).
+            Switching it off stops new positions being used. <a href="/privacy#puzzles">More on this</a></p>
+          <label class="switch"><input type="checkbox" id="pz-on" checked> <span>Let my games be used for puzzles and pooled research</span></label>
         </div>
       </details>
     </li>
@@ -125,6 +124,7 @@
         <li><b>Think out loud</b> if voice is on: the lines you calculate, what you make of the position.</li>
         <li><b>Don't try to record every thought.</b> The ideas behind your decisions are enough.</li>
         <li><b>Come back here</b> after the game: your review is ready a few minutes after lichess says it's over.</li>
+        <li><b>Only rapid and slower games are sent automatically.</b> Bullet and blitz games are kept in the extension; press <b>Review this game</b> when you want one reviewed.</li>
       </ul>
       <p class="fairplay">No live analysis. No move suggestions. Coaching happens after your game. <a href="/privacy#fair-play">Fair play</a></p>
       <div class="row"><a class="btn primary" href="https://lichess.org/" target="_blank" rel="noopener">Play on lichess</a>
@@ -188,6 +188,7 @@
     $('ext-unsup').hidden = !unsupported;
     $('ext-todo').hidden = installed || unsupported;
     $('ext-ok').hidden = !installed;
+    if (installed) try { if (!localStorage.getItem('tc-ext-seen')) { localStorage.setItem('tc-ext-seen', '1'); navigator.sendBeacon('/api/event', 'ext_installed'); } } catch (err) {}
     if (installed) $('ext-ok').textContent = linked ? `Installed · linked to ${me.name}` : `Installed · ${ext.version}`;
     $('conn-msg').hidden = !installed || linked || !!other;
     $('conn-msg').textContent = !signed ? 'Connect your lichess account (step 1) and the extension links itself to it.'

@@ -264,6 +264,7 @@ def analyse_pgn_game(
             "id": game_id(game, fallback_id),
             "site": h.get("Site"),
             "date": h.get("UTCDate") or h.get("Date"),
+            "time": h.get("UTCTime"),  # when it started: orders games played on the same day
             "white": h.get("White"),
             "black": h.get("Black"),
             "white_elo": h.get("WhiteElo"),

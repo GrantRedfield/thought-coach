@@ -72,7 +72,30 @@ def spct(x: float | None, minus: str = "-") -> str:
 # corner button switches to light and back, remembered per browser.
 # [hidden] always wins: a component styled display:grid/flex otherwise stays visible when a script hides it
 # (the donation card's "Not now" did nothing because of this).
-THEME_HEAD = """<style>[hidden] { display:none !important; }</style><script>try { var t = localStorage.getItem("tc-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>"""
+# "Practise this position" links to your own games' positions (/puzzles/#game/<game>-<ply>): a position can be left
+# out of your training set after the page was made (a deeper engine check disagreed with the review). Hide those
+# links rather than send you to a page that says so. Your positions come from /api/training (signed in only).
+PRACTISE_GUARD = """<script>(function () {
+  // Opening a game's story or review marks it as seen (in this browser): the home page then leads with training.
+  try { var g = /[/]games[/]([A-Za-z0-9]{8})([/]|$)/.exec(location.pathname);
+    if (g) { var s = JSON.parse(localStorage.getItem('tc-seen') || '[]'); if (s.indexOf(g[1]) < 0) { s.push(g[1]);
+      localStorage.setItem('tc-seen', JSON.stringify(s.slice(-200))); } } } catch (e) {}
+  var ids = null;
+  function sweep() {
+    if (!ids) return;
+    document.querySelectorAll('a[href*="/puzzles/#game/"]').forEach(function (a) {
+      var m = /#game[/]([A-Za-z0-9_-]+)/.exec(a.getAttribute('href'));
+      if (m && !ids[m[1]]) { var w = a.closest('.cl-line, .end') || a; if (w.classList && w.classList.contains('end')) a.hidden = true; else w.hidden = true; }
+    });
+  }
+  fetch('/api/training', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (t) {
+    if (!t || !t.positions) return;
+    ids = {}; t.positions.forEach(function (p) { ids[p.id] = 1; });
+    sweep(); new MutationObserver(sweep).observe(document.documentElement, { childList: true, subtree: true });
+  }).catch(function () {});
+})();</script>"""
+
+THEME_HEAD = """<style>[hidden] { display:none !important; }</style><script>try { var t = localStorage.getItem("tc-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>""" + PRACTISE_GUARD
 THEME_BUTTON = """<button class="theme-toggle" type="button" aria-label="Switch light or dark" title="Light / dark"
  onclick="var r=document.documentElement, t=r.dataset.theme==='light'?'dark':'light'; r.dataset.theme=t; try{localStorage.setItem('tc-theme',t)}catch(e){}">&#9680;</button>
 <style>.theme-toggle { position:fixed; right:12px; bottom:12px; z-index:50; width:34px; height:34px; border-radius:50%; cursor:pointer;

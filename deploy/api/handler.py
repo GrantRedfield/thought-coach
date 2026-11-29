@@ -491,6 +491,8 @@ def active(user: str) -> list[dict]:
     found = []
     for o in sorted(objs, key=lambda o: o["LastModified"], reverse=True)[:5]:
         s = _get_json(SITE, o["Key"]) or {}
+        if s.get("rereview"):  # an old game reviewed again (new code): not the game you just played
+            continue
         if s.get("state") in ("queued", "running") and time.time() - (s.get("updated") or s.get("queued_at") or 0) < 3600:
             found.append({"game_id": s["game_id"], "state": s["state"], "facts": s.get("facts") or {}})
     return found
@@ -1326,7 +1328,11 @@ def _list(bucket: str, prefix: str, limit: int = 2000) -> list[dict]:
 
 
 EVENTS = {"home", "sample_open", "sample_story", "sample_review", "sample_end", "get_started", "start_page",
-          "store_click", "profile_view", "practice_open", "practice_reveal", "daily_puzzle"}
+          "store_click", "profile_view", "practice_open", "practice_reveal", "daily_puzzle",
+          # past the setup page: the extension seen on it, a player's own story opened and read to the end
+          "ext_installed", "story_open", "story_end",
+          # where a home-page visit came from, in broad buckets only (never the address itself)
+          "src_direct", "src_search", "src_lichess", "src_reddit", "src_youtube", "src_social", "src_other"}
 
 
 def count_event(event: dict) -> dict:
@@ -1454,11 +1460,14 @@ def admin(event: dict) -> dict:
         if r.get("kind") != "general":
             said[r.get("reason")] = said.get(r.get("reason"), 0) + 1
     said_txt = " · ".join(f"{k}: {v}" for k, v in sorted(said.items(), key=lambda x: -x[1])) or "none yet"
-    cols = ["home", "sample_open", "sample_story", "sample_review", "sample_end", "get_started", "start_page", "store_click", "daily_puzzle"]
+    cols = ["home", "sample_open", "sample_story", "sample_review", "sample_end", "get_started", "start_page", "store_click", "ext_installed"]
+    srcs = ["search", "lichess", "reddit", "youtube", "social", "other", "direct"]
     rows_e = "".join(
         f"<tr><td>{d}</td>" + "".join(f"<td>{c.get(k, '') or ''}</td>" for k in cols)
         + f"<td>{sum(1 for u in users if u.get('created') and ymd(u['created']) == d) or ''}</td>"
-        + f"<td><b>{sum(1 for t in first_done.values() if ymd(t) == d) or ''}</b></td><td>{c.get('profile_view', '') or ''}</td></tr>"
+        + f"<td><b>{sum(1 for t in first_done.values() if ymd(t) == d) or ''}</b></td><td>{c.get('profile_view', '') or ''}</td>"
+        + f"<td>{c.get('story_open', '') or ''}</td><td>{c.get('story_end', '') or ''}</td><td>{c.get('daily_puzzle', '') or ''}</td>"
+        + f"<td>{' · '.join(f'{k} {c[chr(115) + chr(114) + chr(99) + chr(95) + k]}' for k in srcs if c.get('src_' + k))}</td></tr>"
         for d, c in funnel())
     pz_rows = puzzle_quality_rows(esc)
     page = f"""<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8">
@@ -1483,8 +1492,8 @@ Warm server: {servers(GROUP)} · Spot servers: {servers(BURST)}</p>
 <h2>The way in, last 14 days</h2><p class="muted">Anonymous page counts (no cookies or ids), then sign-ups and
 first finished reviews from the stored accounts. A first finished review is the number that matters.</p>
 <div class="scroll"><table><tr><th>Day</th><th>Home</th><th>Sample opened</th><th>Sample story</th><th>Sample review</th>
-<th>Sample to the end</th><th>Get started</th><th>Setup page</th><th>Store click</th><th>Sign-ups</th><th>First review</th>
-<th>Own home page</th></tr>{rows_e}</table></div>
+<th>Sample to the end</th><th>Get started</th><th>Setup page</th><th>Store click</th><th>Extension seen</th><th>Sign-ups</th><th>First review</th>
+<th>Own home page</th><th>Own story opened</th><th>Story finished</th><th>Daily puzzle</th><th>Where home visits came from</th></tr>{rows_e}</table></div>
 <p>Players with a finished review: {len(done_t)} · more than one review: {repeat} · back after 7 days: {back(7)} ·
 back after 30 days: {back(30)}</p>
 <p>What players said about story cards (latest 40; claims to check, not ground truth): {esc(said_txt)}</p>

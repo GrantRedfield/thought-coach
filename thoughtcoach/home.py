@@ -11,14 +11,15 @@ from __future__ import annotations
 
 import html
 import statistics
+import urllib.parse
 
 import chess
 import chess.svg
 
 from . import profile
 from .gametype import classify
-from . import bayes, donate, habits, practice, splits, timing
-from .fmt import ACCURACY_EXPLAIN, acc, accuracy, game_url, went
+from . import bayes, donate, habits, order, practice, splits, timing
+from .fmt import ACCURACY_EXPLAIN, acc, accuracy, game_url, home_url, went
 from .coach import human_tc
 
 RECENT = 5  # "your form": the last few games against the ones before
@@ -153,8 +154,10 @@ def _type_chip(t: dict | None, big: bool = False) -> str:
     return f"<p class='gtype {t['kind']}{' big' if big else ''}' title='{_e(t['why'])}'>{_e(t['label'])}{why}</p>"
 
 
-def hero(last: dict, story: dict | None, avg_before: tuple | None) -> str:
-    """avg_before: your earlier games' (win chance lost per move, accuracy)."""
+def hero(last: dict, story: dict | None, avg_before: tuple | None, recent: list[dict] | None = None) -> str:
+    """The latest game's story, up front: the deciding position (click it to play the story), one headline, one big
+    button, a row of short buttons, and the numbers small at the side. avg_before: your earlier games'
+    (win chance lost per move, accuracy). recent: the games before it, for a row of their stories."""
     s = story or {}
     beats = s.get("beats") or []
     top = beats[0] if beats else None
@@ -163,43 +166,96 @@ def hero(last: dict, story: dict | None, avg_before: tuple | None) -> str:
     key = (turning if s.get("decided_by") and turning and turning.get("fen")
            else next((b for b in beats if b.get("fen")), None))
     if s.get("decided_by"):
-        headline, detail = f"It came down to one move: {s['decided_by']}", (turning or {}).get("body")
+        headline = f"It came down to one move: {s['decided_by']}"
     elif top:
-        headline, detail = top["title"], top.get("body")
+        headline = top["title"]
     else:
-        headline, detail = "A quiet game: nothing stood out enough for its own card.", None
-    focus = s.get("focus")
-    compare = ""
-    if avg_before is not None and last["moves"]:
-        better = last["per_move"] <= avg_before[0]
-        compare = (f"<div class='chip {'up' if better else 'down'}'><b>{'better' if better else 'worse'}</b>"
-                   f"than usual (accuracy {acc(last.get('acc'))}, usually {acc(avg_before[1])})</div>")
+        headline = "A quiet game: nothing stood out enough for its own card."
+    story_url = game_url(last["id"], story=True)
     elo = f" ({_e(last['opp_elo'])})" if last.get("opp_elo") else ""
-    stats = [(s.get("arrows"), "arrows drawn"), (s.get("said"), "things said aloud"),
-             (last["costly"], "costly moves"), (acc(last["acc"]) if last.get("acc") is not None else None, "accuracy")]
-    chips = "".join(f"<div class='chip'><b data-count>{_e(v)}</b>{_e(t)}</div>" for v, t in stats if v is not None)
+    # the numbers: a small strip at the side, not the point of the page
+    stats = [(acc(last["acc"]) if last.get("acc") is not None else None, "accuracy"), (last["costly"], "costly move" if last["costly"] == 1 else "costly moves"),
+             (s.get("arrows"), "arrows"), (s.get("said"), "speech segments")]
+    side = "".join(f"<div class='mini'><b data-count>{_e(v)}</b><span>{_e(t)}</span></div>" for v, t in stats if v is not None)
+    if avg_before is not None and last["moves"] and last.get("acc") is not None:
+        better = last["per_move"] <= avg_before[0]
+        side += (f"<div class='mini {'up' if better else 'down'}'><b>{'Better' if better else 'Worse'}</b>"
+                 f"<span>than usual ({acc(avg_before[1])})</span></div>")
     board = _board(key, s.get("orientation") or last["color"])
-    figure = (f"<figure class='hfig'><div class='brd'>{board}</div><figcaption>{_e(key['eyebrow'])}</figcaption></figure>"
-              if board else "")
-    focus_html = (f"<div class='focus'><p class='eyebrow'>Your focus for the next game</p><h3>{_e(focus['title'])}</h3>"
-                  f"<p>{_e(focus['habit'])}</p></div>" if focus else "")
-    # What to do next: practise the habit before the next game (the training page builds today's session).
-    focus_html += ("<a class='trainnext' href='/training/'><span class='eyebrow'>What to do next</span>"
-                   "<b>Today's training &rarr;</b><small>Positions from your games and from masters' for the habit that keeps "
-                   "costing you. Then see whether it shows in your next games.</small></a>")
-    meta = " · ".join(_e(x) for x in (last["date"], last["tc"], f"you had {last['color']}", last.get("opening")) if x)
-    return f"""<section class="hero {last['outcome']}">
+    figure = (f"<a class='hplay' href='{_e(story_url)}' aria-label='Watch your game story'><span class='brd'>{board}</span>"
+              f"<span class='pbtn' aria-hidden='true'>&#9654;</span></a>" if board else "")
+    buttons = [f"<a class='btn ghost' href='{_e(game_url(last['id']))}'>Full review</a>"]
+    if key and key.get("ply") and key.get("fen"):
+        back = urllib.parse.quote(home_url(), safe="/")
+        buttons.append(f"<a class='btn ghost' href='/puzzles/#game/{_e(last['id'])}-{key['ply']}?back={back}'>Practise this moment</a>")
+    buttons.append("<a class='btn ghost' href='/training/'>Today's training</a>")
+    focus = s.get("focus")
+    focus_html = (f"<p class='hfocus'><span>Next game</span>{_e(focus['title'])}</p>" if focus else "")
+    meta = " · ".join(_e(x) for x in (last["date"], last["tc"], f"you had {last['color']}") if x)
+    more = ""
+    if recent:
+        btns = "".join(f"<a class='sbtn {r['outcome']}' href='{_e(game_url(r['id'], story=True))}'>&#9654; "
+                       f"<b>{ {'won': 'W', 'lost': 'L', 'draw': 'D'}[r['outcome']] }</b> vs {_e(r['opp'])}</a>"
+                       for r in reversed(recent[-6:]))
+        more = f"<div class='stories'><span class='slab'>Earlier stories</span>{btns}</div>"
+    return f"""<section class="hero story-first {last['outcome']}">
+  <div class="hstage">{figure}</div>
   <div class="htext">
-    <p class="eyebrow">Your latest game · {meta}</p>{_type_chip(last.get('type'), True)}
+    <p class="eyebrow">Your latest game · {meta}</p>{_type_chip(last.get('type'))}
     <h1><span class="verdict">{VERDICT[last['outcome']]}</span> {_e(last['opp'])}{elo}</h1>
-    <p class="headline">{_e(headline)}</p>{f'<p class="detail">{_e(_short(detail))}</p>' if detail else ''}
-    <div class="hcurve">{_spark(last['curve'], 520, 90, 'spark big')}<span>your win chance, move by move</span></div>
-    <div class="chips">{chips}{compare}</div>
-    <div class="cta"><a class="btn play" href="{_e(game_url(last['id'], story=True))}">&#9654; Watch your game story</a>
-      <a class="btn ghost" href="{_e(game_url(last['id']))}">Full review</a></div>
+    <p class="headline">{_e(headline)}</p>
+    <a class="btn play big" href="{_e(story_url)}">&#9654; Watch your game story</a>
+    <div class="cta">{''.join(buttons)}</div>{focus_html}
+    <div class="hstats">{side}</div>
   </div>
-  <div class="hside">{figure}{focus_html}</div>
+</section>{more}"""
+
+
+def train_hero(last: dict, story: dict | None) -> str:
+    """Shown instead of the story hero once you've opened your latest story (the browser remembers which you've
+    opened): the next training action leads, the latest story stays one tap away."""
+    focus = (story or {}).get("focus") or {}
+    res = {"won": "You beat", "lost": "You lost to", "draw": "A draw with"}[last["outcome"]]
+    title = _e(focus.get("title") or "Your current focus")
+    habit = f"<p class='headline'>{_e(focus['habit'])}</p>" if focus.get("habit") else ""
+    return f"""<section class="hero train-first {last['outcome']}">
+  <div class="htext">
+    <p class="eyebrow">Your current focus</p>
+    <h1 class="tf">{title}</h1>{habit}
+    <p class="tprog" data-train-progress>Today's training: loading…</p>
+    <a class="btn play big" href="/training/">Continue training</a>
+  </div>
+  <a class="lateststory" href="{_e(game_url(last['id'], story=True))}"><span class="eyebrow">Latest game</span>
+    <b>{res} {_e(last['opp'])}</b><span>&#9654; Watch your Game Story again</span></a>
 </section>"""
+
+
+def tiles_row(rows: list[dict], story: dict | None, focus_items: list[dict]) -> str:
+    """Supporting tiles: what only Thought Coach knows first (focus, training, a skill trend), results and rating
+    last and small (lichess has those already)."""
+    focus = (story or {}).get("focus") or {}
+    out = []
+    if focus.get("title"):
+        out.append(f"<div class='ht'><span class='l'>Current focus</span><b>{_e(focus['title'])}</b></div>")
+    out.append("<a class='ht' href='/training/'><span class='l'>Today's training</span><b data-train-count>–</b></a>")
+    if focus_items:
+        e = focus_items[0]
+        tone, badge, _ = focus_state(e)
+        out.append(f"<div class='ht'><span class='l'>{_e(e['title'])}</span><b class='fs {tone}'>{_e(VERDICT_WORDS.get(badge, badge))}</b>"
+                   f"<span class='s'>{e['games']} game{'s' * (e['games'] != 1)} since</span></div>")
+    recent = rows[-10:]
+    w, d = sum(r["outcome"] == "won" for r in recent), sum(r["outcome"] == "draw" for r in recent)
+    lo = len(recent) - w - d
+    out.append(f"<div class='ht'><span class='l'>Last {len(recent)} games</span><span class='wld' role='img' "
+               f"aria-label='{w} won, {d} drawn, {lo} lost'><i class='w' style='flex:{w}'></i><i class='d' style='flex:{d}'></i>"
+               f"<i class='lo' style='flex:{lo}'></i></span><span class='s'>{w} won · {d} drawn · {lo} lost</span></div>")
+    return f"<div class='htiles'>{''.join(out)}</div>"
+
+
+# the focus verdicts, in the brief's words (no "working": a change after a focus doesn't prove the focus caused it)
+VERDICT_WORDS = {"working": "Improving", "looks promising": "Promising trend", "no change yet": "No clear change",
+                 "too early": "Insufficient evidence", "waiting": "Insufficient evidence", "slipping": "Recent decline",
+                 "not yet": "Recent decline"}
 
 
 # ---------------------------------------------------------------- your form
@@ -298,6 +354,60 @@ def cards(rows: list[dict], statuses: dict[str, dict]) -> str:
 # ---------------------------------------------------------------- the page
 
 
+STYLE_COLOR = {"sv": "#20c997", "cr": "#fd7e14", "gu": "#339af0", "hu": "#e64980"}
+
+
+def style_print(games: list[dict]) -> str:
+    """Your thinking style at a glance (beta): how wide you look, where you start, how you talk, each against the
+    masters' average, and which way of thinking has gone best for you. Nothing until a style is settled."""
+    from . import style
+
+    prof = style.profile(games) if games else {}
+    talk = style.talk_profile(games) if games else None
+    works = style.what_works(games) if games else None
+    rows = []
+
+    def row(title, lo_name, hi_name, mean, centre, label, n, games_, what, unit="moves"):
+        pos = lambda v: f"{min(max(v, 0), 1) * 100:.1f}%"  # noqa: E731
+        settled = f"<b>{_e(label)}</b>" if label else "<span class='unset'>not settled yet</span>"
+        rows.append(f"<div class='fp'><p class='fpt'>{_e(title)} · {settled}</p>"
+                    f"<div class='fpbar' role='img' aria-label='{_e(title)}: you {round(mean * 100)}%, masters {round(centre * 100)}%'>"
+                    f"<i class='fpm' style='left:{pos(centre)}' title='masters {round(centre * 100)}%'></i>"
+                    f"<i class='fpd{'' if label else ' faint'}' style='left:{pos(mean)}' title='you {round(mean * 100)}%'></i></div>"
+                    f"<p class='fpe'><span>{_e(lo_name)}</span><span>{_e(hi_name)}</span></p>"
+                    f"<p class='fpn'>You {round(mean * 100)}% · masters {round(centre * 100)}% · {_e(what)}, {n} {unit} over {games_} games</p></div>")
+
+    for ax, (title, hi_name, lo_name, what) in style.AXES.items():
+        p = prof.get(ax) or {}
+        if p.get("n"):
+            # breadth runs 0-80% on the map; here a plain 0-100% line for both
+            row(title, lo_name, hi_name, p["mean"], style.CENTRE[ax], p.get("label"), p["n"], p["games"], what)
+    if talk and talk["n"] >= style.MIN_SENTENCES:
+        row("How you talk", "Judge", "Calculator", talk["mean"], style.TALK_CENTRE, talk.get("label"), talk["n"], talk["games"],
+            "lines among the lines and verdicts you said", "sentences")
+    if not rows or not any((prof.get(a) or {}).get("label") for a in style.AXES):
+        return ""
+    corner = ""
+    u = [prof[a] for a in ("breadth", "their_first")]
+    if all(x.get("label") for x in u):
+        name, key = style.corner(u[0]["mean"], u[1]["mean"])[:2]
+        corner = f" You're usually a <b style='color:{STYLE_COLOR[key]}'>{name}</b>."
+    best = ""
+    if works:
+        by = {v[1]: v[0] for v in style.STYLES.values()}
+        if works["best"]:
+            k, n = works["tally"][works["best"]]
+            best = (f"<p class='fpbest' style='--qc:{STYLE_COLOR[works['best']]}'><b>What works for you:</b> thinking like a "
+                    f"<b class='nm'>{by[works['best']]}</b>. {k} of {n} of those decisions went wrong ({round(k / n * 100)}%), "
+                    f"against {round(works['rate'] * 100)}% across all your decisions.</p>")
+        else:
+            best = (f"<p class='fpbest'><b>What works for you:</b> no clear winner yet across {works['n']} decisions: "
+                    f"each way of thinking goes wrong about as often.</p>")
+    return f"""<section class="profile stylefp"><h2>Your thinking style <small>beta</small></h2>
+<p class="sub">From the order and number of your arrows and what you said, outside time trouble.{corner} The grey line is the masters' average; no end is better.</p>
+{''.join(rows)}{best}</section>"""
+
+
 def focus_check(loaded: list[dict], stories: dict[str, dict]) -> str:
     """Is your focus working? (habits.py): each focus you've played with, before against since."""
     items = habits.compute(loaded, stories)
@@ -351,7 +461,7 @@ def _focus_card(e: dict) -> str:
     better = ra is not None and rb is not None and ((ra > rb) == up) and ra != rb
     bars = bar("Before", rb, kb, nb, "b0") + bar("Since", ra, ka, na, "b1 good" if better else "b1")
     g = e["games"]
-    return (f"<div class='fcard {tone}'><p class='ftop'><b>{_e(e['title'])}</b><span class='fbadge'>{badge}</span></p>"
+    return (f"<div class='fcard {tone}'><p class='ftop'><b>{_e(e['title'])}</b><span class='fbadge'>{_e(VERDICT_WORDS.get(badge, badge))}</span></p>"
             f"<p class='fwhat'>{_e(e['label'].capitalize())} ({'higher' if up else 'lower'} is better) · "
             f"{g} game{'s' * (g != 1)} since</p>{bars}<p class='ftext'>{_e(words)}</p></div>")
 
@@ -380,32 +490,70 @@ loud: the more the review sees, the more it can tell you.</p><div class="cta"><a
             f"{fast} blitz game{'s' * (fast != 1)} {'aren' if fast != 1 else 'isn'}'t counted: at that speed there's "
             f"too little drawing and talking to measure your thinking. Play 10+0 or slower for the full coaching.</p>"
             if fast else "")
-    res = {"won": "you won", "lost": "you lost", "draw": "a draw"}[last["outcome"]]
-    tabs = [("story", f"&#9654; Your latest story<small>vs {_e(last['opp'])} · {res}</small>",
-             donate.card(len(rows)) + hero(last, stories.get(last['id']), (statistics.mean(r["per_move"] for r in before),
-                                                  statistics.mean(r["acc"] for r in before)) if before else None)),
-            ("form", "Your progress", f"""{note}{form(srows, sprof) if srows else ''}{focus}
+    latest_story = stories.get(last["id"])
+    avg = ((statistics.mean(r["per_move"] for r in before), statistics.mean(r["acc"] for r in before)) if before else None)
+    items = habits.compute(slow, stories) if slow else []
+    home_panel = (f"<div class='adapt' data-latest='{_e(last['id'])}'>"
+                  f"<div data-state='unread'>{hero(last, latest_story, avg, rows[:-1])}</div>"
+                  f"<div data-state='reviewed' hidden>{train_hero(last, latest_story)}</div></div>"
+                  + tiles_row(rows, latest_story, items) + donate.card(len(rows)))
+    training = (practice.section(slow, ((latest_story or {}).get("focus") or {}).get("key")) if slow else "") + (
+        (note if parts else "") + parts.get("summary", "") + (order.section(slow) if slow else "")
+        + (splits.section(slow) if slow else "") + parts.get("charts", "")
+        + "".join(f"<section class='profile'><details class='fold big'><summary>{t}</summary>{parts[k]}</details></section>"
+                  for k, t in (("questions", "The four questions"), ("voice", "Your voice and your play")) if parts.get(k)))
+    if training:
+        training = ("<p class='trainlink'><a class='u-btn go' href='/training/'>Open today's training</a> "
+                    "<span>Your patterns below, and positions from your games to practise.</span></p>" + training)
+    tabs = [("home", "Home", home_panel),
+            ("form", "Progress", f"""{note}{form(srows, sprof) if srows else ''}{style_print(slow)}{focus}
 <section class="chart"><h2>Every game at a glance</h2><p class="cap">Win chance an average move gave away, game by game (lower is better; hover a column for its accuracy)</p>
 {_games_chart(rows)}</section>"""),
-            ("practice", "Practice", practice.section(slow, ((stories.get(last["id"]) or {}).get("focus") or {}).get("key"))
-             if slow else ""),
-            ("games", f"Your games<small>{len(rows)}</small>", f"<section><div class='grid'>{cards(rows, statuses)}</div></section>"),
-            ("patterns", "Patterns", (note if parts else "") + parts.get("summary", "") + (splits.section(slow) if slow else "")
-             + parts.get("charts", "")
-             + "".join(f"<section class='profile'><details class='fold big'><summary>{t}</summary>{parts[k]}</details></section>"
-                       for k, t in (("questions", "Aagaard's four questions"), ("voice", "Your voice and your play"))
-                       if parts.get(k)))]
+            ("games", f"Games<small>{len(rows)}</small>", f"<section><div class='grid'>{cards(rows, statuses)}</div></section>"),
+            ("training", "Training", training)]
     tabs = [t for t in tabs if t[2]]
-    nav = "".join(f"<button type='button' role='tab' class='tab{' story' if k == 'story' else ''}' data-tab='{k}' "
-                  f"aria-selected='{'true' if k == 'story' else 'false'}'>{label}</button>" for k, label, _ in tabs)
-    panels = "".join(f"<div class='panel' role='tabpanel' data-panel='{k}'{'' if k == 'story' else ' hidden'}>{html_}</div>"
+    nav = "".join(f"<button type='button' role='tab' class='tab' data-tab='{k}' "
+                  f"aria-selected='{'true' if k == 'home' else 'false'}'>{label}</button>" for k, label, _ in tabs)
+    panels = "".join(f"<div class='panel' role='tabpanel' data-panel='{k}'{'' if k == 'home' else ' hidden'}>{html_}</div>"
                      for k, _, html_ in tabs)
     return f"""<nav class="hometabs" role="tablist" aria-label="Your home page">{nav}</nav>
 {panels}"""
 
 
-CSS = bayes.RANGE_CSS + practice.CSS + splits.CSS + donate.CSS + """
-[hidden] { display:none !important; }  /* hidden wins over display:grid/flex (the donation card's Not now) */
+CSS = bayes.RANGE_CSS + practice.CSS + splits.CSS + donate.CSS + order.CSS + """
+[hidden] { display:none !important; }
+.stylefp h2 small { font-size:12px; font-weight:600; color:var(--muted); letter-spacing:.04em; text-transform:uppercase; }
+.stylefp .fp { margin:14px 0 0; max-width:560px; }
+.stylefp .fpt { margin:0 0 8px; font-size:14px; color:var(--fg2); } .stylefp .fpt b { color:var(--fg); }
+.stylefp .unset { color:var(--muted); }
+.stylefp .fpbar { position:relative; height:8px; border-radius:4px; background:var(--line); }
+.stylefp .fpbar i { position:absolute; top:50%; transform:translate(-50%, -50%); }
+.stylefp .fpm { width:2px; height:18px; background:var(--muted); border-radius:1px; }
+.stylefp .fpd { width:14px; height:14px; border-radius:50%; background:var(--fg); box-shadow:0 0 0 3px var(--bg, #111); }
+.stylefp .fpd.faint { opacity:.45; }
+.stylefp .fpe { display:flex; justify-content:space-between; margin:6px 0 0; font-size:12px; color:var(--muted); }
+.stylefp .fpn { margin:2px 0 0; font-size:12px; color:var(--muted); }
+.stylefp .fpbest { margin:16px 0 0; max-width:560px; padding:10px 12px; border-radius:10px; background:var(--card);
+  border-left:4px solid var(--qc, var(--line)); font-size:14px; color:var(--fg2); }
+.stylefp .fpbest .nm { color:var(--qc); }  /* hidden wins over display:grid/flex (the donation card's Not now) */
+.htiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap:10px; margin:14px 0 18px; }
+.ht { display:grid; gap:4px; align-content:start; padding:12px 14px; border-radius:14px; background:var(--card); border:1px solid var(--line);
+  color:var(--fg); text-decoration:none; min-width:0; }
+a.ht:hover { border-color:var(--fg2); } .ht .l { font-size:12.5px; color:var(--fg2); } .ht b { font-size:17px; line-height:1.25; }
+.ht .s { font-size:12px; color:var(--muted); } .ht .fs.up { color:var(--good); } .ht .fs.down, .ht .fs.slip { color:var(--warn); }
+.ht .wld { display:flex; gap:2px; height:9px; border-radius:5px; overflow:hidden; margin:4px 0 2px; }
+.ht .wld i { display:block; } .ht .wld .w { background:var(--c-good); } .ht .wld .d { background:var(--c-neutral); } .ht .wld .lo { background:var(--c-bad); }
+.hero.train-first { grid-template-columns:minmax(0, 1.4fr) minmax(0, 1fr); align-items:center; }
+.hero .tf { font-size:clamp(28px, 4vw, 44px); } .tprog { color:var(--fg2); margin:0 0 16px; font-size:15px; }
+.lateststory { display:grid; gap:4px; padding:16px 18px; border-radius:16px; background:var(--card); border:1px solid var(--line);
+  color:var(--fg); text-decoration:none; } .lateststory:hover { border-color:var(--glow); } .lateststory b { font-size:18px; }
+.lateststory span:last-child { color:var(--glow); font-weight:700; font-size:14px; }
+.trainlink { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; margin:0 0 8px; } .trainlink span { color:var(--fg2); font-size:14px; }
+#live-banner .rv { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; margin:0 0 16px; padding:16px 18px; border-radius:16px;
+  background:color-mix(in srgb, var(--accent) 14%, var(--card)); border:1px solid var(--accent); }
+#live-banner .rv > div { flex:1 1 260px; display:grid; gap:2px; } #live-banner .rv small { color:var(--fg2); font-size:13.5px; }
+@media (max-width:860px) { .hero.train-first { grid-template-columns:1fr; } }
+
 .slownote { margin:0 0 12px; }
 .form h2 small { font-weight:400; color:var(--muted); font-size:13px; margin-left:8px; }
 details.fold.more { margin-top:10px; }
@@ -446,12 +594,19 @@ details.fold.big .profile h2 { margin-top:8px; }
 .topbar .brand img { width:24px; height:24px; } .topbar .sp { flex:1; }
 .topbar a.nav { color:var(--fg2); text-decoration:none; font-size:14px; } .topbar a.nav:hover { color:var(--fg); }
 .topbar .who { color:var(--muted); font-size:14px; }
+.acct { position:relative; } .acct > summary { cursor:pointer; list-style:none; color:var(--fg2); font-size:14px; padding:6px 10px;
+  border:1px solid var(--line); border-radius:999px; } .acct > summary::-webkit-details-marker { display:none; }
+.acct > summary::after { content:" ▾"; } .acct[open] > summary { color:var(--fg); border-color:var(--fg2); }
+.acctm { position:absolute; right:0; top:calc(100% + 6px); z-index:20; display:grid; min-width:200px; padding:6px; border-radius:12px;
+  background:var(--card); border:1px solid var(--line); box-shadow:0 12px 30px -10px rgba(0,0,0,.6); }
+.acctm a { color:var(--fg); text-decoration:none; padding:10px 12px; border-radius:8px; font-size:14px; } .acctm a:hover { background:var(--line); }
+
 section h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--fg2); margin:34px 0 10px; font-weight:600; }
 .cap { color:var(--muted); font-size:13px; margin:-4px 0 10px; }
 
-#live-banner a { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:0 0 16px; padding:14px 18px; border-radius:14px;
+#live-banner > a { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:0 0 16px; padding:14px 18px; border-radius:14px;
   text-decoration:none; color:var(--fg); background:color-mix(in srgb, var(--accent) 16%, var(--card)); border:1px solid var(--accent); }
-#live-banner a span:last-child { margin-left:auto; color:var(--accent); font-weight:700; }
+#live-banner > a span:last-child { margin-left:auto; color:var(--accent); font-weight:700; }
 #live-banner .dot { width:10px; height:10px; border-radius:50%; background:var(--accent); animation:pulse-dot .8s infinite alternate; }
 
 /* the latest game */
@@ -478,7 +633,7 @@ section h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; col
 .chip.up b { color:var(--good); } .chip.down b { color:var(--warn); }
 .cta { display:flex; flex-wrap:wrap; gap:10px; }
 .btn { display:inline-flex; align-items:center; gap:8px; padding:12px 22px; border-radius:12px; font-weight:700; text-decoration:none; font-size:16px; }
-.btn.play { background:var(--glow); color:#fff; box-shadow:0 8px 28px -8px var(--glow); animation:pulse 2.6s ease-in-out 1.4s infinite; }
+.btn.play { background:var(--c-action, #e8590c); color:#fff; box-shadow:0 8px 28px -8px var(--c-action, #e8590c); }  /* orange: the next thing to do */
 .btn.play:hover { filter:brightness(1.1); }
 .btn.ghost { border:1px solid var(--line); color:var(--fg); background:color-mix(in srgb, var(--fg) 4%, transparent); }
 .btn.ghost:hover { border-color:var(--glow); }
@@ -500,6 +655,36 @@ figure.hfig { margin:0; } .hfig .brd svg { width:100%; max-width:360px; height:a
 .hero .htext > :nth-child(4) { animation-delay:.24s; } .hero .htext > :nth-child(5) { animation-delay:.32s; }
 .hero .htext > :nth-child(6) { animation-delay:.40s; } .hero .hside > * { animation-delay:.3s; } .hero .hside > :nth-child(2) { animation-delay:.45s; }
 .spark.big .ln { stroke-dasharray:1; animation:draw 1.6s ease-out .4s both; }
+
+/* the latest game, story first: the board plays the story; the numbers are a small strip at the side */
+.hero.story-first { grid-template-columns:minmax(0, 1fr) minmax(0, 1.05fr); align-items:center; gap:34px; padding:28px 32px; }
+.hstage { display:flex; justify-content:center; }
+.hplay { position:relative; display:block; width:100%; max-width:440px; border-radius:14px; }
+.hplay .brd svg { width:100%; height:auto; display:block; border-radius:12px; box-shadow:0 22px 50px -20px rgba(0,0,0,.7);
+  transition:filter .2s, transform .2s; }
+.hplay:hover .brd svg { filter:brightness(.8); transform:scale(1.01); }
+.hplay .pbtn { position:absolute; inset:0; margin:auto; width:96px; height:96px; border-radius:50%; display:grid; place-items:center;
+  font-size:40px; color:#fff; padding-left:8px; background:color-mix(in srgb, var(--glow) 88%, #000);
+  box-shadow:0 10px 40px -6px var(--glow); animation:pulse 2.6s ease-in-out 1.4s infinite; transition:transform .2s; }
+.hplay:hover .pbtn { transform:scale(1.08); }
+.story-first h1 { margin-bottom:10px; } .story-first .headline { margin-bottom:22px; }
+.btn.play.big { font-size:19px; padding:16px 30px; border-radius:14px; margin:0 0 14px; }
+.story-first .cta .btn { font-size:14px; padding:9px 16px; font-weight:600; }
+.hfocus { margin:16px 0 0; font-size:15px; font-weight:650; }
+.hfocus span { display:inline-block; margin-right:10px; padding:2px 9px; border-radius:20px; font-size:11.5px; font-weight:700;
+  text-transform:uppercase; letter-spacing:.06em; background:color-mix(in srgb, var(--glow) 25%, transparent); color:var(--fg); }
+.hstats { display:flex; flex-wrap:wrap; gap:6px 16px; margin-top:18px; padding-top:14px; border-top:1px solid var(--line); }
+.mini { display:flex; align-items:baseline; gap:6px; font-size:12.5px; color:var(--muted); }
+.mini b { font-size:15px; color:var(--fg2); font-variant-numeric:tabular-nums; }
+.mini.up b { color:var(--good); } .mini.down b { color:var(--warn); }
+.stories { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:14px 0 18px; }
+.stories .slab { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; margin-right:4px; }
+.sbtn { --glow:var(--s1); padding:7px 13px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--fg);
+  text-decoration:none; font-size:13.5px; white-space:nowrap; } .sbtn:hover { border-color:var(--glow); }
+.sbtn.lost { --glow:var(--s2); } .sbtn.draw { --glow:var(--bar-tt); } .sbtn b { color:var(--glow); }
+@media (max-width:860px) { .hero.story-first { grid-template-columns:1fr; gap:18px; padding:18px 16px; }
+  .hplay { max-width:340px; } .hplay .pbtn { width:76px; height:76px; font-size:32px; }
+  .btn.play.big { width:100%; justify-content:center; } }
 
 /* your form */
 .focuscheck { margin:26px 0 8px; } .focuscheck h2 { margin:0 0 4px; }
@@ -577,10 +762,11 @@ JS = """
   // Home page tabs: one section at a time; the address remembers which (#games...).
   const tabs = [...document.querySelectorAll('.hometabs .tab')], panels = [...document.querySelectorAll('.panel')];
   const open = (k, push) => {
-    if (!tabs.some(t => t.dataset.tab === k)) k = 'story';
+    k = { story: 'home', practice: 'training', patterns: 'training' }[k] || k;  // the old tab names still open
+    if (!tabs.some(t => t.dataset.tab === k)) k = 'home';
     tabs.forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === k)));
     panels.forEach(p => { p.hidden = p.dataset.panel !== k; });
-    if (push) history.replaceState(null, '', k === 'story' ? location.pathname : '#' + k);
+    if (push) history.replaceState(null, '', k === 'home' ? location.pathname : '#' + k);
   };
   tabs.forEach(t => t.addEventListener('click', () => open(t.dataset.tab, true)));
   document.querySelector('.hometabs')?.addEventListener('keydown', (e) => {
@@ -589,7 +775,28 @@ JS = """
     if (j === null || !tabs[(j + tabs.length) % tabs.length]) return;
     const t = tabs[(j + tabs.length) % tabs.length]; t.focus(); open(t.dataset.tab, true);
   });
-  if (tabs.length) open(location.hash.slice(1) || 'story', false);
+  if (tabs.length) open(location.hash.slice(1) || 'home', false);
+  // The home tab adapts: your latest story leads until you've opened it (this browser remembers which you
+  // have), then your next training does.
+  const adapt = document.querySelector('.adapt');
+  if (adapt) {
+    let seen = [];
+    try { seen = JSON.parse(localStorage.getItem('tc-seen') || '[]'); } catch (e) {}
+    const read = seen.includes(adapt.dataset.latest);
+    adapt.querySelector('[data-state=unread]').hidden = read;
+    adapt.querySelector('[data-state=reviewed]').hidden = !read;
+  }
+  // Today's training, from your own training data (signed in only).
+  const tc = document.querySelector('[data-train-count]'), tp = document.querySelector('[data-train-progress]');
+  if (tc || tp) fetch('/api/training', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then((t) => {
+    if (!t) { if (tc) tc.textContent = 'Start'; if (tp) tp.textContent = 'Positions from your games, picked for your focus.'; return; }
+    const day = new Date(); day.setHours(0, 0, 0, 0);
+    const done = (t.attempts || []).filter(a => (a.t || 0) * 1000 >= day.getTime()).length;
+    const due = (t.due || []).length, goal = 5;
+    if (tc) tc.textContent = done >= goal ? `${done} done ✓` : `${done} of ${goal}`;
+    if (tp) tp.textContent = done >= goal ? `Today's training done (${done} positions).` + (due ? ` ${due} due for review.` : '')
+      : `${goal - done} position${goal - done === 1 ? '' : 's'} left in today's session` + (due ? ` · ${due} due for review` : '') + '.';
+  }).catch(() => {});
   // Chart tooltips, and the "story" shortcut inside each game card.
   document.querySelectorAll('.chartwrap').forEach((wrap) => {
     const tip = wrap.querySelector('.tip');
@@ -614,7 +821,11 @@ JS = """
       if (!active || !active.length) return;
       const a = active[0], f = a.facts || {};
       const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-      banner.innerHTML = `<a href="/live?u=${u}&g=${a.game_id}"><span class="dot"></span><b>Your game${f.opp ? ' vs ' + esc(f.opp) : ''} is being reviewed right now.</b><span>Watch it come together &rarr;</span></a>`;
+      const st = a.state === 'queued' ? 'Waiting for a server' : 'Being reviewed now';
+      banner.innerHTML = `<div class="rv"><span class="dot"></span><div><b>Your game${f.opp ? ' vs ' + esc(f.opp) : ''} is being reviewed.</b>`
+        + `<small>${st}. Your Game Story opens here when it's ready.</small></div>`
+        + `<a class="u-btn go" href="/live?u=${u}&g=${a.game_id}">Watch it come together</a>`
+        + `<a class="u-btn" href="/puzzles/">A master puzzle while you wait</a></div>`;
       banner.hidden = false;
     }).catch(() => {});
   }

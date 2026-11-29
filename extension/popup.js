@@ -10,6 +10,7 @@ const LABEL = {
   done: 'reviewed',
   error: 'review failed',
   rejected: 'not accepted',
+  held: 'not sent (faster than rapid)',
 };
 
 async function server() {
@@ -83,12 +84,12 @@ async function showGames() {
       why.textContent = `${h.error.replace(/\.$/, '')}. It will be sent again by itself.`;
       li.append(why);
     }
-    if (h.state === 'rejected') {
+    if (h.state === 'rejected' || h.state === 'held') {
       const kept = await chrome.storage.local.get(`kept:${h.game_id}`);
       if (kept[`kept:${h.game_id}`]) {
         const a = document.createElement('a');
         a.href = '#';
-        a.textContent = 'send again';
+        a.textContent = h.state === 'held' ? 'review it' : 'send again';
         a.onclick = async (e) => {
           e.preventDefault();
           st.textContent = 'sending\u2026';

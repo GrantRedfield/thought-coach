@@ -26,7 +26,7 @@ def test_latest_game_is_the_hero_with_its_story():
     page = home.hero(rows[-1], story, (0.02, 0.88))
     assert "You lost to" in page and "Opp" in page and "It came down to one move: 29. b5" in page
     assert "/games/BBBBBBBB/story" in page and "Checks, captures and threats first" in page
-    assert "than usual (accuracy 81%, usually 88%)" in page and "the moment" in page and "other" not in page
+    assert "than usual (88%)" in page and "Watch your game story" in page
 
 
 def test_render_without_games_invites_a_first_game():

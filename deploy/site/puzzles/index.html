@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Master puzzles · Thought Coach</title>
+<meta property="og:title" content="Master puzzles · Thought Coach">
+<meta property="og:description" content="Positions from real master games. Find the move, then see what the master was thinking: the moves they considered, what they said, and what the engine says.">
+<meta property="og:image" content="https://thoughtcoach.org/apple-touch-icon.png">
+<meta property="og:url" content="https://thoughtcoach.org/puzzles/">
+<meta name="twitter:card" content="summary">
 <meta name="description" content="Positions from real master games. Find the move, then see what the master was thinking: the moves they considered, what they said, and what the engine says.">
 <script>try { var t = localStorage.getItem("tc-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -130,6 +135,14 @@
     .side:has(.side-b > :not([hidden])) .side-a > .btns { grid-column:1; } .side:has(.side-b > :not([hidden])) .side-a > .acts { grid-column:2; }
     .side:has(.side-b > :not([hidden])) .btns, .side:has(.side-b > :not([hidden])) .acts { order:0; }  /* buttons up top, your comparison under them */
   }
+  .verdicts { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:10px 0; } @media (max-width:520px) { .verdicts { grid-template-columns:1fr; } }
+  .vd { border:1px solid var(--line); border-radius:12px; padding:10px 12px; display:grid; gap:4px; } .vd .k { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+  .vd b { font-size:17px; display:flex; gap:8px; align-items:center; } .vd b i { font-style:normal; display:inline-grid; place-items:center; width:22px; height:22px; border-radius:7px; color:#fff; font-size:12px; }
+  .vd.ok b i { background:#2f9e44; } .vd.warn b i { background:#e8a400; color:#1b1500; } .vd.bad b i { background:#e03131; }
+  .stp { display:flex; flex-wrap:wrap; gap:6px; } .stp span { font-size:13.5px; padding:3px 9px; border-radius:999px; border:1px solid var(--line); }
+  .stp .ok { color:#2f9e44; border-color:color-mix(in srgb, #2f9e44 50%, transparent); } .stp .no { color:var(--muted); }
+  details.fullcmp { margin-top:10px; } details.fullcmp > summary { cursor:pointer; font-weight:600; color:#4dabf7; }
+  .loading { list-style:none; color:var(--muted); font-size:14px; padding:6px 0; }
 </style>
 </head>
 <body>
@@ -147,10 +160,10 @@
     <a class="daily" id="daily" href="#daily"><span class="dl">Today's puzzle</span><b id="dailyname"></b>
       <span id="dailynote"></span><span class="go">Solve &rarr;</span></a>
     <h2 class="sec">Train one skill</h2>
-    <ul class="modes" id="modes"></ul>
+    <ul class="modes" id="modes"><li class="loading">Loading the puzzles…</li></ul>
     <p class="trainlink" id="trainlink" hidden></p>
     <h2 class="sec">All master puzzles</h2>
-    <ul class="pz-list" id="grid"></ul>
+    <ul class="pz-list" id="grid"><li class="loading">Loading…</li></ul>
   </section>
 
   <section id="one" hidden>
@@ -382,7 +395,7 @@
     $('dailyname').textContent = `#${di + 1} · ${dp.white ? 'White' : 'Black'} to play`;
     $('dailynote').textContent = dr ? (dr.ok ? 'Solved today. A new one tomorrow.' : 'Tried. A new one tomorrow.') : 'The same position for everyone today.';
     const tried = D.puzzles.filter(p => done[p.id]), ok = tried.filter(p => done[p.id].ok);
-    $('score').textContent = tried.length ? `${ok.length} of ${tried.length} solved` : `${D.puzzles.length} puzzles`;
+    $('score').textContent = tried.length ? `${tried.length} of ${D.puzzles.length} tried · ${ok.length} solved` : `${D.puzzles.length} puzzles`;
   }
 
   // ---------------------------------------------------------------- one puzzle
@@ -612,10 +625,10 @@
     if (played && played.uci === best.uci) row('y', `You found the best move, <b>${esc(best.san)}</b>.`);
     else if (okMove) row('y', `<b>${esc(played.san)}</b> is as good as the engine's <b>${esc(best.san)}</b>.`);
     else if (drewBest) row('n', `You considered <b>${esc(best.san)}</b>, the best move, but ${played ? `played <b>${esc(played.san)}</b>` : "didn't play it"} instead. You saw it, then chose something else.`);
-    else row('n', `The best move, <b>${esc(best.san)}</b>, wasn't one of the moves you considered${listening ? ' (so far: still listening to what you said)' : ''}.`);
+    else row('n', `The best move, <b>${esc(best.san)}</b>, wasn't among your recorded candidates${listening ? ' (so far: still listening to what you said)' : ''}.`);
     key = 'cands';
     if (cands.length >= 2) row('y', `You compared ${cands.length} moves before choosing.<div class="chips">${cands.map(chip).join('')}</div>`);
-    else if (cands.length === 1) row('n', `You considered only one move. Looking at two or three is how you catch the one you'd otherwise miss.<div class="chips">${cands.map(chip).join('')}</div>`);
+    else if (cands.length === 1) row('n', `Only one candidate was recorded. Looking at two or three is how you catch the one you'd otherwise miss.<div class="chips">${cands.map(chip).join('')}</div>`);
     else if (!listening) row('o', `No recorded candidates: you didn't draw any of your moves. Draw the ones you consider, and next time we can compare them with ${esc(WHO)}'s.`);
     key = 'threat';
     const sawThreat = P.threat && theirs.some(u => u.startsWith(P.threat.uci.slice(0, 4)));
@@ -652,12 +665,20 @@
     if (P.threat && !sawThreat && !okMove) take = `Before choosing, ask what their last move wants. One arrow for their best idea would have shown <b>${esc(P.threat.san)}</b>.`;
     else if (drewBest && !okMove) take = 'You had the best move in view. Before dropping a strong candidate, check their best reply to it once more.';
     else if (!okMove && cands.length < 2) take = 'Draw two or three candidates before you move: the best one is often the second you look at.';
-    else if (!okMove) take = 'Your candidates missed it. Look at forcing moves first (checks, captures, threats), even ones that look odd.';
+    else if (!okMove) take = 'It was not among your recorded candidates. Look at forcing moves first (checks, captures, threats), even ones that look odd.';
     else if (P.threat && !sawThreat) take = "Your move worked, but you didn't mark their threat. In a harder position, that habit is what saves the game.";
     else if (cands.length < 2) take = 'Found it. Next time draw a second candidate too: it costs seconds, and it is the habit that finds the move when the first idea fails.';
     else take = 'That is the process to repeat in your games: their idea, two or three candidates, then the move.';
+    // Decide and think are judged apart: a good move can come from thin reasoning, and good reasoning can end in a slip.
+    const mv = played && played.uci === best.uci ? ['ok', '&#10003;', 'Best move'] : okMove ? ['ok', '&#10003;', 'As good as the best']
+      : drewBest ? ['warn', '!', 'Strong candidate rejected'] : ['bad', '&#10007;', 'Best move not recorded'];
+    const steps = [[P.threat ? sawThreat : null, 'Their idea'], [cands.length >= 2, '2+ candidates'], [drewBest || (played && played.uci === best.uci && cands.length > 0), 'Best move in view']]
+      .filter(s => s[0] !== null);
+    const verdict = `<div class="verdicts"><div class="vd ${mv[0]}"><span class="k">Your move</span><b><i>${mv[1]}</i>${mv[2]}</b></div>
+      <div class="vd"><span class="k">Your recorded thinking</span><span class="stp">${steps.map(([ok, l]) => `<span class="${ok ? 'ok' : 'no'}">${ok ? '&#10003;' : '&ndash;'} ${l}</span>`).join('')}</span></div></div>`;
     const c = $('compare'); c.hidden = false;
-    c.innerHTML = `<h2>Your thinking vs ${who}'s</h2><ul class="checks">${rows.map(r => r.html).join('')}</ul><p class="take"><b>Takeaway:</b> ${take}</p>`
+    c.innerHTML = `<h2>Your thinking vs ${who}'s</h2>${verdict}<p class="take"><b>Takeaway:</b> ${take}</p>`
+      + `<details class="fullcmp"><summary>Show the full comparison</summary><ul class="checks">${rows.map(r => r.html).join('')}</ul></details>`
       + (st.arrows.length ? `<p class="hint" style="margin-top:10px"><label><input type="checkbox" id="showmine"${st.showMine ? ' checked' : ''}> Show my arrows on the board</label></p>` : '');
     const sm = $('showmine'); if (sm) sm.onchange = () => { st.showMine = sm.checked; render(); };
     $('hint').hidden = true; document.querySelector('.tools').hidden = true;
@@ -1107,7 +1128,7 @@
       if (TR) for (const a of TR.attempts || []) if (a.ref.startsWith('mine:')) done[a.ref] = done[a.ref] || { ok: a.ok, uci: a.uci };
       showRating(); route();
     });
-  }).catch(() => { $('grid').innerHTML = '<li class="muted">The puzzles could not be loaded.</li>'; });
+  }).catch(() => { $('modes').textContent = ''; $('grid').innerHTML = '<li class="muted">The puzzles could not be loaded.</li>'; });
 })();
 </script>
 </body>

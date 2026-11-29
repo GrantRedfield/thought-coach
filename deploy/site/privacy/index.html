@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy and fair play · Thought Coach</title>
+<meta property="og:title" content="Privacy and fair play · Thought Coach">
+<meta property="og:description" content="What Thought Coach records, when, where it is processed and stored, how to delete it, and why it gives no help during a game.">
+<meta property="og:image" content="https://thoughtcoach.org/apple-touch-icon.png">
+<meta property="og:url" content="https://thoughtcoach.org/privacy">
+<meta name="twitter:card" content="summary">
 <meta name="description" content="What Thought Coach records, when, where it is processed and stored, how to delete it, and why it gives no help during a game.">
 <script>try { var t = localStorage.getItem("tc-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -54,8 +59,10 @@
       and anyone guessing a link, get nothing), it is never used for other players' puzzles, and it is deleted with the rest of your data.</li>
     <li>A sign-in cookie, used only to keep you signed in. No advertising or tracking cookies.</li>
     <li><b>Anonymous step counts:</b> the public pages count how many times a few steps happen each day (the home page
-      was opened, the sample review was opened, the setup page was reached). Only a daily total per step is stored: no
-      cookie, no user id, no IP address, nothing from your games. No third-party analytics service is used.</li>
+      was opened, the sample review was opened, the setup page was reached, the extension was seen there, a story was
+      opened or finished), and which of seven broad kinds of place a home-page visit came from (a search engine, lichess,
+      Reddit, YouTube, a social site, another site, or none): never the address itself. Only a daily total per step is
+      stored: no cookie, no user id, no IP address, nothing from your games. No third-party analytics service is used.</li>
     <li><b>Anonymous puzzle counts:</b> for the published puzzles only, how many times each was opened, answered or shown,
       and which moves were played, as daily totals with no cookie, id or address. They show which puzzles are unclear or
       too hard, so the set can be checked.</li>
@@ -93,6 +100,10 @@
     <li><b>Which games:</b> any game you review, unless you switch this off on the <a href="/start">setup page</a>.</li>
     <li><b>How anonymous:</b> we never attach your name, but a lichess game is public, so someone could look up an exact
       position in public game databases and find the game it came from. If that matters to you, switch it off.</li>
+    <li><b>Pooled research:</b> the same switch covers research on how players think (for example the thinking styles):
+      your arrows and words may be counted, with other players', into pooled figures such as "how often players look at
+      the opponent's idea first". Only the pooled figures are kept or shown, never yours alone. Switched off, your games
+      are left out the next time those figures are rebuilt.</li>
     <li><b>Your choice:</b> switch it off on the <a href="/start">setup page</a> at any time. Your positions then leave the
       puzzles the next time the set is rebuilt, as they do if you delete your data.</li>
   </ul>
@@ -115,15 +126,16 @@
   </ul>
 
   <h2>How long it is kept</h2>
-  <p>Voice audio: until it is transcribed (minutes). Everything else: until you delete it.</p>
+  <p>Voice audio: until it is transcribed (minutes). Everything else: until you delete it. Backup copies of anything
+    deleted or replaced are removed automatically within 30 days (within a day for uploads that still hold voice).</p>
 
   <h2>Deleting your data</h2>
   <p>Sign in, open <a href="/start">Setup</a> and choose <b>Delete my data</b>: your account, recordings, reviews and
-    pages are deleted straight away. Uninstalling the extension deletes everything it keeps in your browser.</p>
+    pages are deleted straight away (backup copies follow within 30 days). Uninstalling the extension deletes everything it keeps in your browser.</p>
 
   <h2>Open source</h2>
   <p>The extension and the server are open source, so you can check every line of what they do: <a href="https://github.com/GrantRedfield/thought-coach">https://github.com/GrantRedfield/thought-coach</a>.</p>
-  <footer>Thought Coach · not affiliated with lichess.org</footer>
+  <footer>Thought Coach · <a href="/terms">Terms</a> · not affiliated with lichess.org</footer>
 </main>
 </body>
 </html>

@@ -85,7 +85,7 @@ def _board(p: dict) -> str:
     return chess.svg.board(board, orientation=chess.WHITE if p["white"] else chess.BLACK, size=240, coordinates=True)
 
 
-LABEL = {"threat": "Their idea", "dropped": "Trust your candidate", "candidates": "Candidates", "piece": "Worst piece"}
+LABEL = {"threat": "Their idea", "dropped": "Strong candidate rejected", "candidates": "Candidates", "piece": "Worst piece"}
 
 
 def section(games: list[dict], focus: str | None = None) -> str:

@@ -41,6 +41,26 @@ NEGATIONS = {"not", "don't", "dont", "isn't", "wasn't", "doesn't", "no", "never"
 # pawn), "strong", "like this" (a move), "hanging".
 # Said about the other side, these are good news for you.
 THEM = re.compile(r"\b(he|she|they|his|her|their|opponent|white|black)\b")
+BAD_FOR_SUBJECT = {"trouble", "in trouble", "lost", "losing", "busted", "worse", "too late", "i'm dead"}
+GOOD_FOR_SUBJECT = {"winning", "better", "much better", "crushing"}
+ME_WORDS = {"i", "i'm", "im", "me", "my", "mine", "we", "we're", "us"}
+THEM_WORDS = {"he", "he's", "hes", "she", "she's", "shes", "they", "they're", "theyre", "him", "his", "her", "their",
+              "them", "opponent", "opponent's"}
+
+
+def about_them(before: str, me: str | None = None) -> bool | None:
+    """Whose game the words just before a phrase are about, from the nearest subject: True for the opponent ("he is
+    losing", "my opponent's lost", "black is busted" when you're white), False for you ("I'm losing", "white is
+    lost" when you're white), None when nothing says."""
+    for w in reversed(re.findall(r"[a-z']+", before.lower().replace("’", "'"))[-5:]):
+        if w in THEM_WORDS:
+            return True
+        if w in ME_WORDS:
+            return False
+        if w in ("white", "white's", "black", "black's") and me in ("white", "black"):
+            return not w.startswith(me)
+    return None
+
 
 # The local model (Ollama), when the review run has it: the word lists decide WHETHER a sentence
 # carries a mood (plain move talk stays neutral), the model reads the whole sentence (and the one
@@ -53,7 +73,8 @@ Answer with JSON only: {"mood": "upbeat" | "worried" | "neutral", "gave_up": tru
 - upbeat: the player feels good about their own game (confident, pleased, relieved), or says the opponent is in trouble.
 - worried: the player feels bad or anxious about their own game or position, or says the opponent is doing well.
 - neutral: calculating, naming moves or squares, describing, no feeling about how the game is going.
-- gave_up: the player says their own game is lost, over or hopeless. Denying it ("I'm not lost", "I don't think I'm lost") is NOT giving up.
+- gave_up: the player says THEIR OWN game is lost, over or hopeless. Denying it ("I'm not lost", "I don't think I'm lost") is NOT giving up.
+- Work out WHO each sentence is about. "he", "she", "they", "my opponent" mean the opponent: "he is losing", "he's just lost" are good news for the player (upbeat, gave_up false). "White"/"Black" mean the player only if that is the player's colour.
 Examples:
 "I have a good position now" -> {"mood": "upbeat", "gave_up": false}
 "I don't think I'm lost" -> {"mood": "upbeat", "gave_up": false}
@@ -61,18 +82,20 @@ Examples:
 "this is getting scary, my king is open" -> {"mood": "worried", "gave_up": false}
 "I'm just lost here" -> {"mood": "worried", "gave_up": true}
 "not bad" -> {"mood": "upbeat", "gave_up": false}
-"he's in big trouble now" -> {"mood": "upbeat", "gave_up": false}"""
+"he's in big trouble now" -> {"mood": "upbeat", "gave_up": false}
+"he is just losing here" -> {"mood": "upbeat", "gave_up": false}
+"it's too late for him" -> {"mood": "upbeat", "gave_up": false}"""
 _read_cache: dict[tuple[str, str], dict | None] = {}
 # No mood word, but a mood that needs the whole sentence to read: whose king is exposed, better than whose.
 CONTEXT = re.compile(r"\b(exposed|than (mine|his|hers|theirs|yours|me|him|her|them)|better for (me|him|her|them)|"
                      r"worse for (me|him|her|them))\b")
 
 
-def llm_read(prev: str, text: str) -> dict | None:
+def llm_read(prev: str, text: str, me: str | None = None, nxt: str = "") -> dict | None:
     """The model's reading of one sentence ({"mood", "gave_up"}), or None without a model."""
     if not LLM:
         return None
-    key = (prev, text)
+    key = (prev, text, me, nxt)
     if key in _read_cache:
         return _read_cache[key]
     import json
@@ -80,7 +103,8 @@ def llm_read(prev: str, text: str) -> dict | None:
 
     body = {"model": LLM["model"], "format": "json", "stream": False, "keep_alive": "30m",
             "options": {"temperature": 0, **({} if LLM.get("gpu") else {"num_gpu": 0})},
-            "prompt": f"{LLM_INSTRUCTIONS}\n\nEarlier sentence: \"{prev}\"\nSENTENCE: \"{text}\"\nJSON:"}
+            "prompt": f"{LLM_INSTRUCTIONS}\n\n" + (f"The player is {me}. " if me else "")
+                      + f"Earlier sentence: \"{prev}\"\nSENTENCE: \"{text}\"\nNext sentence: \"{nxt}\"\nJSON:"}
     out = None
     try:
         from .voice import _post  # (falls back to the CPU if the model won't load on the GPU)
@@ -93,12 +117,12 @@ def llm_read(prev: str, text: str) -> dict | None:
     return out
 
 
-def mood(text: str, prev: str = "") -> tuple[int, list[str]]:
+def mood(text: str, prev: str = "", me: str | None = None, nxt: str = "") -> tuple[int, list[str]]:
     """Like score(), but when a mood word is there and the model is available, the model reads the
-    whole sentence to decide which way it goes."""
-    sign, found = score(text)
+    whole sentence (with the ones either side, and your colour) to decide which way it goes."""
+    sign, found = score(text, me)
     if found or CONTEXT.search(text.lower()):
-        a = llm_read(prev, text)
+        a = llm_read(prev, text, me, nxt)
         if a:
             sign = {"upbeat": 1, "worried": -1, "neutral": 0}[a["mood"]]
     return sign, found
@@ -119,7 +143,7 @@ def _words(text: str) -> str:
     return " " + re.sub(r"[^a-z' ]+", " ", text.lower().replace("’", "'")) + " "
 
 
-def score(text: str) -> tuple[int, list[str]]:
+def score(text: str, me: str | None = None) -> tuple[int, list[str]]:
     """+1 for each upbeat phrase, -1 for each worried one ("not good" is worried, "not bad" upbeat,
     "he's in trouble" upbeat), with the phrases found."""
     low = _words(text)
@@ -143,8 +167,12 @@ def score(text: str) -> tuple[int, list[str]]:
             s = sign
             if set(before) & NEGATIONS and not phrase.startswith(("not ", "no ")):
                 s = -s  # "isn't good", "no danger"
-            if sign < 0 and THEM.search(" ".join(before + low[at:].split()[:1])) and phrase in ("trouble", "lost", "losing", "in trouble"):
-                s = 1  # "he's in trouble", "she's lost"
+            if phrase in BAD_FOR_SUBJECT | GOOD_FOR_SUBJECT and (
+                    about_them(low[:at], me) or re.match(r" ?(for|to) (him|her|them)\b", low[at + len(phrase) + 1:])):
+                # about the opponent: bad for them is good news for you ("he's in trouble", "too late for him")
+                s = 1 if phrase in BAD_FOR_SUBJECT else -1
+                if set(before) & NEGATIONS:
+                    s = -s  # "he isn't lost"
             total += s
             found.append(phrase)
     return (1 if total > 0 else -1 if total < 0 else 0), found
@@ -167,12 +195,14 @@ def analyse(game, me, report: dict, recording: dict | None, transcript: dict | N
     for i, c in enumerate(v.clauses):
         pos = v.position_at(c["t"])
         if pos is not None:
-            said.setdefault(pos, []).append({**c, "prev": v.clauses[i - 1]["text"] if i else ""})
+            said.setdefault(pos, []).append({**c, "prev": v.clauses[i - 1]["text"] if i else "",
+                                             "next": v.clauses[i + 1]["text"] if i + 1 < len(v.clauses) else ""})
     tt = report["thresholds"].get("time_trouble", 30)
     rows = []
     for ply, m in sorted(g.mine.items()):
         clauses = said.get(ply - 2, []) + said.get(ply - 1, [])  # their turn before it, then yours
-        scored = [(mood(c["text"], c.get("prev", "")), c["text"].strip()) for c in clauses]
+        colour = "white" if g.me else "black"
+        scored = [(mood(c["text"], c.get("prev", ""), colour, c.get("next", "")), c["text"].strip()) for c in clauses]
         total = sum(s for (s, _), _ in scored)
         feeling = "quiet" if not clauses else "upbeat" if total > 0 else "worried" if total < 0 else "neutral"
         # The quote: a clear mood, said plainly ("I have a good position" over "not back rank problems").
@@ -251,3 +281,47 @@ def stats(rows: list[dict], min_moves: int = MIN_MOVES) -> dict:
                 f"Does worry hold back your attacking moves? Too few to say yet · {wn} worried positions where the best move "
                 f"was a capture or a check.")
     return out
+
+
+def live_notes(tone_result: dict | None, limit: int = 3) -> list[dict]:
+    """A few things your voice showed, for the live page while the review finishes. Each one quotes your words as its
+    evidence and says what the words sounded like, never what you felt: {"head", "body", "quote", "move"}.
+    Only clear patterns (two or more moves, or a quote against the board); nothing when the voice says little."""
+    rows = (tone_result or {}).get("moves") or []
+    talked = [r for r in rows if r["mood"] != "quiet"]
+    if len(talked) < 4:
+        return []
+    # a question ("is d6 just winning here") isn't evidence of a mood either way: never quote one as such
+    asked = re.compile(r"^(is|are|am|can|could|should|would|will|do|does|did|was|were|what|why|how|where|which)\b", re.I)
+    plain = lambda r: bool(r.get("quote")) and not asked.match(r["quote"].strip()) and not r["quote"].strip().endswith("?")  # noqa: E731
+    out = []
+    third = max(1, len(rows) // 3)
+    early = [r for r in rows[:third] if r["mood"] != "quiet"]
+    up = [r for r in early if r["mood"] == "upbeat"]
+    down = [r for r in early if r["mood"] == "worried"]
+    if len(up) >= 2 and not down:
+        q = next((r for r in up if plain(r)), None)
+        out.append({"head": "Early on, your words sounded sure",
+                    "body": f"{len(up)} of your first {third} moves came with upbeat words, none worried.",
+                    "quote": q and q["quote"], "move": q and f"{q['move_number']}. {q['move_san']}"})
+    elif len(down) >= 2 and not up:
+        q = next((r for r in down if plain(r)), None)
+        out.append({"head": "Early on, your words sounded uneasy",
+                    "body": f"{len(down)} of your first {third} moves came with worried words.",
+                    "quote": q and q["quote"], "move": q and f"{q['move_number']}. {q['move_san']}"})
+    # worried words while the position was good, or upbeat words while it was bad: the voice against the board
+    calm = [r for r in talked if r["mood"] == "worried" and plain(r) and r["wp_after"] >= 0.6]
+    if calm:
+        r = max(calm, key=lambda r: r["wp_after"])
+        out.append({"head": "Better than it sounded", "body": f"Your words sounded worried, and the engine had you at "
+                    f"{r['wp_after']:.0%}.", "quote": r["quote"], "move": f"{r['move_number']}. {r['move_san']}"})
+    rosy = [r for r in talked if r["mood"] == "upbeat" and plain(r) and r["wp_before"] <= 0.4]
+    if rosy:
+        r = min(rosy, key=lambda r: r["wp_before"])
+        out.append({"head": "Upbeat in a hard spot", "body": f"Your words sounded upbeat while the engine had you at "
+                    f"{r['wp_before']:.0%}.", "quote": r["quote"], "move": f"{r['move_number']}. {r['move_san']}"})
+    n_all, n_talk = (tone_result or {}).get("all_moves"), (tone_result or {}).get("all_talked")
+    out.append({"head": "You talked it through", "body": (f"Words came with {n_talk} of your {n_all} moves." if n_all else
+                f"Words came with {len(talked)} of your {len(rows)} moves after the opening."),
+                "quote": None, "move": None})
+    return out[:limit]

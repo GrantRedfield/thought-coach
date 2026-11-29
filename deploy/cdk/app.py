@@ -21,6 +21,10 @@ from aws_cdk import (
     aws_apigatewayv2_integrations as integrations,
     aws_autoscaling as autoscaling,
     aws_budgets as budgets,
+    aws_cloudwatch as cloudwatch,
+    aws_cloudwatch_actions as cw_actions,
+    aws_sns as sns,
+    aws_sns_subscriptions as subs,
     aws_certificatemanager as acm,
     aws_cloudfront as cf,
     aws_cloudfront_origins as origins,
@@ -78,7 +82,15 @@ class ThoughtCoach(Stack):
                          # The extension uploads recordings straight here with a one-time signed link.
                          cors=[s3.CorsRule(allowed_methods=[s3.HttpMethods.PUT], allowed_origins=["*"],
                                            allowed_headers=["*"], max_age=3000)],
-                         lifecycle_rules=[s3.LifecycleRule(prefix="incoming/", expiration=Duration.days(1))])
+                         # Backups: every overwrite or delete keeps the old copy for 30 days, so a bug or a bad
+                         # delete can be undone. Uploads waiting to be read (they can hold voice) are gone for good
+                         # a day after they're deleted, backups included.
+                         versioned=True,
+                         lifecycle_rules=[
+                             s3.LifecycleRule(prefix="incoming/", expiration=Duration.days(1),
+                                              noncurrent_version_expiration=Duration.days(1)),
+                             s3.LifecycleRule(noncurrent_version_expiration=Duration.days(30),
+                                              expired_object_delete_marker=True)])
         site = s3.Bucket(self, "Site", encryption=s3.BucketEncryption.S3_MANAGED, enforce_ssl=True,
                          block_public_access=s3.BlockPublicAccess.BLOCK_ALL, removal_policy=RemovalPolicy.RETAIN)
         dead = sqs.Queue(self, "FailedReviews", retention_period=Duration.days(14))
@@ -249,7 +261,7 @@ class ThoughtCoach(Stack):
         s3_deploy.BucketDeployment(
             self, "SitePages", destination_bucket=site, sources=[s3_deploy.Source.asset(SITE_DIR)], prune=False, exclude=media,
             cache_control=[s3_deploy.CacheControl.from_string("no-cache")], distribution=dist,
-            distribution_paths=["/", "/index.html", "/start*", "/privacy*", "/questions*", "/play*", "/img/*", "/example/*", "/sample*", "/research*", "/puzzles*", "/feedback*", "/robots.txt", "/sitemap.xml", "/live*", "/site.css", "/favicon.png", "/favicon.ico", "/icon.svg", "/apple-touch-icon.png", "/thoughtcoach-extension.zip"])
+            distribution_paths=["/", "/index.html", "/start*", "/privacy*", "/terms*", "/questions*", "/play*", "/img/*", "/example/*", "/sample*", "/research*", "/puzzles*", "/feedback*", "/robots.txt", "/sitemap.xml", "/live*", "/site.css", "/favicon.png", "/favicon.ico", "/icon.svg", "/apple-touch-icon.png", "/thoughtcoach-extension.zip"])
         if zone:
             route53.ARecord(self, "Alias", zone=zone, target=route53.RecordTarget.from_alias(targets.CloudFrontTarget(dist)))
 
@@ -260,6 +272,21 @@ class ThoughtCoach(Stack):
         cdk.CfnOutput(self, "SiteBucket", value=site.bucket_name)
         cdk.CfnOutput(self, "BurstGroup", value=burst.auto_scaling_group_name)
         cdk.CfnOutput(self, "BackfillQueue", value=backfill.queue_url)
+
+        # ---- alerts by email (the same address as the budget's, confirmed once by its owner): the API failing,
+        # being throttled, or a review that failed twice and was set aside.
+        if budget_email:
+            topic = sns.Topic(self, "Alerts", display_name="Thought Coach alerts")
+            topic.add_subscription(subs.EmailSubscription(budget_email))
+            for cid_, metric, name in (
+                    ("ApiErrors", api_fn.metric_errors(period=Duration.minutes(5), statistic="Sum"), "The website's API is failing"),
+                    ("ApiThrottles", api_fn.metric_throttles(period=Duration.minutes(5), statistic="Sum"), "The website's API is being throttled"),
+                    ("FailedReview", dead.metric_approximate_number_of_messages_visible(period=Duration.minutes(5), statistic="Maximum"),
+                     "A game review failed twice and was set aside")):
+                cloudwatch.Alarm(self, cid_, metric=metric, threshold=1, evaluation_periods=1, alarm_description=name,
+                                 comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+                                 treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+                                 ).add_alarm_action(cw_actions.SnsAction(topic))
 
         # ---- a monthly budget that emails before a runaway queue becomes a surprise bill. The address
         # is passed at deploy time (-c budget_email=...), never kept in this public code.

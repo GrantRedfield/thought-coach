@@ -77,7 +77,8 @@ def _drawn(window: dict | None) -> tuple[dict[str, dict], dict[str, dict], list[
             entry["times"] += 1
             entry["sources"].add(source)
         elif s["kind"] == "opponent_idea":
-            entry = ideas.setdefault(key, {"from": s["from"], "to": s["to"], "san": label, "times": 0, "sources": set()})
+            entry = ideas.setdefault(key, {"from": s["from"], "to": s["to"], "san": label, "times": 0, "sources": set(),
+                                           "first_drawn_s": s["drawn_s"]})
             entry["times"] += 1
             entry["sources"].add(source)
         elif s["kind"] == "key_square" and s["from"] and s["from"] not in squares:
@@ -104,6 +105,39 @@ def played_reply(record: dict) -> tuple[str, str] | None:
 def _how(sources: set) -> str:
     """'arrow', 'said' or 'arrow+said'."""
     return "+".join({"drawn": "arrow"}.get(x, x) for x in ("drawn", "said") if {"drawn": "arrow", "said": "voice"}[x] in sources)
+
+
+FORCING = re.compile(r"[x+#]")  # a capture, check or mate in the move's SAN
+
+
+def move_order(window: dict | None, drawn_list: list[dict], played_uci: str) -> dict | None:
+    """The order you drew things in, for one move (arrows only: speech timing is too loose to order by).
+    first: the move you drew first; ideas: how many different legal moves you drew; threat_first: their idea drawn
+    before your first candidate (None unless you drew both); first_forcing: your first candidate was a check or
+    capture; forcing_drawn: any forcing candidate; returned: you drew your first idea, moved on to another, and came
+    back to it; first_played: you played your first idea; best_rank: where the first good move (within the engine's
+    margin of the best) came among your candidates, 1 = first; best_s: when it was drawn (s after their move)."""
+    shapes = sorted((s for s in (window or {}).get("shapes", [])
+                     if s["kind"] in ("candidate", "opponent_idea") and s.get("source", "arrow") == "arrow"
+                     and s.get("drawn_s") is not None and s["from"] and s["to"]), key=lambda s: s["drawn_s"])
+    cand = [s for s in shapes if s["kind"] == "candidate" and s.get("legal")]
+    if not cand:
+        return None
+    seq = [f"{s['from']}{s['to']}" for s in cand]
+    distinct = list(dict.fromkeys(seq))
+    first = distinct[0]
+    returned = any(k == first for k in seq[seq.index(distinct[1]):]) if len(distinct) > 1 else False
+    ideas = [s for s in shapes if s["kind"] == "opponent_idea"]
+    by_uci = {d["move_uci"]: d for d in drawn_list if d.get("move_uci")}
+    good = [i for i, k in enumerate(distinct) if (by_uci.get(k) or {}).get("engine_candidate")]
+    san = lambda k: (by_uci.get(k) or {}).get("move_san") or k  # noqa: E731
+    forcing = [k for k in distinct if FORCING.search(san(k))]
+    return {"first": san(first), "ideas": len(distinct),
+            "threat_first": (ideas[0]["drawn_s"] <= cand[0]["drawn_s"]) if ideas else None,
+            "first_forcing": first in forcing, "forcing_drawn": bool(forcing),
+            "returned": returned, "first_played": first == played_uci,
+            "best_rank": good[0] + 1 if good else None,
+            "best_s": next((s["drawn_s"] for s in cand if f"{s['from']}{s['to']}" == distinct[good[0]]), None) if good else None}
 
 
 def compare_move(record: dict, window: dict | None, t: Thresholds, evaluate=None) -> dict:
@@ -246,6 +280,7 @@ def compare_move(record: dict, window: dict | None, t: Thresholds, evaluate=None
         ],
         "key_squares": key_squares,
         "picked_up": list(picked_up.values()),
+        "order": move_order(window, drawn_list, played),
         "q4": {
             "engine": [c["move_san"] for c in engine_cands],
             "found": found,
@@ -301,12 +336,14 @@ def build(analysis: dict, thinking: dict, t: Thresholds | None = None, evaluate=
         "q4_best_considered": sum(1 for m in with_thoughts if m["best_move_san"] in m["q4"]["found"]),
         "q4_positions": len(with_thoughts),
     }
-    return {
-        "game": analysis["game"],
-        "thresholds": asdict(t),
-        "summary": summary,
-        "moves": moves,
-    }
+    from . import badges  # what the recording shows at each move (all kinds that apply, one shown)
+
+    for m in moves:
+        if not m.get("skipped"):
+            m["badges"] = badges.classify(m, asdict(t))
+    report = {"game": analysis["game"], "thresholds": asdict(t), "summary": summary, "moves": moves}
+    summary["badges"] = badges.counts(report)
+    return report
 
 
 def _idea_san(text: str) -> str:

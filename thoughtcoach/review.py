@@ -276,6 +276,11 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
         rec = recs.get(m["ply"]) or {}
         if m.get("fen"):
             decisions[m["ply"] - 1] = decision(m, rec, windows.get(m["ply"]), tone.get(m["ply"]), white, crit.get(m["ply"]))
+    from . import badges, ui
+    marks = badges.of_report(report)
+    for ply, b in marks.items():
+        if ply - 1 in decisions:
+            decisions[ply - 1]["badge"], decisions[ply - 1]["badges"] = b["primary"], b["all"]
     # your win chance at each position (from your side), carried forward where a position wasn't reviewed
     wp, last = [], 0.5
     after = {m["ply"]: m["wp_after"] for m in report["moves"]}
@@ -300,7 +305,7 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
     gid_ = report["game"].get("id") or ""
     data = {"fens": fens, "sans": sans, "ucis": ucis, "wp": wp, "white": white, "dec": decisions, "moments": moments, "third": bool(player),
             "gid": gid_, "src": "sample" if player else "game", "back": game_url(gid_) + "/",
-            "start": focus_pos, "cats": [{"key": k, "label": lb, "color": c, "dash": d, "on": on} for k, lb, c, d, on in CATS]}
+            "start": focus_pos, "kinds": {k: list(v) for k, v in badges.KINDS.items()}, "cats": [{"key": k, "label": lb, "color": c, "dash": d, "on": on} for k, lb, c, d, on in CATS]}
     blob = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
     pieces = "".join(chess.svg.PIECES[sym].replace('id="', 'id="p-', 1) for sym in "PNBRQKpnbrqk")
 
@@ -325,10 +330,20 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
                                title="The four questions, position by position", link="lichess",
                                sub="Every position where the engine found something to see, and whether it is in your recorded thinking.")
     story_url = game_url(g["id"], story=True)
+    # the takeaway's first sentence leads; the rest opens under "Why?"
+    from .story import _split_first  # (never splits at a move number: "At 22. Qc1")
+    why_first, why_rest = _split_first(f["why"])
+    cnt = badges.counts(report)
+    strip = ("<section class='tstrip' aria-label='Your decisions at a glance'><p class='k'>Your decisions</p><div class='tsr'>"
+             + "".join(f"<button type='button' class='tsb' data-kind='{k}' title='{badges.KINDS[k][1]}: show these moves'>"
+                       f"{badges.chip(k)}<b>{cnt[k]}</b><span>{badges.KINDS[k][1]}</span></button>"
+                       for k in badges.ORDER if cnt[k] and k != "routine")
+             + (f"<span class='tsr-r'>{badges.chip('routine', True)} {cnt['routine']} routine</span>" if cnt["routine"] else "")
+             + "</div></section>") if any(cnt.values()) else ""
 
     page = f"""<!doctype html>
 <html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Thought Coach · {_e(g['white'])} vs {_e(g['black'])}</title>{THEME_HEAD}<style>{DASH_CSS}{questions.CSS}{sharing.CSS}{CSS}</style></head><body>{THEME_BUTTON}
+<title>Thought Coach · {_e(g['white'])} vs {_e(g['black'])}</title>{THEME_HEAD}<style>{DASH_CSS}{questions.CSS}{sharing.CSS}{badges.CSS}{ui.CSS}{CSS}</style></head><body>{THEME_BUTTON}
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>{pieces}
 {''.join(f"<marker id='ah-{k}' viewBox='0 0 10 10' refX='5' refY='5' markerWidth='3.2' markerHeight='3.2' orient='auto-start-reverse'><path d='M0 0 10 5 0 10z' fill='{c}'/></marker>" for k, _, c, _, _ in CATS)}
 <marker id='ah-var' viewBox='0 0 10 10' refX='5' refY='5' markerWidth='3.2' markerHeight='3.2' orient='auto'><path d='M0 0 10 5 0 10z' fill='#9c36b5'/></marker></defs></svg>
@@ -338,21 +353,22 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
     <div class="gi"><h1>{_e(g['white'])} <span>vs</span> {_e(g['black'])}</h1>
       <p>{outcome} ({_e(res)}) · {_e(coach.human_tc(g.get('time_control')))} · {'he' if player else 'you'} played {_e(g['my_color'])} · {len(analysis.get('moves') or []) or s['moves_reviewed']} moves,
         {s['moves_reviewed']} reviewed after the opening</p></div>
-    {'' if player else sharing.BUTTON}<nav class="modes" aria-label="Review modes"><a class="mode story" href="{_e(story_url)}">&#9654; Game Story</a>
-      <a class="mode" href="#report">Thinking Report</a><a class="mode" href="#workspace">Deep Analysis</a></nav>
+    {'' if player else sharing.BUTTON}<nav class="modes" aria-label="Parts of this review"><a class="mode story" href="{_e(story_url)}">&#9654; Game Story</a>
+      <a class="mode" href="#workspace">Move by move</a><a class="mode" href="#report">Thinking by subject</a><a class="mode" href="#analysis">Engine detail</a></nav>
   </header>
   {voice_off}
-  <section class="summary" aria-label="Your coaching summary">
-    <div class="focus"><p class="k">{T('Your focus for the next game')}</p><h2>{_e(f['title'])}</h2><p>{_e(f['why'])}</p>
-      <p class="habit"><b>Practice habit:</b> {_e(f['habit'])}</p></div>
-    <div class="side">
-      {f"<div class='well'><p class='k'>What went well</p><ul>{well}</ul></div>" if well else ""}
-      <div class="stats">{_stats_html(summ['stats'])}</div>
+  <section class="summary2" aria-label="Your coaching summary">
+    {ui.insight("recommendation", f['title'], why_first, tone="action", action=ui.disclose(T("Why? And how to practise it"),
+      (f"<p>{_e(why_rest)}</p>" if why_rest else "")
+      + f"<p class='habit'><b>{T('Practice habit')}:</b> {_e(f['habit'])}</p>"
+      + (f"<p class='k'>What went well</p><ul class='wl'>{well}</ul>" if well else "")
+      + f"<div class='stats'>{_stats_html(summ['stats'])}</div>"))}
+    <div class="side2">
+      <a class="u-btn go storylink" href="{_e(story_url)}">&#9654; {'His' if player else 'Your'} Game Story</a>
       {f"<div class='dec'><p class='k'>Decisions that mattered</p><div class='chips'>{dec}</div></div>" if dec else ""}
     </div>
   </section>
-  <a class="storybtn" href="{_e(story_url)}">&#9654; {'Start with his Game Story' if player else 'Start with your Game Story'} <small>a 2-minute guided lesson</small></a>
-
+  {strip}
   <section class="ws" id="workspace" aria-label="The board and the selected position">
     <div class="boardcol">
       {f"<div class='moments'><span class='k'>Critical moments</span>{mom}</div>" if mom else ""}
@@ -371,11 +387,11 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
         <p class="hint">Line style tells them apart as well as colour. Purple shows an engine variation you're exploring.</p></details>
     </div>
     <div class="ctxcol">
-      <div class="ctxhead"><h2 class="cl"></h2><p class="cw"></p></div>
+      <div class="ctxhead"><h2 class="cl"></h2><p class="cw"></p><div class="cb"></div></div>
       <details class="ctx" open><summary>Coaching</summary><div class="c-coach"></div></details>
       <details class="ctx" open><summary>Recorded thinking</summary><div class="c-think"></div></details>
       <details class="ctx"><summary>Engine analysis</summary><div class="c-engine"></div></details>
-      <details class="ctx"><summary>Move history</summary><div class="c-moves"></div></details>
+      <details class="ctx" open><summary>Moves</summary><div class="c-moves"></div></details>
     </div>
   </section>
 
@@ -414,6 +430,10 @@ header.top .gi p { margin:2px 0 0; color:var(--fg2); font-size:13.5px; }
 .modes .mode:first-child { border-left:0; } .modes .mode:hover { background:var(--s1-soft); color:var(--fg); }
 .modes .mode.story { background:var(--accent); color:#fff; }
 .note { margin:0 0 12px; padding:8px 12px; border:1px solid var(--line); border-radius:10px; font-size:14px; color:var(--fg2); }
+.summary2 { display:grid; grid-template-columns:minmax(0, 1.5fr) minmax(0, 1fr); gap:14px; margin:6px 0 8px; align-items:start; }
+.summary2 .habit { margin:0 0 10px; } .summary2 .wl { margin:0 0 10px; padding-left:18px; } .summary2 .wl li::marker { content:"✓  "; color:var(--good); }
+.side2 { display:grid; gap:10px; align-content:start; } .storylink { width:100%; }
+@media (max-width:860px) { .summary2 { grid-template-columns:1fr; } }
 .summary { display:grid; grid-template-columns:minmax(0, 1.1fr) minmax(0, 1fr); gap:14px; margin-bottom:14px; align-items:start; }
 .focus { background:var(--card); border:1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-left:4px solid var(--accent); border-radius:14px; padding:16px 18px; }
 .focus h2 { margin:0 0 8px; font-size:21px; line-height:1.2; } .focus p { margin:0 0 10px; color:var(--fg2); font-size:14.5px; line-height:1.5; }
@@ -467,11 +487,22 @@ header.top .gi p { margin:2px 0 0; color:var(--fg2); font-size:13.5px; }
 .quote { font-style:italic; color:var(--fg); margin:6px 0; padding:6px 10px; border-left:3px solid var(--s2); background:var(--s1-soft); border-radius:0 8px 8px 0; }
 .eline { all:unset; box-sizing:border-box; cursor:pointer; display:block; width:100%; padding:8px 10px; margin:4px 0; border:1px solid var(--line); border-radius:8px; font-size:13.5px; }
 .eline:hover { border-color:#9c36b5; } .eline b { color:var(--fg); } .eline small { color:var(--muted); display:block; }
+.tstrip { margin:18px 0 6px; } .tstrip .k { margin:0 0 6px; }
+.tsr { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.tsb { all:unset; cursor:pointer; display:inline-flex; align-items:center; gap:8px; padding:7px 12px 7px 8px; border-radius:12px;
+  background:var(--card); border:1px solid var(--line); font-size:13.5px; color:var(--fg2); }
+.tsb b { color:var(--fg); font-size:16px; font-variant-numeric:tabular-nums; } .tsb:hover, .tsb.on { border-color:var(--fg2); color:var(--fg); }
+.tsb:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.tsr-r { font-size:13px; color:var(--muted); display:inline-flex; gap:6px; align-items:center; }
+.movelist button .tbadge { margin-left:6px; }
+.ctxhead .cb { display:grid; gap:4px; margin-top:8px; } .cbr { margin:0; font-size:13.5px; display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
+.cbr span:last-child { color:var(--fg2); } .cbr .tbadge { align-self:center; }
+@media (max-width:640px) { .tsb span { display:none; } }
 .movelist { display:grid; grid-template-columns:42px 1fr 1fr; gap:2px; max-height:360px; overflow-y:auto; font-variant-numeric:tabular-nums; }
 .movelist .no { color:var(--muted); padding:5px 4px; font-size:13px; }
 .movelist button { all:unset; cursor:pointer; padding:5px 8px; border-radius:6px; font-size:13.5px; min-height:36px; display:flex; align-items:center; }
 .movelist button.cur { background:var(--accent); color:#fff; } .movelist button.costly { color:var(--s2); font-weight:700; }
-.movelist button.crit::after { content:" !"; color:var(--good); }
+/* (critical moments are the chips above the board; "!" is the rejected-candidate badge) */
 .report, .deep { margin-top:8px; } .report h2, .deep h2 { font-size:20px; margin:20px 0 4px; } .report .sub { color:var(--fg2); margin:0 0 12px; font-size:14px; }
 details.rs { background:var(--card); border:1px solid var(--line); border-radius:12px; margin:0 0 8px; }
 details.rs > summary { cursor:pointer; list-style:none; display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:4px 12px; align-items:center;
@@ -584,8 +615,12 @@ JS = """
       return;
     }
     h.querySelector('.cl').textContent = T('Your move: ') + d.label + (d.costly ? ' · costly' : '');
+    h.querySelector('.cb').innerHTML = (d.badges || []).filter(k => k !== 'routine' || d.badges.length === 1).map(k => { const x = D.kinds[k];
+      return `<p class='cbr'><span class='tbadge sm ${x[3]}' aria-hidden='true'>${x[0]}</span><b>${esc(x[1])}</b> <span>${esc(T(x[2]))}</span></p>`; }).join('');
     h.querySelector('.cw').textContent = `Win chance ${pctx(d.wp_before)} → ${pctx(d.wp_after)} (engine estimate)` + (d.time ? ` · ${Math.round(d.time)} s` : '');
-    coach.innerHTML = d.coach.map(([k, t]) => `<p class='cl-line ${k}'>${esc(t)}</p>`).join('');
+    // one observation first; the rest of the coaching opens under "Why?"
+    const lines = d.coach.map(([k, t]) => `<p class='cl-line ${k}'>${esc(t)}</p>`);
+    coach.innerHTML = (lines[0] || '') + (lines.length > 1 ? `<details class='u-more'><summary>Why?</summary><div>${lines.slice(1).join('')}</div></details>` : '');
     // a costly decision: practise it on the board (and come back to this move), or keep it for later
     if (d.costly && D.gid && (!D.tries || D.tries.includes(d.ply))) {
       const back = encodeURIComponent(D.back + '#pos-' + st.pos), ref = 'mine:' + D.gid + '-' + d.ply;
@@ -642,8 +677,18 @@ JS = """
   const crit = new Set(D.moments.filter(m => !m.costly).map(m => m.pos + 1));
   D.sans.forEach((s, i) => { if (i % 2 === 0) { const no = document.createElement('span'); no.className = 'no'; no.textContent = (i / 2 + 1) + '.'; list.append(no); }
     const b = document.createElement('button'); b.type = 'button'; b.dataset.pos = i + 1; b.textContent = s.replace(/^\\d+\\.+/, '');
-    const d = D.dec[i]; if (d && d.costly) b.classList.add('costly'); if (crit.has(i + 1)) b.classList.add('crit'); list.append(b); });
+    const d = D.dec[i]; if (d && d.costly) b.classList.add('costly'); if (crit.has(i + 1)) b.classList.add('crit');
+    if (d && d.badge && d.badge !== 'routine') { const k = D.kinds[d.badge]; const t = document.createElement('span');
+      t.className = 'tbadge sm ' + k[3]; t.textContent = k[0]; t.setAttribute('role', 'img'); t.setAttribute('aria-label', k[1]); t.title = k[1];
+      b.append(t); b.dataset.kind = d.badge; }
+    list.append(b); });
   ml.append(list);
+  // the summary strip: each badge count steps through its moves on the board
+  document.querySelectorAll('.tsb').forEach((btn) => { let n = -1; btn.addEventListener('click', (e) => { e.stopPropagation();
+    const at = Object.keys(D.dec).map(Number).filter(p => D.dec[p].badge === btn.dataset.kind).sort((a, b) => a - b);
+    if (!at.length) return; n = (n + 1) % at.length; go(at[n]);
+    document.querySelectorAll('.tsb').forEach(x => x.classList.toggle('on', x === btn));
+    document.getElementById('workspace').scrollIntoView({ behavior: 'smooth', block: 'start' }); }); });
   // the game chart: a click opens the nearest move
   const chart = document.querySelector('.chartbox svg.timeline');
   if (chart) chart.addEventListener('click', (e) => {

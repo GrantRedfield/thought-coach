@@ -151,3 +151,37 @@ def test_new_split_patterns_have_a_context_sentence():
     for split, (_, buckets, _) in splits.SPLITS.items():
         assert split in ("mood", "situation", "after_slip", "their_move", "critical", "opponent", "session", "phase",
                          "clock", "colour", "think_len", "threat"), split  # a new split needs a sentence in story.patterns
+
+
+def test_one_exercise_card_per_position_even_when_two_moments_share_a_move():
+    moves = [move(3, "Bc4", 0.30, drawn_candidates=[{"move_san": "Bc4", "legal": True, "played": True}])]
+    r = report(moves, {"missed_candidate": {"wp_lost": 0.30}})
+    s = story.build(r, {"moves": []}, None, None)
+    s["beats"].append({**s["beats"][0], "kind": "worry_held", "title": "another moment on the same move"})
+    page = story.render(s)
+    assert page.count("What would you play here?") == 1
+
+
+def test_a_card_titled_only_by_its_move_gets_a_coaching_headline():
+    b = {"title": "14... Nc7", "body": "Your win chance went from 40% to 8%."}
+    head, body = story._headline(b, {"all": ["threat", "rejected"], "rejected": ["Bd7"], "threat": "Bd4", "played": "Nc7"})
+    assert head == "You found the idea, then played something else"
+    assert body.startswith("Bd7 was in your recorded thinking, and you played Nc7.")
+    assert story._headline({"title": "Feeling good", "body": "x"}, {"all": ["threat"]}) == ("Feeling good", "x")
+    h, _ = story._headline(b, {"all": ["unknown"], "played": "Nc7"})
+    assert h == "A costly move, with nothing recorded"
+
+
+def test_first_sentence_never_splits_at_a_move_number():
+    assert story._split_first("You predicted 14... Qd7 and 15... f5. More here.") == ("You predicted 14... Qd7 and 15... f5.", "More here.")
+    assert story._split_first("At 22. Qc1, Qg5 was drawn. Masters keep it.")[1] == "Masters keep it."
+    assert story._split_first("You played Ne1. Your win chance fell.") == ("You played Ne1.", "Your win chance fell.")
+
+
+def test_voice_knows_whose_game_a_sentence_is_about():
+    from thoughtcoach import psych, tone
+    assert tone.score("he is losing", "white")[0] == 1 and not psych.defeated("he is just losing here", "white")
+    assert tone.score("it's too late for him", "white")[0] == 1
+    assert psych.defeated("I'm just losing", "white") and tone.score("I'm losing", "white")[0] == -1
+    assert psych.defeated("black is winning", "white") and not psych.defeated("black is winning", "black")
+    assert tone.score("white is losing", "black")[0] == 1 and tone.score("white is losing", "white")[0] == -1

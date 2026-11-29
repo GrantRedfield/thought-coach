@@ -5,6 +5,8 @@
 #
 #   deploy/worker/rollout.sh                      build + park
 #   deploy/worker/rollout.sh lucidchess ID1 ID2   ... and re-review those games of that player
+#   deploy/worker/rollout.sh --everyone            ... and re-review every finished game of every player, so
+#                                                  nobody is left on pages made by older code
 #
 # Run `cdk deploy` first: the build uses the source it uploads. Names come from
 # deploy/cdk/outputs.json (written by `cdk deploy --outputs-file outputs.json`).
@@ -44,7 +46,24 @@ for _ in $(seq 90); do
 done
 echo "workers parked"
 
-if [ $# -ge 2 ]; then
+if [ "${1:-}" = "--everyone" ]; then
+  SITE=$(out SiteBucket)
+  COUNT=0
+  # status/<player>/<game>.json holds each review's state: only finished ones are redone
+  for KEY in $(aws s3api list-objects-v2 --bucket "$SITE" --prefix status/ --query 'Contents[].Key' --output text | tr '	' '
+' | grep '\.json$'); do
+    USER_ID=$(echo "$KEY" | cut -d/ -f2); GID=$(basename "$KEY" .json)
+    STATE=$(aws s3 cp "s3://$SITE/$KEY" - 2>/dev/null | python -c "import json,sys; print(json.load(sys.stdin).get('state',''))" 2>/dev/null || true)
+    [ "$STATE" = done ] || continue
+    aws sqs send-message --queue-url "$QUEUE" --message-body "{\"game_id\": \"$GID\", \"user\": \"$USER_ID\"}"       --query MessageId --output text >/dev/null
+    COUNT=$((COUNT + 1))
+  done
+  echo "queued $COUNT games for every player"
+  aws autoscaling set-desired-capacity --auto-scaling-group-name "$GROUP" --desired-capacity 1
+  WANT=$(( (COUNT + 3) / 4 - 1 )); [ $WANT -gt 3 ] && WANT=3; [ $WANT -lt 0 ] && WANT=0
+  if [ $WANT -gt 0 ]; then aws autoscaling set-desired-capacity --auto-scaling-group-name "$BURST" --desired-capacity $WANT; fi
+  echo "worker started (+$WANT spot)"
+elif [ $# -ge 2 ]; then
   USER_ID=$1; shift
   for GID in "$@"; do
     aws sqs send-message --queue-url "$QUEUE" --message-body "{\"game_id\": \"$GID\", \"user\": \"$USER_ID\"}" \

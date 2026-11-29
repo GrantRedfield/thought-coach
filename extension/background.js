@@ -60,16 +60,22 @@ async function send(server, recording) {
   return fetch(`${server}/api/recordings/${id}/uploaded`, { method: 'POST', headers, body: JSON.stringify({ upload_id: uploadId }) });
 }
 
-async function upload(gameId) {
+/** Upload one game. tabId: the lichess tab it was played in, told how it went (the card on the page). */
+async function upload(gameId, tabId) {
+  const tell = (m) => { if (tabId != null) chrome.tabs.sendMessage(tabId, { type: 'tc_sent', game_id: gameId, ...m }).catch(() => {}); };
   const key = `pending:${gameId}`;
   const { [key]: recording } = await chrome.storage.local.get(key);
   if (!recording) return;
+  // what was captured, for the card on the page: arrows drawn, and how much voice (5-second chunks)
+  const captured = { arrows: (recording.events || []).filter((e) => e.type === 'shape_add').length,
+    voice_min: (recording.audio || []).length ? Math.max(1, Math.round((recording.audio || []).length * 5 / 60)) : 0 };
   const server = await serverUrl();
   let response;
   try {
     response = await send(server, recording);
   } catch (err) {
     await note(gameId, { state: 'waiting for server', error: `can't reach ${server}` });
+    tell({ ok: false, why: 'offline' });
     return schedule();
   }
   const body = await response.json().catch(() => ({}));
@@ -78,6 +84,7 @@ async function upload(gameId) {
     const live = body.live_url ? server + body.live_url : null;
     await note(gameId, { state: body.state || 'queued', error: null, dashboard: null,
       status_url: body.status_url || null, story_url: body.story_url || null, live });
+    tell({ ok: true, live, kept: !!body.kept, ...captured });
     if (live && !body.kept) {
       chrome.notifications.create(`live:${gameId}`, {
         type: 'basic',
@@ -88,14 +95,17 @@ async function upload(gameId) {
     }
   } else if (response.status === 401) {
     await note(gameId, { state: 'waiting', error: 'not connected: open thoughtcoach.org/start and sign in' });
+    tell({ ok: false, why: 'connect', setup: `${server}/start` });
   } else if (response.status === 409 || response.status === 429 || response.status >= 500) {
     await note(gameId, { state: 'waiting', error: body.error || `server said ${response.status}` });
+    tell({ ok: false, why: 'later' });
   } else {
     // Not accepted (e.g. an abandoned game). Kept for two weeks, not retried by itself: the popup
     // can send it again, so a refusal that was a mistake never loses the recording (or the voice).
     await chrome.storage.local.set({ [`kept:${gameId}`]: { recording, at: Date.now() } });
     await chrome.storage.local.remove(key);
     await note(gameId, { state: 'rejected', error: body.error || `server said ${response.status}` });
+    tell({ ok: false, why: 'refused', error: body.error || null });
   }
   schedule();
 }
@@ -152,7 +162,7 @@ chrome.notifications.onClicked.addListener(async (id) => {
   chrome.notifications.clear(id);
 });
 
-chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === 'upload' && msg.recording && msg.recording.game_id) {
     const id = msg.recording.game_id;
     chrome.storage.local
@@ -160,8 +170,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       .then(() => note(id, { state: 'uploading', error: null }))
       .then(() => {
         reply({ saved: true });
-        upload(id);
+        upload(id, sender.tab ? sender.tab.id : null);
       });
+    return true;
+  }
+  if (msg.type === 'hold' && msg.recording && msg.recording.game_id) {
+    // a bullet or blitz game: kept (two weeks, like a refused one) until the player sends it
+    const id = msg.recording.game_id;
+    const speed = msg.speed || 'faster';
+    chrome.storage.local
+      .set({ [`kept:${id}`]: { recording: msg.recording, at: Date.now() } })
+      .then(() => note(id, { state: 'held', error: `${speed} game: only rapid and slower games are reviewed automatically` }))
+      .then(() => reply({ saved: true }), () => reply({ saved: false }));
     return true;
   }
   if (msg.type === 'resend' && msg.game_id) {
@@ -171,7 +191,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       await chrome.storage.local.set({ [`pending:${msg.game_id}`]: kept.recording });
       await chrome.storage.local.remove(k);
       await note(msg.game_id, { state: 'uploading', error: null });
-      await upload(msg.game_id);
+      await upload(msg.game_id, sender.tab ? sender.tab.id : null);
       reply({ ok: true });
     });
     return true;

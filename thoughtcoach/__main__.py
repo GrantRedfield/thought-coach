@@ -226,6 +226,14 @@ def write_story(report: dict, analysis: dict, thinking: dict | None, game, out_d
         history["splits"] = splits.findings(splits.of_games(loaded))
         this = next((g for g in loaded if g["id"] == report["game"]["id"]), None)
         history["split_moments"] = splits.moments(this, history["splits"]) if this else []
+        from . import style  # your thinking style from your other games (beta: shown only once it's established)
+        others = [g for g in loaded if g["id"] != report["game"]["id"]]
+        history["style"] = style.profile(others)
+        history["style_talk"] = style.talk_profile(others)
+        upto = loaded[:[g["id"] for g in loaded].index(this["id"])] if this else others
+        history["style_trail"] = style.trail(upto)
+        history["style_works"] = style.what_works(loaded)
+        history["style_this_talk"] = (this or {}).get("talk") or (0, 0)
     except Exception:  # no other games yet, or an old saved review: this game alone
         loaded, history = [], None
     # Last game's focus, and how this game went on it (habits.py).
@@ -330,7 +338,8 @@ def cmd_review(args: argparse.Namespace) -> int:
             report["insights"] = build_insights(game, me, report, thinking, recording, transcript, utterances)
             report["verdict"] = verdict(report, analysis, report["insights"])
             report["tone"] = analyse_tone(game, me, report, recording, transcript, utterances)  # mood against play
-            report_progress("strike")
+            # what your voice showed, for the live page while the rest of the review runs
+            report_progress("strike", voice_notes=tone_mod.live_notes(report["tone"]))
             report["strike"] = find_strike(game, analysis, me, strike_threats(engine, game, analysis, me, rules.wp_model))
             brk = first_break(game, analysis, me)
             st = report["strike"]

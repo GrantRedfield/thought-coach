@@ -78,13 +78,25 @@ def _pace(g) -> float:
 NOT = {"not", "don't", "dont", "doesn't", "doesnt", "didn't", "won't", "aren't", "never", "no", "isn't", "isnt", "wasn't", "doubt", "hardly"}
 
 
-def defeated(text: str) -> bool:
-    """Says the game is lost, and doesn't deny it: "I'm lost" yes, "I don't think I'm lost" no."""
+def defeated(text: str, me: str | None = None) -> bool:
+    """Says YOUR game is lost, and doesn't deny it: "I'm lost" yes, "I don't think I'm lost" no, "he is just
+    losing" no (that's the opponent), "white is winning" only when you're black."""
+    from .tone import about_them
+
     low = text.lower().replace("’", "'")
     for m in DEFEAT.finditer(low):
         before = set(re.findall(r"[a-z']+", low[:m.start()])[-4:])
-        if not before & NOT:
+        if before & NOT:
+            continue
+        said = m.group(0)
+        side = re.match(r"(white|black|he|she|they)\b", said)
+        if side:  # "<side> is winning": a defeat only when that side is the opponent
+            if side.group(1) in ("white", "black") and me and side.group(1) == me:
+                continue  # "white is winning" when you're white
             return True
+        if about_them(low[:m.start()] + " " + said.split()[0], me) is True or re.search(r"\b(for|to) (him|her|them)\b", low[m.end():m.end() + 12]):
+            continue  # "he is just losing", "it's too late for him": the opponent's game
+        return True
     return False
 
 
@@ -96,8 +108,13 @@ def gave_up(g, v: Voice) -> list[dict]:
             continue
         # A defeat phrase: the model reads the whole sentence when it can ("I don't think I'm lost"
         # is not giving up), the word check otherwise.
-        read = tone.llm_read(v.clauses[i - 1]["text"] if i else "", c["text"])
-        if not (read["gave_up"] if read else defeated(c["text"])):
+        colour = "white" if g.me else "black"
+        nxt = v.clauses[i + 1]["text"] if i + 1 < len(v.clauses) else ""
+        # the word check rules out the opponent's game first; the model then reads the sentence in context
+        if not defeated(c["text"], colour):
+            continue
+        read = tone.llm_read(v.clauses[i - 1]["text"] if i else "", c["text"], colour, nxt)
+        if read and not read["gave_up"]:
             continue
         pos = v.position_at(c["t"])
         now = None if pos is None else g.wp(pos)
@@ -164,7 +181,7 @@ def instinct(g) -> list[dict]:
     lost = sum(m["wp_loss"] for _, m, _ in talked_out)
     parts = [f"at {g.label(p)} your first idea {f['move_san']} was good ({pct(m['wp_before'])} → {pct(m['wp_after'])} "
              f"with the move you played)" for p, m, f in talked_out[:2]]
-    body = "The first move you drew, against the move you played. "
+    body = ""
     if talked_out:
         n = len(talked_out)
         body += (f"{'Once' if n == 1 else f'{n} times'} your first idea was already a good move, and you went with "
@@ -172,7 +189,12 @@ def instinct(g) -> list[dict]:
     if rescued:
         n = len(rescued)
         body += f"{'Once' if n == 1 else f'{n} times'} your first idea was poor, and thinking it through found a good move."
-    head = "Your instinct was right" if len(talked_out) > len(rescued) else "Thinking it through paid off"
+    if talked_out and rescued:
+        head = "Your first idea: sometimes right, sometimes not"
+    elif talked_out:
+        head = "Your first idea was right"
+    else:
+        head = "Thinking it through paid off"
     return [{"kind": "instinct", "ply": (talked_out or rescued)[0][0], "weight": 0.45 + lost + 0.05 * len(talked_out),
              "head": head, "body": body.strip(), "talked_out": len(talked_out), "rescued": len(rescued),
              "loss": round(lost, 3)}]

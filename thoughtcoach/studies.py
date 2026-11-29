@@ -22,7 +22,7 @@ MAX_LINKS = 3
 # which habit a card is about, for middlegame positions
 THEME = {"weak_made": "weakness", "weak_found": "weakness", "weak_missed": "weakness",
          "worst": "worst_piece", "worst_named": "worst_piece",
-         "threat": "opponent", "threat_seen": "opponent", "trust": "candidates"}
+         "threat": "opponent", "threat_seen": "opponent", "threat_late": "opponent", "trust": "candidates"}
 # (turning points and rushed moves have no one lesson: a chapter picked for them was too often off-topic)
 PIECE_COURSE = {chess.KNIGHT: "Knights", chess.BISHOP: "Bishops", chess.ROOK: "Rooks"}  # for a stuck piece
 CONVERT = "How to Win Winning Positions"  # for "caught" cards: a winning position that slipped

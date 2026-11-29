@@ -58,6 +58,10 @@ def _phrase(text: str) -> tuple[str, str] | None:
             at = low.find(f" {phrase} ")
             if at < 0:
                 continue
+            if phrase in ("losing", "winning", "lost a pawn", "blunder", "blundered") and feeling in ("shock", "confident"):
+                from .tone import about_them
+                if about_them(low[:at]):  # "he is losing", "he blundered": the opponent's, not yours
+                    continue
             if set(low[:at].split()[-4:]) & NEGATIONS:  # "I don't think g3 is great": not a feeling
                 continue
             if phrase in DESCRIBES and about_a_move:  # "this beautiful bishop": about a piece, not the game

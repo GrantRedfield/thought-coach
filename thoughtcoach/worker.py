@@ -84,7 +84,9 @@ def _publish(s3, data: str, site: str, user: str, gid: str, out: Path, games: Pa
         path = out / f"{gid}{suffix}"
         if path.exists():
             s3.upload_file(str(path), data, f"data/{user}/{gid}{suffix}")
-    # The home page: every game reviewed so far, with the patterns across them.
+    # The home page: every game reviewed so far, with the patterns across them. Fetch any review another server
+    # saved while this one ran first, or a game finished meanwhile would be left off the page this one writes.
+    _sync_saved(s3, data, user, out)
     from .server import Reviews, list_page
 
     reviews = Reviews(out.parent / "recordings", out, games)
@@ -113,7 +115,10 @@ class Live:
 
     def __init__(self, s3, site: str, user: str, gid: str):
         self.s3, self.site, self.user, self.gid = s3, site, user, gid
-        self.status = {**_read_status(s3, site, user, gid), "game_id": gid, "user": user, "state": "running",
+        prev = _read_status(s3, site, user, gid)
+        # reviewed before (a rollout re-reviewing old games): not "your game is being reviewed right now"
+        rereview = bool(prev.get("rereview") or prev.get("finished_at") or prev.get("state") == "done")
+        self.status = {**prev, "game_id": gid, "user": user, "state": "running", "rereview": rereview,
                        "started_at": time.time(), "stage": "game", "found": {}, "moves": [], "engine": None}
         self.last = 0.0
         self._write()
