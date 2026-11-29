@@ -20,7 +20,7 @@ LABEL = {  # (what is counted, said about you)
     "q1": "Weaknesses pointed at",
     "candidates": "Best move among your candidates",
     "q2": "Least active pieces brought into play",
-    "trust": "Good moves drawn, then dropped",
+    "trust": "Good moves recorded, then dropped",
     "sharp": "Critical positions that went wrong",
     "time": "Moves in time trouble",
     "input": "Moves with an arrow or words",

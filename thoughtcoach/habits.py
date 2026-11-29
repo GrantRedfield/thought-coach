@@ -44,8 +44,21 @@ def _quiet_named(g):
 
 
 def _dropped(g):
-    s = g["report"]["summary"]
-    return s.get("by_gap", {}).get("wrongly_rejected", {}).get("count", 0), s.get("q4_best_considered", 0)
+    """Of the moves where a good move (within the engine's margin of the best) was among your recorded ideas, drawn or
+    said, how many you played something clearly worse on (costing more than that margin). One definition on both
+    sides of the fraction, time trouble left out of both."""
+    rep = g["report"]
+    t = rep.get("thresholds") or {}
+    margin, tt = t.get("margin", 0.05), t.get("time_trouble", 30)
+    k = n = 0
+    for m in rep.get("moves", []):
+        if m.get("skipped") or not (m.get("q4") or {}).get("found"):
+            continue
+        if m.get("clock_before") is not None and m["clock_before"] < tt:
+            continue
+        n += 1
+        k += (m.get("wp_loss") or 0) > margin
+    return k, n
 
 
 def _sharp(g):
@@ -79,7 +92,7 @@ MEASURE = {
     "q1": ("weaknesses you pointed at", _q("q1_found", "q1_weaknesses"), True),
     "candidates": ("positions with the best move among yours", _q("q4_best_considered", "q4_positions"), True),
     "q2": ("least active pieces you named or brought into play", _q("q2_found", "q2_positions"), True),
-    "trust": ("good moves you drew and then dropped", _dropped, False),
+    "trust": ("good moves you recorded and then dropped", _dropped, False),
     "sharp": ("critical positions that went wrong", _sharp, False),
     "time": ("moves played in time trouble", _clock, False),
     "input": ("moves with an arrow or words", _shown, True),

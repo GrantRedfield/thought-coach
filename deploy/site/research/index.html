@@ -35,7 +35,7 @@
   <h1>How strong players think: data and methods</h1>
   <p class="lead">Thought Coach compares your thinking habits with strong players' on the same measures. This page says
     where those benchmarks come from, how they are measured, what they show, and where they fall short. Last updated
-    <span data-stat="updated_text">26 November 2026</span> (dataset version <span data-stat="version">2026-11-26-0cfb17c</span>). The figures on every page come from
+    <span data-stat="updated_text">28 November 2026</span> (dataset version <span data-stat="version">2026-11-28-8304615</span>). The figures on every page come from
     <a href="/research/stats.json">one published file</a>.</p>
 
   <div class="stats">
@@ -94,7 +94,7 @@
     <tr><td>Weaknesses pointed at</td><td>Weak pawns, holes and loose pieces the engine's best line used, that you marked or targeted</td></tr>
     <tr><td>Best move among your candidates</td><td>Positions where you drew something, and the engine's best move was among it</td></tr>
     <tr><td>Least active piece brought into play</td><td>Clearly passive pieces you named, or improved with a candidate</td></tr>
-    <tr><td>Good moves drawn, then dropped</td><td>Positions where you drew the best move but played a costly one instead (lower is better)</td></tr>
+    <tr><td>Good moves recorded, then dropped</td><td>Of the positions where a good move (close to the engine's best) was among your recorded ideas, drawn or said, the share where you played a clearly worse move instead; moves in time trouble left out (lower is better)</td></tr>
     <tr><td>Critical positions that went wrong</td><td>Positions where only one move holds (and it isn't an obvious recapture), where your move was costly (lower is better)</td></tr>
     <tr><td>Moves in time trouble</td><td>Moves played with under 30 seconds on the clock (lower is better)</td></tr>
   </table>
@@ -146,15 +146,15 @@
     and highest player.</p>
   <table>
     <tr><th>Measure</th><th class="n">Masters</th><th class="n">Range</th></tr>
-    <!--stat:measures--><tr><td>Real threats left unstopped</td><td class="n">5%</td><td class="n">2–11%</td></tr><tr><td>Quiet threats named early</td><td class="n">13%</td><td class="n">6–17%</td></tr><tr><td>Weaknesses pointed at</td><td class="n">59%</td><td class="n">29–82%</td></tr><tr><td>Best move among their candidates</td><td class="n">59%</td><td class="n">50–65%</td></tr><tr><td>Least active piece brought into play</td><td class="n">29%</td><td class="n">19–42%</td></tr><tr><td>Good moves drawn, then dropped</td><td class="n">7%</td><td class="n">5–10%</td></tr><tr><td>Critical positions that went wrong</td><td class="n">14%</td><td class="n">7–24%</td></tr><tr><td>Moves in time trouble</td><td class="n">6%</td><td class="n">0–12%</td></tr><tr><td>Moves with an arrow or words</td><td class="n">72%</td><td class="n">46–87%</td></tr><tr><td>Accuracy (lichess formula)</td><td class="n">91%</td><td class="n">88–93%</td></tr><!--/stat:measures-->
+    <!--stat:measures--><tr><td>Real threats left unstopped</td><td class="n">5%</td><td class="n">2–11%</td></tr><tr><td>Quiet threats named early</td><td class="n">13%</td><td class="n">6–17%</td></tr><tr><td>Weaknesses pointed at</td><td class="n">59%</td><td class="n">29–82%</td></tr><tr><td>Best move among their candidates</td><td class="n">59%</td><td class="n">50–65%</td></tr><tr><td>Least active piece brought into play</td><td class="n">29%</td><td class="n">19–42%</td></tr><tr><td>Good moves recorded, then dropped</td><td class="n">4%</td><td class="n">2–7%</td></tr><tr><td>Critical positions that went wrong</td><td class="n">14%</td><td class="n">7–24%</td></tr><tr><td>Moves in time trouble</td><td class="n">6%</td><td class="n">0–12%</td></tr><tr><td>Moves with an arrow or words</td><td class="n">72%</td><td class="n">46–87%</td></tr><tr><td>Accuracy (lichess formula)</td><td class="n">91%</td><td class="n">88–93%</td></tr><!--/stat:measures-->
   </table>
 
   <h2 id="find">4. Findings</h2>
   <p>Descriptive findings from this dataset. They describe these <span data-stat="players_word">seven</span> players in these games; they are not established
     laws of chess thinking. Each is labelled: <b>descriptive</b> (what the data shows) or <b>preliminary</b> (a pattern seen in too few players to rely on).</p>
   <h3>Few candidates, chosen well <small class="lvl">descriptive</small></h3>
-  <p>The typical move has 2 or 3 candidates drawn; 8 or more on only about 1 move in 20. When the best move is among
-    them, it is played most of the time: a drawn best move is dropped for a costly one only about <span data-stat="trust_pct">7</span>% of the time.</p>
+  <p>The typical move has 2 or 3 candidates drawn; 8 or more on only about 1 move in 20. When a good move is among
+    their recorded ideas (drawn or said), a clearly worse move is played instead only about <span data-stat="trust_pct">4</span>% of the time.</p>
   <h3>Threats are mostly answered, not announced <small class="lvl">descriptive</small></h3>
   <p>Strong players name only a minority of threats aloud, even quiet ones (about <span data-stat="quiet_pct">13</span>%), yet leave only about <span data-stat="threats_pct">5</span>% of real
     threats unstopped. Most threats (an attacked piece, a hanging pawn) are handled without a word. That is why Thought

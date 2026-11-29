@@ -569,8 +569,8 @@ def masters_way(c: Ctx) -> list[dict]:
     parts = []
     if dropped:
         title = "Masters keep the move they find"
-        parts.append(f"At {label}, {best} was among the moves you drew, and you played {m['move_san']}. Masters drop a "
-                     f"good move they've drawn for a worse one about {drop_m:.0%} of the time"
+        parts.append(f"At {label}, {best} was among the moves you drew, and you played {m['move_san']}. When a good move "
+                     f"is among a master's recorded ideas, they play a clearly worse one only about {drop_m:.0%} of the time"
                      + (f"; across your games you do it {k / n:.0%} of the time ({k} of {n})." if n >= 10 else "."))
     else:
         title = "Masters look at fewer moves"

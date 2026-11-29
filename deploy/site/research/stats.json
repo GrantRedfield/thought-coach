@@ -1,6 +1,6 @@
 {
- "updated": "2026-11-26",
- "updated_text": "26 November 2026",
+ "updated": "2026-11-28",
+ "updated_text": "28 November 2026",
  "titled": 6,
  "players_word": "seven",
  "titled_word": "six",
@@ -70,10 +70,10 @@
   },
   {
    "key": "trust",
-   "label": "Good moves drawn, then dropped",
-   "rate": 7,
-   "low": 5,
-   "high": 10,
+   "label": "Good moves recorded, then dropped",
+   "rate": 4,
+   "low": 2,
+   "high": 7,
    "players": 7
   },
   {
@@ -109,10 +109,10 @@
    "players": 6
   }
  ],
- "trust_pct": 7,
- "trust_one_in": 14,
+ "trust_pct": 4,
+ "trust_one_in": 24,
  "threats_pct": 5,
  "critical_costly_pct": 14,
  "all_costly_pct": 5,
- "version": "2026-11-26-0cfb17c"
+ "version": "2026-11-28-8304615"
 }
