@@ -25,8 +25,13 @@
     .hero h1 { font-size:clamp(54px, 3.6vw, 84px); }
     .hero .sub2 { font-size:clamp(19px, 1.15vw, 26px); max-width:40ch; }
     .hero .row .btn { padding:15px 26px; font-size:17px; }
+    .hero .trustline { font-size:15.5px; } .hsteps { gap:18px; max-width:46ch; margin-top:32px; padding-top:26px; }
+    .hsteps b { font-size:19px; } .hsteps span { font-size:16.5px; } .hsteps li { grid-template-columns:42px minmax(0, 1fr); }
+    .hsteps li::before { width:36px; height:36px; font-size:16px; }
+    main.wide nav.top { margin-bottom:8px; } .brand { font-size:24px; } .brand .mark { width:34px; height:34px; margin-right:11px; vertical-align:-8px; }
+    nav.top a.link { font-size:17px; } nav.top { gap:26px; } nav.top a.navcta { padding:10px 20px; }
     ol.three h3 { font-size:19px; } ol.three p { font-size:16px; }
-    #story .story { max-width:1200px; grid-template-columns:minmax(0, 1fr) minmax(0, 380px); }
+    main.wide .demo { max-width:min(1700px, 100%, calc((100vh - 330px) * 16 / 9)); }
     #story h2 { font-size:clamp(34px, 2.4vw, 48px); }
   }
   .eyebrow { font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:0 0 6px; font-weight:700; }
@@ -38,6 +43,18 @@
   .more { display:inline-flex; align-items:center; min-height:44px; margin-top:6px; font-weight:600; }
   .panel { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:20px 22px; }
 
+  /* the steps, as a quiet numbered list in the hero's own column (no boxes: the buttons above stay the loudest thing) */
+  .hsteps { list-style:none; margin:26px 0 0; padding:20px 0 0; border-top:1px solid var(--line); display:grid; gap:14px; counter-reset:hs; max-width:52ch; }
+  .hsteps li { display:grid; grid-template-columns:34px minmax(0, 1fr); column-gap:12px; counter-increment:hs; }
+  .hsteps li::before { content:counter(hs); grid-row:span 2; width:30px; height:30px; border-radius:50%; display:grid; place-items:center;
+    border:1.5px solid var(--accent); color:var(--accent); font-weight:700; font-size:14px; }
+  .hsteps b { font-size:16px; } .hsteps span { color:var(--fg2); font-size:14.5px; line-height:1.4; }
+  nav.top a.navcta { color:#fff; background:var(--accent); padding:8px 16px; border-radius:10px; font-weight:700; }
+  nav.top a.navcta:hover { color:#fff; filter:brightness(1.1); }
+  /* the first screen is one screen: the hero fills the window, so the story starts cleanly at the fold */
+  @media (min-width:981px) and (min-height:620px) { .top2 { min-height:calc(100vh - 150px); } }
+  /* the video never runs past the bottom of a short, wide window (its credit line stays in view) */
+  @media (min-width:981px) and (min-height:620px) { .example .exvid video { max-height:calc(100vh - 210px); width:auto; max-width:100%; margin:0 auto; } }
   /* 1. hero beside the real example */
   .top2 { display:grid; grid-template-columns:minmax(0, 0.75fr) minmax(0, 1.25fr); gap:32px; align-items:center; margin-top:24px; }
   .hero h1 { font-size:clamp(32px, 3.8vw, 54px); line-height:1.04; margin:0 0 16px; letter-spacing:-.02em; }
@@ -125,8 +142,18 @@
   @media (min-width:981px) { .qc summary { pointer-events:none; } }
 
   /* 5. Game Story */
-  #story h2 { font-size:clamp(24px, 2.8vw, 34px); margin:0 0 8px; } #story .sub { margin:0 0 18px; }
-  #story .story { max-width:860px; margin:0 auto; }
+  /* the live story: one big frame, centred, showing the story as it looks on a computer (a phone-shaped one on phones) */
+  /* the second screen: scrolling settles on it, and it fits one screen (heading, the live story, the closing buttons) */
+  html { scroll-snap-type:y proximity; } #story { scroll-snap-align:start; scroll-margin-top:0; padding-top:28px; }
+  #story { text-align:center; } #story h2 { font-size:clamp(26px, 3vw, 40px); margin:0 0 8px; }
+  #story .sub { max-width:none; margin:0 auto 20px; color:var(--fg2); font-size:clamp(15px, 1.2vw, 18px); }
+  .demo { max-width:min(1200px, 100%, calc((100vh - 330px) * 16 / 9)); min-width:min(100%, 640px); margin:0 auto; aspect-ratio:16 / 9; border-radius:20px; overflow:hidden;
+    border:1px solid var(--line); box-shadow:0 24px 60px #0007; background:#0b0b0c; }
+  .demo iframe { display:block; width:100%; height:100%; border:0; }
+  .closing { margin:22px 0 0; } #story .closing h2 { font-size:clamp(20px, 1.9vw, 30px); margin:0 0 12px; }
+  .closing .row { justify-content:center; }
+  @media (max-width:760px) { html { scroll-snap-type:none; } .demo { aspect-ratio:9 / 16; max-width:380px; min-width:0; border-radius:28px; }
+    .closing .row { flex-direction:column; align-items:stretch; } }
   .story { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 340px); gap:32px; align-items:center; }
   .story ol { margin:0 0 18px; padding:0; list-style:none; counter-reset:s; }
   .story li { position:relative; padding:8px 0 8px 36px; color:var(--fg2); counter-increment:s; }
@@ -294,7 +321,7 @@
     <a class="link" id="nav-train" href="/training/" hidden>Training</a>
     <a class="link" href="/sample/">Sample review</a>
     <a class="link" href="/puzzles/">Puzzles</a>
-    <a class="link" href="/start">Get started</a></span>
+    <a class="link navcta" href="/start" data-ev="get_started">Get started</a></span>
   </nav>
 
   <!-- 1. hero, beside a real example -->
@@ -308,6 +335,11 @@
         <a class="btn" href="/sample/">See a sample review</a>
       </div>
       <p class="trustline">Free · Open source · Nothing shown during the game</p>
+      <ol class="hsteps" aria-label="How it works">
+        <li><b>Play</b><span>Draw your candidate moves and their threats as arrows. Talk if you like.</span></li>
+        <li><b>Review</b><span>Minutes later: the moments that mattered, and what your thinking did at each.</span></li>
+        <li><b>Train</b><span>Practise the positions where your thinking slipped.</span></li>
+      </ol>
       <p class="mobnote">Recording needs a desktop browser.</p>
     </section>
     <section class="example">
@@ -315,32 +347,17 @@
     </section>
   </div>
 
-  <section class="blk" id="how">
-    <ol class="three">
-      <li><h3>Play</h3><p>Draw your candidate moves and their threats as arrows. Talk if you like.</p></li>
-      <li><h3>Review</h3><p>Minutes later: the moments that mattered, and what your thinking did at each.</p></li>
-      <li><h3>Train</h3><p>Practise the positions where your thinking slipped.</p></li>
-    </ol>
-  </section>
-
   <section class="blk" id="story">
-    <div class="story">
-      <div>
-        <h2>Every game becomes a short story.</h2>
-        <p class="sub">A real one: tap through it.</p>
-        <div class="row"><a class="btn" href="/sample/games/LO7pFAat/story/">Open it full screen</a></div>
-      </div>
-      <div class="phone"><iframe src="/sample/games/LO7pFAat/story/" title="A real Game Story: tap or use the arrows to go through it" loading="lazy"></iframe></div>
+    <h2>Every game becomes a short story.</h2>
+    <p class="sub">This one is real: a 10-minute game by an international master. Click through it.</p>
+    <div class="demo"><iframe src="/sample/games/LO7pFAat/story/" title="A real Game Story: use the arrows to go through it" loading="lazy"></iframe></div>
+    <div class="closing">
+      <h2>What would it find in your games?</h2>
+      <div class="row"><a class="btn primary" href="/start" data-ev="get_started">Get started, free</a>
+        <a class="btn" href="/sample/">See a sample review</a></div>
     </div>
   </section>
 
-  <section class="final">
-    <h2>What would it find in your games?</h2>
-    <div class="row">
-      <a class="btn primary" href="/start" data-ev="get_started">Get started, free</a>
-      <a class="btn" href="/sample/">See a sample review</a>
-    </div>
-  </section>
 
   <footer>Thought Coach — Chess Thinking Analysis · <a href="https://github.com/GrantRedfield/thought-coach">open source</a> · engine: Stockfish ·
     <a href="/questions">The four questions</a> · <a href="/research">Research</a> · <a href="/privacy">Privacy and fair play</a> · <a href="/terms">Terms</a> · <a href="/feedback">Feedback and beta testing</a> · not affiliated with lichess.org</footer>
