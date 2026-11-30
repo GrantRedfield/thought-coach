@@ -310,6 +310,25 @@
     .mobnote { display:block; font-size:13.5px; color:var(--fg2); margin:10px 0 0; }
     .final { margin-top:40px; } .final .row { flex-direction:column; align-items:stretch; }
   }
+
+  /* the Thinking Profile preview: one example, clearly marked as one */
+  #profile-preview { text-align:center; padding-top:56px; } #profile-preview h2 { font-size:clamp(26px, 3vw, 40px); margin:0 0 8px; }
+  #profile-preview .sub { max-width:60ch; margin:0 auto 26px; color:var(--fg2); font-size:clamp(15px, 1.2vw, 18px); }
+  .pp { display:grid; grid-template-columns:minmax(0, 420px) minmax(0, 520px); gap:36px; justify-content:center; align-items:center; text-align:left; }
+  .ppmap { position:relative; aspect-ratio:1; border-radius:20px; overflow:hidden; display:grid; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; border:1px solid var(--line); }
+  .ppmap .q { display:flex; padding:12px 14px; font-style:normal; font-weight:900; font-size:clamp(12px, 1.6vw, 15px); letter-spacing:.06em; text-transform:uppercase; }
+  .ppmap .gu { color:#4dabf7; background:#1a2c44; } .ppmap .sv { color:#38d9a9; background:#173d33; justify-content:flex-end; }
+  .ppmap .hu { color:#f783ac; background:#3e2231; align-items:flex-end; } .ppmap .cr { color:#ff922b; background:#7a4a14; justify-content:flex-end; align-items:flex-end; }
+  .ppmap::before, .ppmap::after { content:""; position:absolute; z-index:1; border:0 dashed #ffffffb0; }
+  .ppmap::before { left:50%; top:0; bottom:0; border-left-width:2px; } .ppmap::after { top:50%; left:0; right:0; border-top-width:2px; }
+  .ppbox { position:absolute; z-index:2; left:21.4%; width:44%; top:36.7%; height:19.7%; border-radius:12px; background:#3a3a40e6; border:2px solid #ffffffd0;
+    display:grid; place-items:center; font-style:normal; font-weight:800; font-size:12px; letter-spacing:.06em; text-transform:uppercase; color:#fff; }
+  .ppdot { position:absolute; z-index:3; left:69.2%; top:66.4%; width:22px; height:22px; margin:-11px 0 0 -11px; border-radius:50%; background:#fff; box-shadow:0 0 0 5px #121211; }
+  .ppk { margin:0 0 4px; font-size:13.5px; color:var(--fg2); font-weight:600; } .pptext h3 { margin:0 0 4px; font-size:clamp(28px, 3vw, 40px); color:#ff922b; }
+  .pptext p { margin:0 0 12px; color:var(--fg2); font-size:16px; } .ppfind { padding:12px 14px; border-radius:14px; background:var(--card); border-left:4px solid #339af0; color:var(--fg) !important; }
+  .ppsteps { margin:0 0 16px; padding-left:20px; display:grid; gap:6px; color:var(--fg2); font-size:15px; } .ppsteps b { color:var(--fg); }
+  .ppgo { display:flex; flex-wrap:wrap; gap:10px; margin:0 !important; }
+  @media (max-width:860px) { .pp { grid-template-columns:minmax(0, 420px); } #profile-preview { padding-top:40px; } }
 </style>
 </head>
 <body>
@@ -322,7 +341,7 @@
     <a class="link" id="nav-train" href="/training/" hidden>Training</a>
     <a class="link" href="/sample/">Sample review</a>
     <a class="link" href="/puzzles/">Puzzles</a>
-    <a class="link" id="nav-login" href="/api/login?next=/start">Log in</a>
+    <a class="link" id="nav-login" href="/api/login">Log in</a>
     <a class="link navcta" href="/start" data-ev="get_started">Get started</a></span>
   </nav>
 
@@ -358,6 +377,26 @@
       <h2>What would it find in your games?</h2>
       <div class="row"><a class="btn primary" href="/start" data-ev="get_started">Get started, free</a>
         <a class="btn" href="/sample/">See a sample review</a></div>
+    </div>
+  </section>
+  <section class="blk" id="profile-preview" aria-labelledby="pp-h">
+    <h2 id="pp-h">Every game teaches you something about yourself.</h2>
+    <p class="sub">Discover your natural thinking style, understand when your approach works best, and learn to adapt your decision-making.</p>
+    <div class="pp">
+      <div class="ppmap" role="img" aria-label="An example player on the thinking-style map: a Creator, outside the box where most masters sit">
+        <i class="q gu">Guardian</i><i class="q sv">Surveyor</i><i class="q hu">Hunter</i><i class="q cr">Creator</i>
+        <i class="ppbox">Masters</i><i class="ppdot"></i>
+      </div>
+      <div class="pptext">
+        <p class="ppk">An example player · 10 recorded games</p>
+        <h3>The Creator</h3>
+        <p>Lays out several ideas of their own before settling.</p>
+        <p class="ppfind"><b>A discovery from their games:</b> the decisions where they looked at the opponent's idea first, then kept to one or two moves, went wrong 15% of the time, against 31% for the rest. An early pattern, and a thing to practice.</p>
+        <ol class="ppsteps"><li><b>Understand your decisions.</b> Each game becomes a Game Story.</li>
+          <li><b>Discover your thinking style.</b> It builds as you record more games.</li>
+          <li><b>Train what matters.</b> Practice it, and see whether your next games change.</li></ol>
+        <p class="ppgo"><a class="btn" href="/puzzles/" data-ev="pp_puzzle">Try a thinking puzzle</a><a class="btn primary" href="/start" data-ev="pp_start">Find your style</a></p>
+      </div>
     </div>
   </section>
 
@@ -397,5 +436,5 @@ fetch('/api/me').then((r) => r.json()).then((me) => {
   document.getElementById('nav-train').hidden = false;
 }).catch(() => {});
 </script>
-</body>
+<script src="/me.js" defer></script></body>
 </html>

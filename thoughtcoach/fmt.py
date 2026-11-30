@@ -95,7 +95,7 @@ PRACTICE_GUARD = """<script>(function () {
   }).catch(function () {});
 })();</script>"""
 
-THEME_HEAD = """<style>[hidden] { display:none !important; }</style>""" + PRACTICE_GUARD
+THEME_HEAD = """<style>[hidden] { display:none !important; }</style><script src="/me.js" defer></script>""" + PRACTICE_GUARD
 THEME_BUTTON = ""  # (the light/dark switch is gone: the site is dark only)
 
 
