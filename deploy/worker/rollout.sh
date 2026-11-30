@@ -57,8 +57,10 @@ if [ "${1:-}" = "--everyone" ]; then
   SITE=$(out SiteBucket)
   COUNT=0
   # status/<player>/<game>.json holds each review's state: only finished ones are redone
+  # (carriage returns are stripped: on Windows the list's last line carries one, which used to skip the last game;
+  # and only status/<player>/<game>.json counts, never a stray file at the top)
   for KEY in $(aws s3api list-objects-v2 --bucket "$SITE" --prefix status/ --query 'Contents[].Key' --output text | tr '	' '
-' | grep '\.json$'); do
+' | tr -d '' | grep -E '^status/[^/]+/[^/]+\.json$'); do
     USER_ID=$(echo "$KEY" | cut -d/ -f2); GID=$(basename "$KEY" .json)
     STATE=$(aws s3 cp "s3://$SITE/$KEY" - 2>/dev/null | python -c "import json,sys; print(json.load(sys.stdin).get('state',''))" 2>/dev/null || true)
     [ "$STATE" = done ] || continue
