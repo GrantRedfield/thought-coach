@@ -20,7 +20,9 @@ While you play, draw arrows for the moves you consider (yours and your opponent'
 • the good moves you never considered
 • the moment the game turned, and who struck first
 • a short story of your game, with one thing to focus on next time
-• patterns across your games: where your win chance goes, and why
+• your thinking style: how widely you look and whose idea you check first, next to where most masters sit
+• what to practice: positions from your own games and master puzzles chosen for your focus
+• whether it is working: the same habit measured again in the games you play next
 
 How to start: sign in with lichess at thoughtcoach.org/start, install the extension, and play. The setup page connects the extension to your account for you.
 

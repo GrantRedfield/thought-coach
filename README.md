@@ -11,6 +11,25 @@ sign in with lichess, and follow the three steps there (install the extension, i
 play). Reviews show up at `thoughtcoach.org/u/<your lichess name>/`. Hosting it yourself on AWS:
 [deploy/README.md](deploy/README.md). Everything below is for running it on your own PC.
 
+## What you get on thoughtcoach.org
+
+Signed in, the site is organised around five places, each answering one question:
+
+| Place | The question it answers |
+|---|---|
+| **Home** | What should I do next? Your latest Game Story, then your focus and today's training. |
+| **Progress** | Am I deciding better? Your current focus before and since, and the four questions over time. |
+| **Thinking Profile** | How do I think, and when does it work? Your style on a four-corner map (Guardian, Surveyor, Hunter, Creator), your tendencies next to where most masters sit, and which way of deciding has gone wrong least for you, with how far each finding can be trusted. |
+| **Games** | What happened? Every reviewed game, searchable and filterable, with its story and full review. |
+| **Training** | What do I practice? Positions from your own games and master puzzles chosen for your focus. |
+
+Each review is built on four questions, asked in this order: what does my opponent want, where are the
+weaknesses, which piece is doing least, and what are my candidate moves. Three come from Jacob Aagaard's
+teaching; the fourth, about candidates, is ours. Thinking styles describe recorded behaviour, not ability: no
+style is better than another, and small samples say "not enough yet" rather than naming a winner.
+
+The rest of this file is for running Thought Coach on your own PC.
+
 Status:
 - **Milestone 1, engine analysis.** Given a PGN, for each of your moves it outputs the
   position, your move, win probability before/after, the opponent's idea found with a null move,

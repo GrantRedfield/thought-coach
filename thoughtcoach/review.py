@@ -532,6 +532,8 @@ p.row { cursor:default; } .row b { color:var(--fg); } button.row:hover { backgro
   .report, .deep { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:0 14px; align-items:start; }
   .report > h2, .report > .sub, .deep > h2, .deep > details.rs:first-of-type { grid-column:1 / -1; }
 }
+/* ultrawide: past the width the three columns were drawn for, the page scales up instead of leaving a third empty */
+@media (min-width:3000px) { .review { zoom:1.3; max-width:min(calc(96vw / 1.3), 2360px); } }
 @media (max-width:1100px) { .ws { grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); } }
 @media (max-width:860px) {
   .review { padding:10px 14px 32px; }

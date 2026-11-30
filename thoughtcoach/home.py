@@ -18,6 +18,7 @@ import chess
 import chess.svg
 
 from . import metrics, profile, thinking, styledeep, style, ui
+from . import story as story_mod
 from .gametype import classify
 from . import bayes, donate, habits, noticed, order, practice, progress_tab as progress, splits, timing, ui
 from .fmt import ACCURACY_EXPLAIN, acc, accuracy, game_url, home_url, went
@@ -425,7 +426,9 @@ def focus_lead(items: list[dict], story: dict | None) -> str:
                 f"<span class='fbadge'>{VERDICT_WORDS['waiting']}</span></p><p class='ftext'>{why}</p></div>")
     else:
         return ""
+    cat = story_mod.PUZZLES_FOR.get(cur.get("key"))
     go = ("<p class='pfgo'><a class='u-btn go' href='/training/'>Practice this focus</a>"
+          + (f"<a class='u-btn' href='/puzzles/#{cat[0]}/1'>Master puzzles: {cat[1]}</a>" if cat else "") + ""
           "<a class='u-btn' href='#games' data-open-tab='games' data-game-speed='slow'>The games behind it</a></p>")
     return f"<section class='pfocus'><h2>Am I getting better at how I think?</h2>{body}{go}</section>"
 
@@ -606,7 +609,7 @@ def coach_read(slow: list[dict]) -> str:
             + "<p class='b'>Your next step may be weighing the candidates you already find, more than finding new ones.</p>"
             "<p class='b fine'>The two measures count different positions, so this is a lead, not a conclusion: your next games will "
             "show whether it holds.</p>"
-            "<span class='links'><a href='/training/'>Practice comparing candidates</a>"
+            "<span class='links'><a href='/puzzles/#cands/1'>Practice comparing candidates</a>"
             "<a href='#form' data-open-tab='form'>See your progress</a></span></div>")
 
 
@@ -730,11 +733,13 @@ def training_panel(slow: list[dict], latest_story: dict | None, syn: dict | None
             f"<p class='b' data-train-progress>Today's personalized session: 5 positions, about 10 minutes.</p>"
             f"<p><a class='u-btn go' href='/training/' data-train-go>Start session</a></p>"
             f"<p class='b fine'>The session is as long as you make it: stop after one position or keep going.</p></div></section>")
+    fcat = story_mod.PUZZLES_FOR.get(focus.get("key"))
     tile = lambda href, k, h, b: (f"<a class='card' href='{href}'><p class='k'>{k}</p><h3>{h}</h3><p class='b'>{b}</p><span class='go'>Open</span></a>")  # noqa: E731
     lib = ("<div class='cards'>"
            + tile("/training/", "Due for review", "<span data-train-due>Your review queue</span>", "Positions you have tried before, back when they are due.")
            + tile("/puzzles/#mine/1", "My Mistakes", "Positions from your own games", "Where your thinking slipped, on the board again.")
-           + tile("/puzzles/", "Master Puzzles", "Think first, then compare", "Draw their idea and your candidates, then see what a master considered.")
+           + (tile(f"/puzzles/#{fcat[0]}/1", "Master puzzles for your focus", fcat[1], "Positions from master games that train this one habit.") if fcat else
+              tile("/puzzles/", "Master Puzzles", "Think first, then compare", "Draw their idea and your candidates, then see what a master considered."))
            + "</div>")
     flex = ""
     if syn and syn.get("best"):
@@ -747,13 +752,28 @@ def training_panel(slow: list[dict], latest_story: dict | None, syn: dict | None
             "proof: whether it helps shows in your next games, under Progress.</p>" + lead + flex + lib + own)
 
 
-def discoveries_panel(found: list[dict], slow: list[dict], parts: dict, note: str) -> str:
+def discoveries_panel(found: list[dict], slow: list[dict], parts: dict, note: str, latest_story: dict | None = None) -> str:
     """Discoveries: what the analysis turned up, strongest first, each with its evidence; the detail folded below."""
     head = ("<h1 class='ph'>Discoveries</h1><p class='ps'>Patterns across your rapid and classical games. Each one is an "
             "association in what you recorded, with how much it rests on: a thing to look into, not a verdict.</p>")
-    top = "".join(observation(f, evidence=True) for f in found)
-    top = f"<div class='cards'>{top}</div>" if top else ("<div class='pempty'><b>Nothing has stood out yet</b>Discoveries appear once a "
-                                                         "pattern is likely real, which takes a handful of recorded rapid games.</div>")
+    cost = [f for f in found if f["tone"] == "caution"]
+    how = [f for f in found if f["tone"] != "caution"]
+    sec = lambda title, sub, body: (f"<h2 class='dq'>{title}<small>{sub}</small></h2><div class='cards'>{body}</div>" if body else "")  # noqa: E731
+    focus = (latest_story or {}).get("focus") or {}
+    cat = story_mod.PUZZLES_FOR.get(focus.get("key"))
+    practice = ""
+    if focus.get("title"):
+        practice = (f"<div class='card'><p class='k'>Your current focus</p><h3>{_e(focus['title'])}</h3><p class='b'>{_e(focus.get('habit') or '')}</p>"
+                    "<span class='links'><a href='/training/'>Today's session</a>"
+                    + (f"<a href='/puzzles/#{cat[0]}/1'>Master puzzles: {cat[1]}</a>" if cat else "")
+                    + "<a href='#form' data-open-tab='form'>Is it changing?</a></span></div>")
+    top = (sec("What may be costing you?", "patterns where your decisions go wrong more often", "".join(observation(f, evidence=True) for f in cost))
+           + sec("How do you work?", "habits in how you record and decide: neither good nor bad by themselves", "".join(observation(f, evidence=True) for f in how))
+           + sec("What has changed recently?", "your last few games against the ones before", coach_read(slow) or highlight(slow))
+           + sec("What should you practice?", "the one thing your latest game pointed at", practice))
+    if not found:
+        top = ("<div class='pempty'><b>Nothing has stood out yet</b>Discoveries appear once a pattern is likely real, which takes a "
+               "handful of recorded rapid games.</div>") + top
     fold = lambda t, b: (f"<section class='profile'><details class='fold big'><summary>{t}</summary>{b}</details></section>" if b else "")  # noqa: E731
     more = ((note if parts else "") + fold("Thinking habits: the order of your arrows", order.section(slow) if slow else "")
             + fold("Situations: when your play changes", splits.section(slow) if slow else "")
@@ -818,7 +838,7 @@ loud: the more the review sees, the more it can tell you.</p><div class="cta"><a
             ("profile", "<h1 class='ph sr'>Thinking Profile</h1>" + thinking.panel(slow, srows)),
             ("games", library(rows, loaded, stories, statuses)),
             ("training", training_panel(slow, latest_story, syn)),
-            ("discoveries", discoveries_panel(found, slow, parts, note))]
+            ("discoveries", discoveries_panel(found, slow, parts, note, latest_story))]
     return _panels([(k, body) for k, body in tabs if body])
 
 
@@ -853,7 +873,7 @@ a.ht:hover { border-color:var(--fg2); } .ht .l { font-size:12.5px; color:var(--f
 .trainlink { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; margin:0 0 8px; } .trainlink span { color:var(--fg2); font-size:14px; }
 #live-banner .rv { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; margin:0 0 16px; padding:16px 18px; border-radius:16px;
   background:color-mix(in srgb, var(--accent) 14%, var(--card)); border:1px solid var(--accent); }
-#live-banner .rv > div { flex:1 1 260px; display:grid; gap:2px; } #live-banner .rv small { color:var(--fg2); font-size:13.5px; }
+#live-banner .rv > div { flex:1 1 260px; display:grid; gap:2px; } .rvask { margin:6px 0 0; font-size:13.5px; color:var(--fg2); } .rvask a { font-weight:700; } #live-banner .rv small { color:var(--fg2); font-size:13.5px; }
 @media (max-width:860px) { .hero.train-first { grid-template-columns:1fr; } }
 
 .slownote { margin:0 0 12px; }
@@ -1213,13 +1233,17 @@ JS = """
   const banner = document.getElementById('live-banner');
   if (banner) {
     const u = banner.dataset.user;
-    fetch(`/api/u/${u}/active`, { cache: 'no-store' }).then((r) => r.json()).then(({ active }) => {
+    fetch(`/api/u/${u}/active`, { cache: 'no-store' }).then((r) => r.json()).then(({ active, queue }) => {
       if (!active || !active.length) return;
       const a = active[0], f = a.facts || {};
       const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-      const st = a.state === 'queued' ? 'Waiting for a server' : 'Being reviewed now';
+      const q = queue || {};
+      // while it waits: how many games are ahead and about how long; when the queue is long, what would shorten it
+      const ahead = a.state === 'queued' && q.waiting > 1 ? ` ${q.waiting - 1} game${q.waiting === 2 ? '' : 's'} ahead of yours, about ${q.eta_min} minutes.` : (a.state === 'queued' && q.eta_min ? ` About ${q.eta_min} minutes.` : '');
+      const ask = q.busy && q.donate ? `<p class="rvask">It's busy right now. Thought Coach is free; donations pay for more review servers, which is what shortens this wait. <a href="${esc(q.donate)}" target="_blank" rel="noopener">Chip in</a></p>` : '';
+      const st = (a.state === 'queued' ? 'Waiting for a server.' : 'Being reviewed now.') + ahead;
       banner.innerHTML = `<div class="rv"><span class="dot"></span><div><b>Your game${f.opp ? ' vs ' + esc(f.opp) : ''} is being reviewed.</b>`
-        + `<small>${st}. Your Game Story opens here when it's ready.</small></div>`
+        + `<small>${st} Your Game Story opens here when it's ready.</small>${ask}</div>`
         + `<a class="u-btn go" href="/live?u=${u}&g=${a.game_id}">Watch it come together</a>`
         + `<a class="u-btn" href="/puzzles/">A master puzzle while you wait</a></div>`;
       banner.hidden = false;
@@ -1248,6 +1272,8 @@ CSS += """
 .eyebrow, .peyebrow { text-transform:none !important; letter-spacing:0 !important; font-size:13px !important; }
 .hero .btn.big { max-width:100%; box-sizing:border-box; white-space:normal; text-align:center; justify-content:center; }
 details.fold.big > summary { text-transform:none !important; letter-spacing:0 !important; font-size:15px !important; font-weight:600; color:var(--fg) !important; min-height:36px; }
+.dq { margin:30px 0 0 !important; font-size:clamp(22px, 1.8vw, 28px) !important; } .dq small { display:block; font-size:15px; font-weight:500; color:var(--fg2); }
+.dq + .cards { margin-top:12px; } .dq + .cards > .card:only-child { max-width:920px; }
 .pfgo { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 0; }
 /* big screens: wider rows, larger numbers, and the map and charts allowed to use the room */
 @media (min-width:1500px) { .hplay { max-width:min(560px, calc(46vh / var(--z, 1))); } .hero { gap:40px; padding:32px 40px; } }

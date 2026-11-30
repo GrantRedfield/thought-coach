@@ -793,7 +793,7 @@ FOCUS = {
     "q3": ("Ask: what does my opponent want?", "Question 1, their idea",
            "Before every move, draw one arrow for the move they most want to play."),
     "candidates": ("Find a second candidate", "Question 4, candidates",
-                   "Don't play until you've drawn two different moves for yourself."),
+                   "When there's time and the position isn't forced, draw a second, different move before you choose."),
     "trust": ("Trust your candidates", "Instinct vs calculation",
               "When your first idea looks good, check it once more before switching to something new."),
     "q1": ("Ask: where are the weaknesses?", "Question 2, weaknesses",
@@ -1467,12 +1467,19 @@ def _split_first(text: str) -> tuple[str, str]:
 POSITIVE = {"threat_seen", "weak_found", "worst_named", "worst_freed", "instinct", "tide"}
 
 
+# the master-puzzle set that trains each focus: (category in the puzzle trainer, its name)
+PUZZLES_FOR = {"q3": ("threats", "Opponent's Resources"), "ahead": ("threats", "Opponent's Resources"),
+               "sharp": ("threats", "Opponent's Resources"), "check": ("threats", "Opponent's Resources"),
+               "q3_quiet": ("threats", "Opponent's Resources"), "q1": ("weak", "Positional Weaknesses"),
+               "candidates": ("cands", "Candidate Moves"), "trust": ("cands", "Candidate Moves"), "q2": ("piece", "Piece Improvement")}
+
+
 def _strength(story: dict) -> str | None:
     """One thing that went well in THIS game, for the final card (a story is about its game: patterns across your
     games live on your home page). None when nothing stood out."""
     for b in story.get("beats") or []:
-        if b["kind"] in POSITIVE and not (b["kind"] == "tide" and not b.get("took")):
-            return b["title"]
+        if b["kind"] in POSITIVE and not (b["kind"] == "tide" and not b.get("took")) and "sometimes" not in b["title"]:
+            return b["title"]  # (a mixed result, "sometimes right, sometimes not", is not a strength)
     return None
 
 
@@ -1601,9 +1608,6 @@ def render(story: dict, player: str | None = None) -> str:
             slides.append(("style", f"""<p class='eyebrow'>Your thinking style · beta</p><h2>This game against your usual</h2>
 <div class='srows'>{''.join(rows)}</div>
 {measured}"""))
-    works = (story.get("style_more") or {}).get("style_works")
-    if works and not player:
-        slides.append(("style", _works_slide(works)))
     # (patterns across your games aren't a card here: a story is about its game; they're on your home page)
     lf = story.get("last_focus")
     last = (f"<p class='lastfocus'><span>Last game's focus: <b>{_e(lf['title'])}</b></span>{_link_moves(_e(lf['line']), story)}"
@@ -1612,7 +1616,19 @@ def render(story: dict, player: str | None = None) -> str:
     strength = _strength(story)
     keep = (f"<div class='twocol'><div class='kept good'><p class='k'>One strength</p><p>{_e(strength)}</p></div>"
             f"<div class='kept'><p class='k'>One thing to work on</p><p>{_e(f['title'])}</p></div></div>") if strength else ""
-    practice = ("" if player else "<a class='u-btn go practicenow' href='/training/'>Practice it now</a>")
+    tries = [p for p in (story.get("tries") or [])]
+    back = urllib.parse.quote(game_url(story["id"], story=True), safe="/")
+    cat = PUZZLES_FOR.get(f.get("key"))
+    more = (f"<a class='u-btn' href='/puzzles/#{cat[0]}/1'>Master puzzles: {cat[1]}</a>" if cat else "")
+    if player:
+        practice = ""
+    elif tries:
+        n_ = len(tries)
+        practice = (f"<p class='endgo'><a class='u-btn go practicenow' href='/puzzles/#game/{_e(story['id'])}-{tries[0]}?back={back}'>"
+                    f"Practice this game's {'position' if n_ == 1 else str(n_) + ' positions'}</a>{more}"
+                    "<a class='u-btn' href='/training/'>Today's training</a></p>")
+    else:
+        practice = f"<p class='endgo'><a class='u-btn go practicenow' href='/training/'>Practice it now</a>{more}</p>"
     slides.append(("focus", f"""{last}<p class='eyebrow'>Your focus for the next game · {_e(f['tag'])}</p><h2>{_e(f['title'])}</h2>
 {keep}<p class='habit'>{_e(f['habit'])}</p>{practice}{ui.disclose("Why this focus?", f"<p>{_link_moves(_e(f['why']), story)}{(' ' + _e(f['across'])) if f.get('across') else ''}</p>")}
 {VOICE_HINT if story.get('voice_off') else ''}<div class='end'>{f"<a href='{GUIDE}'>How to show your thinking</a>" if f['key'] == 'input' else ''}<a href='{_e(game_url(story['id']))}'>See the full review</a><a href='https://lichess.org/{_e(story['id'])}{"/black" if story.get("color") == "black" else ""}' target='_blank' rel='noopener'>Analyze on lichess</a><a href='{_e(home_url())}'>All your games</a>
@@ -1758,6 +1774,7 @@ blockquote { margin:0; padding:10px 14px; border-left:3px solid var(--accent); b
   /* big monitors: the card's content scales up, so a story fills the screen it is on */
   @media (min-width:1900px) and (min-height:980px) { .story { max-width:1440px; } .inner { zoom:1.22; } }
   @media (min-width:2400px) and (min-height:1300px) { .story { max-width:1770px; } .inner { zoom:1.5; } }
+  @media (min-width:3000px) and (min-height:1300px) { .story { max-width:2300px; } .inner { zoom:1.72; } }
   .inner:has(> .visual:not(.wide)) { display:grid; grid-template-columns:minmax(0, 1.05fr) minmax(0, 1fr); column-gap:56px;
     align-items:center; align-content:center; }
   .inner:has(> .visual:not(.wide)) > * { grid-column:2; }
@@ -1919,6 +1936,7 @@ blockquote { margin:0; padding:10px 14px; border-left:3px solid var(--accent); b
 .evline span { color:#ffffff8c; }
 .slide .u-more { margin-top:8px; } .slide .u-more > summary { color:#fff; } .slide .u-more > div { color:#ffffffd9; }
 .slide .u-btn { margin-top:12px; } .slide .u-btn:not(.go) { color:#fff; background:#ffffff1f; border-color:#ffffff33; }
+.endgo { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0 0; } .endgo .u-btn { margin:0; }
 .twocol { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:8px 0 12px; }
 .kept { padding:10px 12px; border-radius:12px; background:#ffffff12; } .kept .k { margin:0 0 2px; font-size:12px; text-transform:uppercase;
   letter-spacing:.08em; color:#ffffffb3; } .kept p { margin:0; font-weight:700; } .kept.good { box-shadow:inset 3px 0 0 #51cf66; }
