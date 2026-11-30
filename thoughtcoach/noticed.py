@@ -105,7 +105,7 @@ def _split(key, a, b, title_a, title_b, body, what, bad_high=True, detail="", ba
         return None
     sure = max(p, 1 - p)
     tone = "neutral" if bad_high is None else "caution"
-    how = ("Almost certainly a real difference." if sure >= bayes.VERY else
+    how = ("Very likely a real difference in your games so far." if sure >= bayes.VERY else
            f"{bayes.odds(sure).capitalize()} that the difference is real.")
     return _finding(key, title, f"{body(a, b)} {how}",
                     min(a[1], b[1]), what, sure, tone, detail)

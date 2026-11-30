@@ -30,7 +30,7 @@ def test_a_question_improves_only_with_enough_positions_on_both_sides():
     assert t["q2"]["p"] is None
     page = pt.questions(games)
     assert "Not enough yet" in page and "80% <small>was 30%</small>" in page
-    assert "40 of 50 in your last 5 games, 18 of 60 before" in page and "Almost certainly a real change" in page
+    assert "40 of 50 in your last 5 games, 18 of 60 before" in page and "The evidence for a real change is strong" in page
     assert "considered" not in page  # evidence wording: what was recorded, never what was considered
 
 
@@ -100,7 +100,7 @@ def test_since_your_last_visit_carries_what_the_browser_needs():
     assert "&quot;k&quot;:19,&quot;n&quot;:20" in page  # moves with an arrow or words, per game
     assert "Find a second candidate" in page and "Improving" in page
     assert "What are my candidate moves?" in page and "80%, was 30%" in page and "40 of 50 in your last 5 games" in page
-    assert "games in a row with an arrow or words" in page and "/training/" in page
+    assert "games in a row with an arrow or words" in page and "data-open-tab='form'" in page
     assert "considered" not in page
 
 

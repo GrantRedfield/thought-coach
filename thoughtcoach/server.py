@@ -200,18 +200,15 @@ def list_page(reviews: Reviews, owner: str | None = None) -> str:
         main = "<p>Your games could not be shown right now.</p>"
     busy = any(g["state"] in ("queued", "running") for g in waiting.values())
     refresh = "<meta http-equiv='refresh' content='10'>" if busy else ""
-    guide = f"<a class='nav' href='{questions.GUIDE}'>The four questions</a>"
-    nav = (guide + "<a class='nav' href='https://lichess.org/'>Play on lichess</a>" if not owner else
-           f"{sharing.BUTTON}<a class='nav' href='https://lichess.org/'>Play on lichess</a>"
-           f"<details class='acct'><summary>{html.escape(owner)}</summary><div class='acctm'>"
-           f"<a href='/start'>Setup and settings</a><a href='{questions.GUIDE}'>The four questions</a>"
-           f"<a href='/api/logout'>Sign out</a></div></details>")
+    from . import shell
+
+    banner = f'<div id="live-banner" data-user="{html.escape(owner)}" hidden></div>' if owner else ""
+    body = shell.frame(banner + main, owner, sharing.BUTTON if owner else "", questions.GUIDE)
+    beacon = "<script>try{navigator.sendBeacon('/api/event','profile_view')}catch(e){}</script>" if owner else ""
     return f"""<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="robots" content="noindex">
-<meta name="viewport" content="width=device-width, initial-scale=1">{refresh}<title>Thought Coach</title>
-<link rel="icon" href="/favicon.png">{THEME_HEAD}<style>{LIST_CSS}{profile.CSS}{home.CSS}{sharing.CSS}{badges.CSS}{ui.CSS}</style></head><body>{THEME_BUTTON}
-<main class="wrap"><nav class="topbar"><a class="brand" href="/"><img src="/icon.svg" alt="" width="22" height="22" style="vertical-align:-5px;margin-right:6px">Thought Coach</a><span class="sp"></span>{nav}</nav>
-{f'<div id="live-banner" data-user="{html.escape(owner)}" hidden></div>' if owner else ''}{main}
-</main>{sharing.PANEL if owner else ''}<script>{home.JS}</script>{f"<script>{sharing.JS}</script>" if owner else ''}{"<script>try{navigator.sendBeacon('/api/event','profile_view')}catch(e){}</script>" if owner else ''}</body></html>"""
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">{refresh}<title>Thought Coach</title>
+<link rel="icon" href="/favicon.png">{THEME_HEAD}<style>{LIST_CSS}{profile.CSS}{home.CSS}{sharing.CSS}{badges.CSS}{ui.CSS}{shell.CSS}</style></head><body>{THEME_BUTTON}
+{body}{sharing.PANEL if owner else ''}<script>{home.JS}</script><script>{shell.JS}</script>{f"<script>{sharing.JS}</script>" if owner else ''}{beacon}</body></html>"""
 
 
 class Handler(BaseHTTPRequestHandler):

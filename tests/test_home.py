@@ -31,7 +31,7 @@ def test_latest_game_is_the_hero_with_its_story():
 
 def test_render_without_games_invites_a_first_game():
     page = home.render([], None, {}, {"CCCCCCCC": {"game_id": "CCCCCCCC", "state": "running"}})
-    assert "Your first review is on its way" in page and "Being reviewed right now" in page
+    assert "Discover how you think" in page and "Being reviewed right now" in page
 
 
 def test_form_shows_rating_trend_and_record():

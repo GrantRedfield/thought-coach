@@ -17,7 +17,7 @@ import urllib.parse
 import chess
 import chess.svg
 
-from . import profile
+from . import profile, thinking, styledeep, style, ui
 from .gametype import classify
 from . import bayes, donate, habits, noticed, order, practice, progress_tab as progress, splits, timing, ui
 from .fmt import ACCURACY_EXPLAIN, acc, accuracy, game_url, home_url, went
@@ -227,7 +227,7 @@ def train_hero(last: dict, story: dict | None) -> str:
     <a class="btn play big" href="/training/">Continue training</a>
   </div>
   <a class="lateststory" href="{_e(game_url(last['id'], story=True))}"><span class="eyebrow">Latest game</span>
-    <b>{res} {_e(last['opp'])}</b><span>&#9654; Watch your Game Story again</span></a>
+    <b>{res} {_e(last['opp'])}</b><small>{_e(_latest_line(last, story))}</small><span>&#9654; Watch your Game Story again</span></a>
 </section>"""
 
 
@@ -441,7 +441,7 @@ def focus_state(e: dict) -> tuple[str, str, str]:
     n = round(p * 10)
     if p >= bayes.LIKELY:
         if p >= 0.95:
-            return "up", "working", "Working, and almost certainly a real change, not luck."
+            return "up", "working", "Improving, and the evidence for a real change is strong so far."
         return "up", "working", f"Working. The odds this is a real change, not luck: about {n} in 10."
     if p >= 0.6:
         return "lean", "looks promising", (f"Heading the right way, but not sure yet: about {n} in 10 that it's real. "
@@ -528,8 +528,7 @@ def since_visit(slow: list[dict], srows: list[dict], items: list[dict], story: d
             f"<p class='peyebrow' data-since-head>Since your last visit</p>"
             f"<button type='button' class='sx' aria-label='Hide this summary'>&times;</button>"
             f"<div class='srows'>{''.join(rows)}</div>"
-            f"<p class='sgo'><a class='u-btn go' href='/training/'>Open today's training</a>"
-            f"<a class='u-btn' href='#form' data-open-tab='form'>See your progress</a></p></section>")
+            f"<p class='sgo'><a class='u-btn' href='#form' data-open-tab='form'>See your progress</a></p></section>")
 
 
 def progress_tab(rows: list[dict], srows: list[dict], slow: list[dict], sprof: dict | None, latest_story: dict | None,
@@ -548,27 +547,208 @@ def progress_tab(rows: list[dict], srows: list[dict], slow: list[dict], sprof: d
     current = (latest_story or {}).get("focus") or {}
     earlier = [e for e in items if e["key"] != current.get("key")][:4]
     miles = progress.milestones_html(progress.milestones(slow, srows, items))
-    trail = progress.style_trail(slow, srows)
-    cols = f"<div class='pcols{'' if trail and miles else ' one'}'>{trail}{miles}</div>" if trail or miles else ""
-    return (note + progress.fingerprint(slow) + focus_lead(items, latest_story) + progress.questions(slow) + cols
+    head = ("<h1 class='ph'>Progress</h1><p class='ps'>Whether the way you decide is changing, game by game. How you "
+            "think is on your <a href='#profile' data-open-tab='profile'>Thinking Profile</a>.</p>")
+    return (head + note + focus_lead(items, latest_story) + progress.questions(slow) + miles
             + fold("Rating, accuracy and results", form(srows, sprof))
-            + fold("Your thinking style in detail", style_print(slow))
             + fold("Your best game as a template", noticed.best_game(slow, srows))
             + fold("Earlier focuses", f"<p class='cap'>Games before each focus against the games since.</p><div class='fgrid'>"
                    f"{''.join(_focus_card(e) for e in earlier)}</div>" if earlier else "")
             + fold("Every game at a glance", chart))
 
 
+def _latest_line(last: dict, story: dict | None) -> str:
+    """One line about the latest game for its small card: accuracy and the story's headline."""
+    s = story or {}
+    beats = s.get("beats") or []
+    head = f"It came down to {s['decided_by']}" if s.get("decided_by") else (beats[0]["title"] if beats else "")
+    bits = [f"{acc(last['acc'])} accuracy" if last.get("acc") is not None else "", head]
+    return " · ".join(b for b in bits if b)
+
+
+def _versus(rows: list[tuple[str, int, int]], good: int | None = None) -> str:
+    """Two or three rates as bars: (label, k, n). `good`: the row to colour as the better one, if one is."""
+    top = max([k / n for _, k, n in rows if n] + [0.05])
+    out = ""
+    for i, (label, k, n) in enumerate(rows):
+        r = k / n if n else None
+        cls = "good" if good == i else "hi" if good is None and r is not None and r == top and len(rows) > 1 else ""
+        out += (f"<div class='r'><span class='l'>{_e(label)}</span><span class='v'>{'–' if r is None else f'{r:.0%}'}"
+                f"<small>{k} of {n}</small></span><span class='t'><i class='{cls}' style='width:{0 if r is None else max(2, r / top * 100):.0f}%'></i></span></div>")
+    return f"<div class='vs'>{out}</div>"
+
+
+def highlight(slow: list[dict]) -> str:
+    """Home: the one question that clearly moved in your recent games, or a plain "nothing moved" (never a made-up trend)."""
+    if len(slow) < 2:
+        return ""
+    trends = progress.question_trends(slow)
+    m = progress.moved(trends)
+    link = "<span class='links'><a href='#form' data-open-tab='form'>See your progress</a></span>"
+    if not m:
+        if not any(t["p"] is not None for t in trends):
+            return ""
+        return ("<div class='card'><p class='k'>Recent progress</p><h3>No clear change lately</h3><p class='b'>The four questions "
+                f"are about where they were in the games before. That is a finding too: nothing is slipping.</p>{link}</div>")
+    (ka, na), (kb, nb) = m["recent"], m["before"]
+    up = ka * nb > kb * na
+    _, _, words = progress.change(m["p"], m["limited"])
+    return (f"<div class='card'><p class='k'>Recent progress · {'up' if up else 'down'} in your last {m['games']} games</p><h3>{_e(m['title'])}</h3>"
+            + _versus([("The games before", kb, nb), (f"Your last {m['games']} games", ka, na)], good=1 if up else None)
+            + f"<p class='b'>{_e(m['label'].capitalize())}. {_e(words)}</p>{link}</div>")
+
+
+def observation(f: dict | None, more: int = 0) -> str:
+    """A discovery as a card: the headline, the comparison as bars when the sentence carries two rates, how much it
+    rests on, and what to do about it."""
+    if not f:
+        return ""
+    import re
+
+    body = re.sub(r"\s*(Almost certainly a real difference\.|[A-Z][^.]*that the difference is real\.)\s*$", "", f["body"])
+    parts = [x.strip() for x in re.split(r";\s*", body)]
+    found = [(x, re.search(r"(\d+) of (\d+) \(\d+%\)", x)) for x in parts]
+    bars = ""
+    if len(found) == 2 and all(m for _, m in found):
+        rows = []
+        for text, m in found:
+            label = text[: m.start()].strip(" ,:").rstrip(",") or text[m.end():].strip(" ,.")
+            rows.append((label[:1].upper() + label[1:], int(m.group(1)), int(m.group(2))))
+        bars = _versus(rows)
+    text = "" if bars else f"<p class='b'>{_e(body)}</p>"
+    sure = "Very likely a real difference in your games so far" if f["p"] >= 0.95 else "Likely a real difference in your games so far"
+    act = ""
+    if f.get("detail"):
+        d = f["detail"]
+        tip = d.split("What helps either way:")[-1].strip() if "What helps either way:" in d else ""
+        note = d.split("What helps either way:")[0].strip() if tip else d
+        act = (f"<p class='act'><b>Try:</b> {_e(tip[:1].upper() + tip[1:])}</p>" if tip else "") + f"<p class='b fine'>{_e(note)}</p>"
+    links = (f"<span class='links'><a href='#discoveries' data-open-tab='discoveries'>"
+             f"{'All ' + str(more) + ' discoveries' if more > 1 else 'See the evidence'}</a></span>" if more else "")
+    return (f"<div class='card disc {f['tone']}'><p class='k'>Coach's observation</p><h3>{_e(f['title'])}</h3>{bars}{text}"
+            f"{ui.evidence(f['n'], f['what'])}<p class='b fine'>{sure}, not proof of a cause.</p>{act}{links}</div>")
+
+
+STYLE_NAME = {v[1]: v[0] for v in style.STYLES.values()}
+
+
+def library(rows: list[dict], loaded: list[dict], stories: dict[str, dict], statuses: dict[str, dict]) -> str:
+    """Games: the latest one up front, then every game as a list you can search, filter and sort."""
+    by = {g["id"]: g for g in loaded}
+    pending = cards([], statuses)
+    head = "<h1 class='ph'>Games</h1><p class='ps'>Every reviewed game: its story, its full review, and the positions to practice.</p>"
+    if not rows:
+        return head + (f"<div class='grid'>{pending}</div>" if pending else "<div class='pempty'><b>No games yet</b>Play on lichess with the extension on.</div>")
+    last = rows[-1]
+    s = stories.get(last["id"]) or {}
+    res = {"won": "You beat", "lost": "You lost to", "draw": "You drew with"}[last["outcome"]]
+    st = styledeep.game_style(by[last["id"]]["report"]) if last["id"] in by else None
+    chip = (f"<span class='gst' style='--qc:{STYLE_COLOR[st]}'>{STYLE_NAME[st]}</span>" if st else "")
+    bits = " · ".join(x for x in (_e(last["date"] or ""), _e(human_tc(last["tc"])), f"you had {last['color']}",
+                                   f"{acc(last['acc'])} accuracy" if last.get("acc") is not None else "",
+                                   f"{last['costly']} costly decision{'s' * (last['costly'] != 1)}") if x)
+    beats = s.get("beats") or []
+    insight = f"It came down to one move: {s['decided_by']}" if s.get("decided_by") else (beats[0]["title"] if beats else "")
+    feature = (f"<section class='card lib-top'><p class='k'>Your latest game</p><h3>{res} {_e(last['opp'])}"
+               f"{' (' + _e(last['opp_elo']) + ')' if last.get('opp_elo') else ''} {chip}</h3><p class='b'>{bits}</p>"
+               + (f"<p class='act'>{_e(insight)}</p>" if insight else "")
+               + f"<p class='lib-go'><a class='u-btn go' href='{_e(game_url(last['id'], story=True))}'>&#9654; Game Story</a>"
+               f"<a class='u-btn' href='{_e(game_url(last['id']))}'>Full review</a>"
+               f"<a class='u-btn' href='/puzzles/#mine/1'>Practice positions</a></p></section>")
+    out = []
+    for r in reversed(rows):
+        g = by.get(r["id"])
+        st = styledeep.game_style(g["report"]) if g else None
+        speed = "slow" if g and profile.serious(g) else "fast"
+        letter = {"won": "W", "lost": "L", "draw": "D"}[r["outcome"]]
+        stc = f"<span class='gst' style='--qc:{STYLE_COLOR[st]}'>{STYLE_NAME[st]}</span>" if st else "<span class='gst none'>–</span>"
+        a = r.get("acc")
+        out.append(
+            f"<div class='grow {r['outcome']}' data-res='{r['outcome']}' data-color='{r['color']}' data-speed='{speed}' data-style='{st or ''}' "
+            f"data-acc='{'' if a is None else round(a * 100, 1)}' data-costly='{r['costly']}' data-date='{_e(r['date'] or '')}' data-opp='{_e((r['opp'] or '').lower())}'>"
+            f"<a class='gmain' href='{_e(game_url(r['id']))}'><span class='res'>{letter}</span>"
+            f"<span class='who'><b>{_e(r['opp'])}</b><small>{_e(r['date'] or '')} · {_e(human_tc(r['tc']))} · {r['color']}</small></span>"
+            f"{stc}<span class='num'><b>{acc(a) if a is not None else '–'}</b><small>accuracy</small></span>"
+            f"<span class='num'><b>{r['costly']}</b><small>costly</small></span></a>"
+            f"<a class='gstory' href='{_e(game_url(r['id'], story=True))}' aria-label='Game Story vs {_e(r['opp'])}'>&#9654;<span> Story</span></a></div>")
+    sel = lambda key, label, opts: (f"<label>{label}<select data-lib='{key}'>"  # noqa: E731
+                                    + "".join(f"<option value='{v}'>{t}</option>" for v, t in opts) + "</select></label>")
+    filters = (sel("res", "Result", [("", "All"), ("won", "Won"), ("draw", "Drawn"), ("lost", "Lost")])
+               + sel("color", "Colour", [("", "Both"), ("white", "White"), ("black", "Black")])
+               + sel("speed", "Speed", [("", "All"), ("slow", "Rapid and classical"), ("fast", "Blitz")])
+               + sel("style", "Thinking style", [("", "Any")] + [(k, STYLE_NAME[k]) for k in ("gu", "sv", "hu", "cr")])
+               + sel("sort", "Sort by", [("date", "Most recent"), ("acc", "Highest accuracy"), ("costly", "Most costly decisions")]))
+    return (head + feature + (f"<div class='grid'>{pending}</div>" if pending else "")
+            + f"<section class='lib' aria-label='Game history'><div class='lib-bar'><input type='search' data-lib='q' placeholder='Search by opponent' "
+            f"aria-label='Search by opponent'><details class='lib-f'><summary>Filter and sort</summary><div class='lib-fs'>{filters}"
+            f"<button type='button' class='u-btn' data-lib-reset>Clear</button></div></details><span class='lib-n' data-lib-count>{len(rows)} games</span></div>"
+            f"<div class='lib-list'>{''.join(out)}</div><p class='pempty' data-lib-none hidden><b>No games match</b>Clear the filters to see them all.</p></section>")
+
+
+def training_panel(slow: list[dict], latest_story: dict | None, syn: dict | None) -> str:
+    """Training: today's session first; the library one tap away; your own positions folded underneath."""
+    focus = (latest_story or {}).get("focus") or {}
+    title = _e(focus.get("title") or "Positions from your games")
+    habit = f"<p class='b'>{_e(focus['habit'])}</p>" if focus.get("habit") else ""
+    lead = (f"<section class='card tr-lead'><div class='u-ring action' data-train-ring style='--p:0; --s:132px' role='img' aria-label='Today&#39;s session'>"
+            f"<span><b>0<small>/5</small></b><i>today</i></span></div><div><p class='k'>Your current focus</p><h3>{title}</h3>{habit}"
+            f"<p class='b' data-train-progress>Today's personalized session: 5 positions, about 10 minutes.</p>"
+            f"<p><a class='u-btn go' href='/training/' data-train-go>Start session</a></p>"
+            f"<p class='b fine'>The session is as long as you make it: stop after one position or keep going.</p></div></section>")
+    tile = lambda href, k, h, b: (f"<a class='card' href='{href}'><p class='k'>{k}</p><h3>{h}</h3><p class='b'>{b}</p><span class='go'>Open</span></a>")  # noqa: E731
+    lib = ("<div class='cards'>"
+           + tile("/training/", "Due for review", "<span data-train-due>Your review queue</span>", "Positions you have tried before, back when they are due.")
+           + tile("/puzzles/#mine/1", "My Mistakes", "Positions from your own games", "Where your thinking slipped, on the board again.")
+           + tile("/puzzles/", "Master Puzzles", "Think first, then compare", "Draw their idea and your candidates, then see what a master considered.")
+           + "</div>")
+    flex = ""
+    if syn and syn.get("best"):
+        flex = (f"<section class='card tr-flex' style='border-left:5px solid {STYLE_COLOR[syn['best']]}'><p class='k'>A different approach to practice</p>"
+                f"<h3>{_e(syn['try'])}</h3><p class='b'>{_e(syn['text'])} An early pattern, worth trying on a few positions.</p>"
+                "<span class='links'><a href='/puzzles/'>Try it on a master puzzle</a><a href='#profile' data-open-tab='profile'>Why this?</a></span></section>")
+    own = practice.section(slow, focus.get("key")) if slow else ""
+    own = (f"<section class='profile'><details class='fold big'><summary>Positions from your own games, as questions</summary>{own}</details></section>" if own else "")
+    return ("<h1 class='ph'>Training</h1><p class='ps'>Practice what your own games say you need. Finishing exercises is not the "
+            "proof: whether it helps shows in your next games, under Progress.</p>" + lead + flex + lib + own)
+
+
+def discoveries_panel(found: list[dict], slow: list[dict], parts: dict, note: str) -> str:
+    """Discoveries: what the analysis turned up, strongest first, each with its evidence; the detail folded below."""
+    head = ("<h1 class='ph'>Discoveries</h1><p class='ps'>Patterns across your rapid and classical games. Each one is an "
+            "association in what you recorded, with how much it rests on: a thing to look into, not a verdict.</p>")
+    top = "".join(observation(f) for f in found)
+    top = f"<div class='cards'>{top}</div>" if top else ("<div class='pempty'><b>Nothing has stood out yet</b>Discoveries appear once a "
+                                                         "pattern is likely real, which takes a handful of recorded rapid games.</div>")
+    fold = lambda t, b: (f"<section class='profile'><details class='fold big'><summary>{t}</summary>{b}</details></section>" if b else "")  # noqa: E731
+    more = ((note if parts else "") + fold("Thinking habits: the order of your arrows", order.section(slow) if slow else "")
+            + fold("Situations: when your play changes", splits.section(slow) if slow else "")
+            + fold("Your numbers across games", parts.get("summary", "") + parts.get("charts", ""))
+            + fold("The four questions", parts.get("questions", "")) + fold("Your voice and your play", parts.get("voice", "")))
+    return head + top + ("<h2 class='tp-h'>Explore further<small>the detail behind the discoveries</small></h2>" + more if more else "")
+
+
+EMPTY = {"form": ("Your progress starts with your first rapid game", "It is measured on rapid and classical games (10+0 or slower)."),
+         "profile": ("Your Thinking Profile starts with your first rapid game", "It is built from the arrows you draw and the order you draw them in."),
+         "games": ("No games yet", "Play on lichess with the extension on: the review arrives about five minutes after the game."),
+         "training": ("Training starts with your first review", "Until then, master puzzles are ready."),
+         "discoveries": ("Nothing to discover yet", "Patterns appear after a handful of recorded rapid games.")}
+
+
+def _panels(tabs: list[tuple[str, str]]) -> str:
+    return "".join(f"<div class='panel' role='tabpanel' data-panel='{k}'{'' if k == 'home' else ' hidden'}>{body}</div>" for k, body in tabs)
+
+
 def render(loaded: list[dict], prof: dict | None, stories: dict[str, dict], statuses: dict[str, dict]) -> str:
     rows = facts(loaded, prof) if prof else []
     if not rows:
         waiting = cards([], statuses)
-        return f"""<section class="hero empty"><div class="htext"><p class="eyebrow">Thought Coach</p>
-<h1>Your first review is on its way</h1><p class="headline">Play a game on lichess with the extension on: about five
+        first = f"""<section class="hero empty"><div class="htext"><p class="eyebrow">Welcome to Thought Coach</p>
+<h1>Discover how you think</h1><p class="headline">Play a game on lichess with the extension on: about five
 minutes after it ends, its story shows up here. Draw an arrow for each move you consider and think out
-loud: the more the review sees, the more it can tell you.</p><div class="cta"><a class="btn play" href="https://lichess.org/">Play on lichess</a>
-<a class="btn ghost" href="https://thoughtcoach.org/play">Tips for your first games</a>
-<a class="btn ghost" href="/puzzles/">Meanwhile: thinking puzzles</a></div></div></section>{f"<div class='grid'>{waiting}</div>" if waiting else ''}"""
+loud: the more the review sees, the more it can tell you.</p><div class="cta"><a class="btn play" href="https://lichess.org/">Record your first game</a>
+<a class="btn ghost" href="/puzzles/">Try a Master Puzzle</a>
+<a class="btn ghost" href="/sample/">Explore a sample review</a></div></div></section>{f"<div class='grid'>{waiting}</div>" if waiting else ''}"""
+        return _panels([("home", first)] + [(k, f"<div class='pempty'><b>{t}</b>{b}</div>") for k, (t, b) in EMPTY.items()])
     last = rows[-1]
     before = [r for r in rows[:-1] if r["moves"] and r.get("acc") is not None]
     # Progress and patterns count rapid and slower games only: in blitz the arrows and words mostly stop.
@@ -586,33 +766,27 @@ loud: the more the review sees, the more it can tell you.</p><div class="cta"><a
     avg = ((statistics.mean(r["per_move"] for r in before), statistics.mean(r["acc"] for r in before)) if before else None)
     items = habits.compute(slow, stories) if slow else []
     found = noticed.findings(slow) if len(slow) >= 2 else []
-    home_panel = ((since_visit(slow, srows, items, latest_story) if slow else "") + noticed.card(found)
-                  + f"<div class='adapt' data-latest='{_e(last['id'])}'>"
+    sty = style.profile(slow) if slow else {}
+    syn = None
+    if slow and all(sty.get(ax, {}).get("n") for ax in style.AXES):
+        syn = styledeep.synthesis(sty, styledeep.by_decision(styledeep.decisions(slow)))
+    # Home: what to do next, then three things worth knowing, then the week (never the other way round)
+    trio = thinking.preview(sty) + highlight(slow) + observation(found[0] if found else None, more=len(found))
+    home_panel = (f"<div class='adapt' data-latest='{_e(last['id'])}'>"
                   f"<div data-state='unread'>{hero(last, latest_story, avg, rows[:-1])}</div>"
                   f"<div data-state='reviewed' hidden>{train_hero(last, latest_story)}</div></div>"
-                  + tiles_row(rows, latest_story, items) + donate.card(len(rows)))
-    training = (practice.section(slow, ((latest_story or {}).get("focus") or {}).get("key")) if slow else "") + (
-        (note if parts else "") + noticed.section(found) + parts.get("summary", "") + (order.section(slow) if slow else "")
-        + (splits.section(slow) if slow else "") + parts.get("charts", "")
-        + "".join(f"<section class='profile'><details class='fold big'><summary>{t}</summary>{parts[k]}</details></section>"
-                  for k, t in (("questions", "The four questions"), ("voice", "Your voice and your play")) if parts.get(k)))
-    if training:
-        training = ("<p class='trainlink'><a class='u-btn go' href='/training/'>Open today's training</a> "
-                    "<span>Your patterns below, and positions from your games to practice.</span></p>" + training)
-    tabs = [("home", "Home", home_panel),
-            ("form", "Progress", progress_tab(rows, srows, slow, sprof, latest_story, items, note)),
-            ("games", f"Games<small>{len(rows)}</small>", f"<section><div class='grid'>{cards(rows, statuses)}</div></section>"),
-            ("training", "Training", training)]
-    tabs = [t for t in tabs if t[2]]
-    nav = "".join(f"<button type='button' role='tab' class='tab' data-tab='{k}' "
-                  f"aria-selected='{'true' if k == 'home' else 'false'}'>{label}</button>" for k, label, _ in tabs)
-    panels = "".join(f"<div class='panel' role='tabpanel' data-panel='{k}'{'' if k == 'home' else ' hidden'}>{html_}</div>"
-                     for k, _, html_ in tabs)
-    return f"""<nav class="hometabs" role="tablist" aria-label="Your home page">{nav}</nav>
-{panels}"""
+                  + (f"<div class='cards'>{trio}</div>" if trio else "")
+                  + (since_visit(slow, srows, items, latest_story) if slow else "") + donate.card(len(rows)))
+    tabs = [("home", home_panel),
+            ("form", progress_tab(rows, srows, slow, sprof, latest_story, items, note)),
+            ("profile", "<h1 class='ph sr'>Thinking Profile</h1>" + thinking.panel(slow, srows)),
+            ("games", library(rows, loaded, stories, statuses)),
+            ("training", training_panel(slow, latest_story, syn)),
+            ("discoveries", discoveries_panel(found, slow, parts, note))]
+    return _panels([(k, body) for k, body in tabs if body])
 
 
-CSS = bayes.RANGE_CSS + practice.CSS + splits.CSS + donate.CSS + order.CSS + progress.CSS + noticed.CSS + """
+CSS = bayes.RANGE_CSS + practice.CSS + splits.CSS + donate.CSS + order.CSS + progress.CSS + noticed.CSS + thinking.CSS + """
 [hidden] { display:none !important; }
 .stylefp h2 small { font-size:12px; font-weight:600; color:var(--muted); letter-spacing:.04em; text-transform:uppercase; }
 .stylefp .fp { margin:14px 0 0; max-width:560px; }
@@ -703,7 +877,7 @@ details.fold.big .profile h2 { margin-top:8px; }
   background:var(--card); border:1px solid var(--line); box-shadow:0 12px 30px -10px rgba(0,0,0,.6); }
 .acctm a { color:var(--fg); text-decoration:none; padding:10px 12px; border-radius:8px; font-size:14px; } .acctm a:hover { background:var(--line); }
 
-section h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--fg2); margin:34px 0 10px; font-weight:600; }
+section h2 { font-size:19px; color:var(--fg); margin:30px 0 8px; font-weight:700; line-height:1.25; }
 .cap { color:var(--muted); font-size:13px; margin:-4px 0 10px; }
 
 #live-banner > a { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:0 0 16px; padding:14px 18px; border-radius:14px;
@@ -861,22 +1035,51 @@ svg.games line, svg.games polyline { vector-effect:non-scaling-stroke; } .games 
 
 JS = """
 (() => {
-  // Home page tabs: one section at a time; the address remembers which (#games...).
-  const tabs = [...document.querySelectorAll('.hometabs .tab')], panels = [...document.querySelectorAll('.panel')];
+  // The destinations: one at a time. The same buttons sit in the sidebar and in the phone's bottom bar; the
+  // address remembers which is open (#games...), and the old tab names still work.
+  const tabs = [...document.querySelectorAll('.tab[data-tab]')], panels = [...document.querySelectorAll('.panel')];
   const open = (k, push) => {
-    k = { story: 'home', practice: 'training', patterns: 'training' }[k] || k;  // the old tab names still open
-    if (!tabs.some(t => t.dataset.tab === k)) k = 'home';
+    k = (k || '').split('?')[0];
+    k = { story: 'home', practice: 'training', patterns: 'discoveries', progress: 'form', style: 'profile', noticed: 'discoveries' }[k] || k;
+    if (!panels.some(p => p.dataset.panel === k)) k = 'home';
     tabs.forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === k)));
     panels.forEach(p => { p.hidden = p.dataset.panel !== k; });
     if (push) history.replaceState(null, '', k === 'home' ? location.pathname : '#' + k);
   };
-  tabs.forEach(t => t.addEventListener('click', () => open(t.dataset.tab, true)));
-  document.querySelector('.hometabs')?.addEventListener('keydown', (e) => {
-    const i = tabs.findIndex(t => t.getAttribute('aria-selected') === 'true');
-    const j = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : null;
-    if (j === null || !tabs[(j + tabs.length) % tabs.length]) return;
-    const t = tabs[(j + tabs.length) % tabs.length]; t.focus(); open(t.dataset.tab, true);
-  });
+  tabs.forEach(t => t.addEventListener('click', () => { open(t.dataset.tab, true); scrollTo(0, 0); }));
+  document.querySelectorAll('[role=tablist]').forEach((list) => list.addEventListener('keydown', (e) => {
+    const mine = [...list.querySelectorAll('.tab[data-tab]')], i = mine.findIndex(t => t.getAttribute('aria-selected') === 'true');
+    const step = ['ArrowRight', 'ArrowDown'].includes(e.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(e.key) ? -1 : 0;
+    if (!step || !mine.length) return;
+    e.preventDefault();
+    const t = mine[(Math.max(0, i) + step + mine.length) % mine.length]; t.focus(); open(t.dataset.tab, true);
+  }));
+  addEventListener('hashchange', () => open(location.hash.slice(1) || 'home', false));
+  // The games library: search, filter and sort in place.
+  const lib = document.querySelector('.lib');
+  if (lib) {
+    const list = lib.querySelector('.lib-list'), rows = [...list.children], ctl = {};
+    lib.querySelectorAll('[data-lib]').forEach((c) => { ctl[c.dataset.lib] = c; });
+    const apply = () => {
+      const q = ctl.q.value.trim().toLowerCase();
+      let shown = 0;
+      rows.forEach((r) => {
+        const ok = (!q || r.dataset.opp.includes(q)) && ['res', 'color', 'speed', 'style'].every(k => !ctl[k].value || r.dataset[k] === ctl[k].value);
+        r.hidden = !ok; shown += ok;
+      });
+      const key = ctl.sort.value, num = (r) => parseFloat(r.dataset[key]) || 0;
+      [...rows].sort((a, b) => key === 'date' ? rows.indexOf(a) - rows.indexOf(b) : num(b) - num(a)).forEach(r => list.appendChild(r));
+      lib.querySelector('[data-lib-count]').textContent = shown === rows.length ? `${rows.length} games` : `${shown} of ${rows.length} games`;
+      lib.querySelector('[data-lib-none]').hidden = shown > 0;
+      const on = ['res', 'color', 'speed', 'style'].filter(k => ctl[k].value).length + (key !== 'date');
+      lib.querySelector('.lib-f > summary').textContent = on ? `Filter and sort (${on} on)` : 'Filter and sort';
+    };
+    Object.values(ctl).forEach(c => c.addEventListener('input', apply));
+    lib.querySelector('[data-lib-reset]').addEventListener('click', () => { Object.values(ctl).forEach((c) => { c.value = c.dataset.lib === 'sort' ? 'date' : ''; }); apply(); });
+    window.tcLib = (set) => { Object.entries(set).forEach(([k, v]) => { if (ctl[k]) ctl[k].value = v; }); lib.querySelector('.lib-f').open = true; apply(); };
+  }
+  const proxy = document.querySelector('[data-share-proxy]');
+  if (proxy) proxy.addEventListener('click', () => { const b = document.querySelector('[data-share]'); if (b) b.click(); proxy.closest('details').open = false; });
   if (tabs.length) open(location.hash.slice(1) || 'home', false);
   // The home tab adapts: your latest story leads until you've opened it (this browser remembers which you
   // have), then your next training does.
@@ -893,6 +1096,8 @@ JS = """
   // A first visit gets the last 7 days. The summary stays for the rest of this browser session.
   document.querySelectorAll('[data-open-tab]').forEach(a => a.addEventListener('click', (e) => {
     e.preventDefault(); open(a.dataset.openTab, true); scrollTo(0, 0);
+    if (a.dataset.gameStyle) window.tcLib && window.tcLib({ style: a.dataset.gameStyle });
+    const m = a.closest('details.mmenu'); if (m) m.open = false;
   }));
   const since = document.querySelector('.since');
   if (since) {
@@ -935,6 +1140,10 @@ JS = """
     const done = (t.attempts || []).filter(a => (a.t || 0) * 1000 >= day.getTime()).length;
     const due = (t.due || []).length, goal = 5;
     if (tc) tc.textContent = done >= goal ? `${done} done ✓` : `${done} of ${goal}`;
+    document.querySelectorAll('[data-train-ring]').forEach((r) => { r.style.setProperty('--p', Math.min(100, Math.round(done / goal * 100)));
+      r.querySelector('b').innerHTML = `${done}<small>/${goal}</small>`; r.setAttribute('aria-label', `Today's session: ${done} of ${goal} positions done`); });
+    document.querySelectorAll('[data-train-due]').forEach((x) => { x.textContent = due ? `${due} due` : 'None due'; });
+    document.querySelectorAll('[data-train-go]').forEach((x) => { x.textContent = done >= goal ? 'Keep practicing' : done ? 'Continue session' : 'Start session'; });
     if (tp) tp.textContent = done >= goal ? `Today's training done (${done} positions).` + (due ? ` ${due} due for review.` : '')
       : `${goal - done} position${goal - done === 1 ? '' : 's'} left in today's session` + (due ? ` · ${due} due for review` : '') + '.';
   }).catch(() => {});
@@ -983,4 +1192,43 @@ JS = """
 })();
 """
 
-JS += donate.JS + noticed.JS
+JS += donate.JS + noticed.JS + thinking.JS
+
+CSS += """
+/* ---- the redesign: one column of meaning per destination, no outcome-coloured page */
+.hero.won, .hero.lost, .hero.draw { --glow:#e8590c; }
+.panel[data-panel]:not([hidden]) { display:block !important; }
+.ph.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+.eyebrow, .peyebrow { text-transform:none !important; letter-spacing:0 !important; font-size:13px !important; }
+.hero .btn.big { max-width:100%; box-sizing:border-box; white-space:normal; text-align:center; justify-content:center; }
+details.fold.big > summary { text-transform:none !important; letter-spacing:0 !important; font-size:15px !important; font-weight:600; color:var(--fg) !important; min-height:36px; }
+.card .fine { font-size:13px; color:var(--muted); margin:6px 0 0; } .card.disc { border-left:5px solid var(--tone, var(--c-neutral)); }
+.card.disc.caution { --tone:var(--c-caution); } .card.disc.neutral { --tone:var(--c-neutral); }
+.lateststory small { color:var(--fg2); font-size:13.5px; }
+.since { margin-top:16px !important; }
+/* games library */
+.lib-top h3 { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; } .lib-go { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 0; }
+.gst { display:inline-block; font-size:12px; font-weight:800; padding:3px 10px; border-radius:999px; color:var(--qc); background:color-mix(in srgb, var(--qc) 16%, transparent); white-space:nowrap; }
+.gst.none { color:var(--muted); background:none; } .gmain .gst { justify-self:start; }
+.lib { margin-top:18px; } .lib-bar { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-start; margin:0 0 10px; }
+.lib-bar input[type=search] { flex:1 1 220px; font:inherit; padding:10px 14px; border-radius:12px; border:1px solid var(--line); background:var(--card); color:var(--fg); min-height:44px; box-sizing:border-box; }
+.lib-f { flex:0 1 auto; } .lib-f > summary { list-style:none; cursor:pointer; padding:10px 14px; border-radius:12px; border:1px solid var(--line); background:var(--card);
+  font-weight:600; font-size:14.5px; min-height:44px; box-sizing:border-box; display:flex; align-items:center; } .lib-f > summary::-webkit-details-marker { display:none; }
+.lib-f[open] { flex:1 1 100%; } .lib-fs { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; margin:10px 0 0; padding:14px; border-radius:14px; background:var(--card); border:1px solid var(--line); }
+.lib-fs label { display:grid; gap:4px; font-size:12.5px; color:var(--fg2); font-weight:600; }
+.lib-fs select { font:inherit; padding:9px 10px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--fg); min-height:44px; }
+.lib-n { margin-left:auto; align-self:center; font-size:13.5px; color:var(--muted); }
+.lib-list { display:grid; gap:6px; } .grow { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:6px; }
+.gmain { display:grid; grid-template-columns:34px minmax(0, 1fr) 96px 78px 62px; gap:12px; align-items:center; padding:10px 14px; border-radius:14px; background:var(--card);
+  border:1px solid var(--line); color:var(--fg); text-decoration:none; min-height:56px; box-sizing:border-box; } .gmain:hover, .gstory:hover { border-color:var(--fg2); }
+.gmain .res { width:30px; height:30px; border-radius:9px; display:grid; place-items:center; font-weight:800; font-size:14px; background:color-mix(in srgb, var(--c-neutral) 26%, transparent); }
+.grow.won .res { background:color-mix(in srgb, var(--c-good) 30%, transparent); color:#b2f2bb; } .grow.lost .res { background:color-mix(in srgb, var(--c-bad) 26%, transparent); color:#ffc9c9; }
+.gmain .who { display:grid; min-width:0; } .gmain .who b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .gmain small { font-size:12px; color:var(--muted); font-weight:500; }
+.gmain .num { display:grid; text-align:right; font-variant-numeric:tabular-nums; }
+.gstory { display:flex; align-items:center; padding:0 16px; border-radius:14px; background:var(--card); border:1px solid var(--line); color:var(--c-action); font-weight:700; text-decoration:none; font-size:14px; }
+@media (max-width:700px) { .gmain { grid-template-columns:30px minmax(0, 1fr) auto; gap:10px; padding:10px 12px; } .gmain .gst { display:none; } .gmain .num:last-child { display:none; }
+  .gstory span { display:none; } .gstory { padding:0 14px; } .lib-n { flex-basis:100%; margin:0; } }
+/* training */
+.card.tr-lead { display:grid; grid-template-columns:auto minmax(0, 1fr); gap:22px; align-items:center; } .tr-lead h3 { font-size:clamp(22px, 3vw, 30px); }
+.tr-flex { margin-top:14px; } @media (max-width:600px) { .card.tr-lead { grid-template-columns:1fr; justify-items:start; } }
+"""

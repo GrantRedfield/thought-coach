@@ -67,7 +67,7 @@ def change(p: float | None, limited: bool = False) -> tuple[str, str, str]:
         if limited:
             return "good", "▲ Promising trend", f"Up, on few positions so far: {odds} that it's a real change."
         if p >= bayes.VERY:
-            return "good", "▲ Improving", "Almost certainly a real change, not luck."
+            return "good", "▲ Improving", "The evidence for a real change is strong so far."
         return "good", "▲ Improving", f"Probably a real change: {odds}."
     if p >= 0.6:
         return "good", "▲ Promising trend", f"Heading up, but not sure yet: {odds} that it's real."
