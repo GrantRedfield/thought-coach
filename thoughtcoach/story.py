@@ -50,7 +50,7 @@ ACCENT = {  # card background accents, by kind
     "try": "#15781b",
     "intro": "#2a78d6", "masters": "#5f3dc4", "turning": "#d9480f", "trust": "#e8590c", "threat": "#c92a2a", "threat_seen": "#2b8a3e", "threat_late": "#c92a2a",
     "weak_made": "#e67700", "weak_found": "#2b8a3e", "weak_missed": "#e67700", "worst": "#7048e8",
-    "worst_named": "#2b8a3e", "insight": "#0c8599", "strike": "#f08c00", "decided": "#c92a2a", "clock": "#495057",
+    "worst_named": "#2b8a3e", "worst_freed": "#2b8a3e", "insight": "#0c8599", "strike": "#f08c00", "decided": "#c92a2a", "clock": "#495057",
     "result": "#343a40", "focus": "#2f9e44", "tide": "#1098ad", "gave_up": "#862e9c", "instinct": "#1c7ed6",
     "inner": "#5f3dc4", "voice": "#0b7285", "truths": "#5c7cfa", "style": "#1098ad", "caught": "#e8590c", "rosy": "#d9480f", "worry_held": "#e67700", "gloomy": "#1971c2", "pattern": "#9c36b5",
 }
@@ -435,16 +435,55 @@ def worst_piece(c: Ctx) -> list[dict]:
         plan = f" The engine brings it to life: {line}." if line else ""
         frames = line_frames(board, line, sq) if line else None
         if w.get("you") == "named":
-            out.append(_beat("worst_named", m["ply"], 0.5, f"Question 4, least active piece · move {m['move_number']}",
+            out.append(_beat("worst_named", m["ply"], 0.5, f"Question 3, least active piece · move {m['move_number']}",
                              "You named your worst piece", f"Your {w['piece']} on {w['square']} could reach only "
                              f"{w['activity'] * 100:.0f}% of its squares, and you said so.{plan}", c.quote(m["ply"]),
                              board, fill={sq: BLUE}, frames=frames))
+        elif not w.get("you") and (freed := _freed(c, m, sq)):
+            # not in the recording at this move, but the piece was brought out within a few moves: say that, not "stuck"
+            label, same, now = freed
+            where = "the square the engine had in mind" if same else "a better square"
+            had = "it had no squares to go to" if w["activity"] < 0.005 else f"it reached {w['activity'] * 100:.0f}% of its squares"
+            how = (f"You didn't draw or say it, but your move, {label}, took it to {where}." if now else
+                   f"It wasn't in your recorded thinking at this move, but you freed it soon after with {label}, {where}.")
+            out.append(_beat("worst_freed", m["ply"], 0.4, f"Question 3, least active piece · move {m['move_number']}",
+                             f"You brought your {w['piece']} back to life",
+                             f"On {w['square']} {had}. {how}", None, board,
+                             fill={sq: BLUE}, frames=frames))
         elif not w.get("you"):
             out.append(_beat("worst", m["ply"], 0.35 + (0.25 - w["activity"]),
-                             f"Question 4, least active piece · move {m['move_number']}", f"Your {w['piece']} was stuck",
+                             f"Question 3, least active piece · move {m['move_number']}", f"Your {w['piece']} was stuck",
                              f"On {w['square']} it reached {w['activity'] * 100:.0f}% of its squares, and it wasn't "
                              f"in your recorded thinking.{plan}", None, board, fill={sq: PURPLE}, frames=frames))
     return out
+
+
+FREED_WITHIN = 3  # your own moves after the one where the piece was stuck
+
+
+def _freed(c: Ctx, m: dict, sq: int) -> tuple[str, bool, bool] | None:
+    """Did you move the stuck piece within your next few moves? (the move's label, whether it went where the engine's
+    line put it). None if it stayed, or was only captured."""
+    want = None
+    line = ((m.get("q2") or {}).get("worst") or {}).get("engine_move")
+    later = [x for x in c.moves if m["ply"] <= x["ply"] <= m["ply"] + 2 * FREED_WITHIN]
+    for x in later:
+        try:
+            b = chess.Board(x["fen"])
+            mv = b.parse_san(x["move_san"])
+        except (ValueError, KeyError):
+            return None
+        if want is None and line:
+            try:
+                want = chess.Board(m["fen"]).parse_san(line).to_square if chess.Board(m["fen"]).piece_at(sq) else None
+            except ValueError:
+                want = -1
+        if mv.from_square == sq:
+            if (x.get("wp_loss") or 0) >= 0.05:
+                return None  # it moved, but the move cost you: not a piece brought to life
+            same = line is not None and x["move_san"].rstrip("+#") == line.rstrip("+#")
+            return _label(x["ply"], x["move_san"]), same, x["ply"] == m["ply"]
+    return None
 
 
 def line_frames(board: chess.Board, line_san: str, square: int, color: str = PURPLE, first: str = "Stuck here",
@@ -753,13 +792,13 @@ def pick(beats: list[dict], n: int = MAX_BEATS) -> list[dict]:
 FOCUS = {
     "q3": ("Ask: what does my opponent want?", "Question 1, their idea",
            "Before every move, draw one arrow for the move they most want to play."),
-    "candidates": ("Find a second candidate", "Question 3, candidates",
+    "candidates": ("Find a second candidate", "Question 4, candidates",
                    "Don't play until you've drawn two different moves for yourself."),
     "trust": ("Trust your candidates", "Instinct vs calculation",
               "When your first idea looks good, check it once more before switching to something new."),
     "q1": ("Ask: where are the weaknesses?", "Question 2, weaknesses",
            "Before a pawn move, circle the squares it stops guarding, on both sides."),
-    "q2": ("Ask: which piece is doing least?", "Question 4, least active piece",
+    "q2": ("Ask: which piece is doing least?", "Question 3, least active piece",
            "Make one of your candidates a move that brings your least active piece into play: that's how strong "
            "players answer this one."),
     "play_on": ("Play it out", "Your mindset",
@@ -1425,7 +1464,7 @@ def _split_first(text: str) -> tuple[str, str]:
     return text, ""
 
 
-POSITIVE = {"threat_seen", "weak_found", "worst_named", "instinct", "tide"}
+POSITIVE = {"threat_seen", "weak_found", "worst_named", "worst_freed", "instinct", "tide"}
 
 
 def _strength(story: dict) -> str | None:

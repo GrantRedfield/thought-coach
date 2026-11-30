@@ -185,3 +185,24 @@ def test_voice_knows_whose_game_a_sentence_is_about():
     assert psych.defeated("I'm just losing", "white") and tone.score("I'm losing", "white")[0] == -1
     assert psych.defeated("black is winning", "white") and not psych.defeated("black is winning", "black")
     assert tone.score("white is losing", "black")[0] == 1 and tone.score("white is losing", "white")[0] == -1
+
+
+def test_a_stuck_piece_you_soon_freed_is_not_called_a_miss():
+    """Not drawing a piece at one move, then bringing it out two moves later, is not "your knight was stuck"."""
+    import chess
+    from thoughtcoach import story
+    b = chess.Board()
+    seq, moves = ["Nf3", "d5", "g3", "Nf6", "Bg2", "e6", "O-O", "Be7"], []
+    for i, san in enumerate(seq):
+        if i % 2 == 0:
+            moves.append({"ply": i + 1, "move_number": i // 2 + 1, "move_san": san, "fen": b.fen(), "wp_loss": 0.0, "q2": {}})
+        b.push_san(san)
+    moves[1]["q2"] = {"worst": {"engine_move": "Bg2"}}
+    rep = {"game": {"my_color": "white"}, "thresholds": {"mistake": 0.05, "time_trouble": 30, "margin": 0.05, "threat_swing": 0.1},
+           "moves": moves, "summary": {"q2_list": [
+        {"move": 2, "square": "f1", "piece": "bishop", "activity": 0.0, "engine_line": "2. g3 Nf6 3. Bg2", "you": None}]}}
+    beats = story.worst_piece(story.Ctx(rep, {"moves": []}, None, None))
+    assert [x["kind"] for x in beats] == ["worst_freed"] and "3. Bg2, the square the engine had in mind" in beats[0]["body"]
+    assert "no squares" in beats[0]["body"] and "Question 3, least active piece" in beats[0]["eyebrow"]
+    moves[2]["wp_loss"] = 0.2  # moving it at a cost is not bringing it to life
+    assert [x["kind"] for x in story.worst_piece(story.Ctx(rep, {"moves": []}, None, None))] == ["worst"]
