@@ -27,7 +27,7 @@
   .fairplay { border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:10px; padding:10px 14px; font-weight:700; }
   /* Any desktop width: the page uses the screen. Steps 1-3 stack on the left; "Play your first game", the long one,
      is one tall card on the right, so the two columns end up about level and there are no holes. */
-  main.narrow { zoom:1; }  /* this page has its own wide layout */
+  /* this page has its own wide layout (class "own"): site.css scales it on very large monitors */
   @media (min-width:1000px) {
     main.narrow { max-width:min(94vw, 1760px); }
     ol.steps { grid-template-columns:minmax(0, 1fr) minmax(0, 1.05fr); align-items:start; column-gap:18px; }
@@ -46,7 +46,7 @@
 </style>
 </head>
 <body>
-<main class="narrow">
+<main class="narrow own">
   <nav class="top">
     <p class="brand"><a href="/"><span class="mark"></span>Thought Coach</a></p><span class="sp"></span>
     <a class="link" id="nav-games" href="#" hidden>Your games</a>

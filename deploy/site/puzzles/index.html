@@ -146,6 +146,7 @@
      a board as tall as the window allows with its answer beside it */
   @media (min-width:1400px) {
     main { max-width:min(94vw, 2200px); }
+    @media (min-width:3000px) { main { zoom:1.18; } }
     .modes { grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); }
     .pz-list { grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); }
     main:has(#one:not([hidden])) { max-width:min(94vw, 2200px); }
@@ -276,8 +277,8 @@
     { k: 'master', q: 'Every question', t: 'Think Like a Master', d: 'The whole process: mark what they want, draw your candidates, say what you think, play. Then compare your thinking with the master\'s.' },
     { k: 'threats', q: 'Question 1', t: "Opponent's Resources", d: 'Before you move, mark what your opponent wants. You can\'t play until you have.' },
     { k: 'weak', q: 'Question 2', t: 'Positional Weaknesses', d: 'Mark the weak squares and pawns, both sides. Then see how the engine uses them, and whether the master saw them.' },
-    { k: 'cands', q: 'Question 3', t: 'Candidate Moves', d: 'Draw at least two candidate moves before you play one. The best move is often the second you look at.' },
-    { k: 'piece', q: 'Question 4', t: 'Piece Improvement', d: 'Find your worst-placed piece and draw where it belongs.' },
+    { k: 'cands', q: 'Question 4', t: 'Candidate Moves', d: 'Draw at least two candidate moves before you play one. The best move is often the second you look at.' },
+    { k: 'piece', q: 'Question 3', t: 'Piece Improvement', d: 'Find your worst-placed piece and draw where it belongs.' },
     { k: 'mixed', q: 'All four', t: 'Mixed Training', d: 'Puzzles and positional drills in a mixed order, the way positions come in a game.' },
   ];
   const drillsOf = (k) => (D.drills || []).filter(d => d.kind === (k === 'weak' ? 'weakness' : 'piece'));
@@ -428,11 +429,11 @@
       they would play if it were their turn. Then play your move.`,
     own: `Think it through on the board first: draw arrows for the moves you're considering and for what your opponent wants
       (<span class="mouse">right-click and drag</span><span class="touch">switch on <b>Draw arrows</b></span>). You can also write your thoughts below. Then play your move.`,
-    piece: `Question 4, which piece is worst placed? Look for the piece with the fewest useful squares, draw where it belongs,
+    piece: `Question 3, which piece is worst placed? Look for the piece with the fewest useful squares, draw where it belongs,
       then play the move that starts it on its way (or a better one, if the position asks for it).`,
     weak: `Question 2, where are the weaknesses? Circle the weak squares and pawns (tap a square in drawing mode), then play
       the move that uses them.`,
-    cands: `Question 3, what are my candidates? Draw two or three moves for yourself before you choose. Forcing moves first:
+    cands: `Question 4, what are my candidates? Draw two or three moves for yourself before you choose. Forcing moves first:
       checks, captures, threats.`,
   };
   function stopReplay() { if (st.replayT) clearTimeout(st.replayT); st.replay = null; st.replayT = null; $('replaycap').hidden = true; }

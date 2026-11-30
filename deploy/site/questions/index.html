@@ -32,20 +32,40 @@
   .routine b { color:var(--fg); }
   .q dl { grid-template-columns:repeat(2, 1fr); } .practice { margin:14px 0 0; display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; font-size:14px; }
   .practice .btn { text-decoration:none; min-height:44px; }
+  /* Desktop: the page uses the screen. The four questions sit two by two, the routine beside "when to think hard",
+     and on bigger monitors the whole page scales up rather than sitting in a strip down the middle. */
+  main.qpage { max-width:min(1480px, 94vw); margin:0 auto; }
+  .qintro .lead { max-width:62ch; margin:0 0 12px; } .qintro .lead b { color:var(--fg); } .qintro .lead2 { max-width:70ch; margin:0 0 12px; color:var(--fg2); font-size:17px; }
+  .qcredit { max-width:78ch; margin:0; font-size:14px; color:var(--muted); } .qafter section > p { max-width:70ch; }
+  @media (min-width:1100px) {
+    .qhead { display:grid; grid-template-columns:minmax(0, .8fr) minmax(0, 1.5fr); gap:20px 48px; align-items:center; margin:8px 0 0; }
+    .qhead h1 { font-size:clamp(40px, 4.2vw, 64px); line-height:1.02; margin:0; } .qintro .lead { font-size:clamp(21px, 1.7vw, 27px); line-height:1.3; color:var(--fg); }
+    .qintro .lead2 { font-size:18px; } .qcredit { font-size:15px; }
+    .qs { grid-template-columns:1fr 1fr; gap:18px; margin:34px 0; } .q { padding:26px 28px; border-radius:18px; display:flex; flex-direction:column; }
+    .q h2 { font-size:25px; } .q .n { font-size:16px; } .q > p { font-size:16.5px; } .q dd { font-size:15.5px; } .q dt { font-size:12.5px; }
+    .q dl { gap:12px; } .q dl div { padding:12px 14px; } .q .practice { margin-top:auto; padding-top:16px; font-size:15px; }
+    .qafter { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+    .qafter section { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:26px 28px; } .qafter h2 { margin:0 0 12px; font-size:25px; }
+    .qafter p, .routine li { font-size:16.5px; } .routine { gap:12px; }
+  }
+  @media (min-width:1900px) { main.qpage { zoom:1.14; } } @media (min-width:2300px) { main.qpage { zoom:1.38; } }
+  @media (min-width:2800px) { main.qpage { zoom:1.66; } } @media (min-width:3300px) { main.qpage { zoom:1.95; } }
 </style>
 </head>
 <body>
-<main class="narrow">
+<main class="qpage">
   <nav class="top"><p class="brand"><a href="/"><span class="mark"></span>Thought Coach</a></p><span class="sp"></span>
     <a class="link" href="/puzzles/">Puzzles</a><a class="link" href="/play">First games</a><a class="link" href="/start">Setup</a></nav>
 
-  <h1>The four questions</h1>
-  <p class="lead">Grandmaster Jacob Aagaard teaches three questions to ask in every position (what does the opponent want, where
-    are the weaknesses, which piece is worst); Thought Coach adds a fourth, about your candidate moves. Ask them while you play,
-    answer them on the board or out loud, and the review shows you which ones went unanswered in your recorded thinking and what
-    that cost. The figures for strong players come from <span data-stat="games">605</span> rapid and classical games by
-    <span data-stat="players">7</span> strong players (<a href="/research">our research data</a>). They count what was drawn or
-    said, which is not everything a player thinks.</p>
+  <div class="qhead"><h1>The four questions</h1>
+  <div class="qintro"><p class="lead">We believe every position comes down to <b>four questions</b>: what does my opponent want,
+    where are the weaknesses, which piece is doing least, and what are my candidate moves?</p>
+    <p class="lead2">Ask them as you play and answer them with an arrow or out loud. Your review then shows which ones went
+    unanswered in your recorded thinking, and what that cost.</p>
+    <p class="qcredit">Three of the four come from Grandmaster Jacob Aagaard's teaching (his Grandmaster Preparation books); the
+    question about candidate moves is our addition. The figures for strong players on this page come from
+    <span data-stat="games">605</span> rapid and classical games by <span data-stat="players">7</span> strong players
+    (<a href="/research">our research data</a>). They count what was drawn or said, which is not everything a player thinks.</p></div></div>
 
   <ol class="qs">
     <li class="q">
@@ -76,7 +96,21 @@
         the master's recorded thinking and the engine shown after you answer.</span></p>
     </li>
     <li class="q">
-      <header><span class="n">3</span><h2>What are your two or three candidates?</h2></header>
+      <header><span class="n">3</span><h2>Which piece is doing least?</h2></header>
+      <p>Usually one piece does nothing: a bishop behind its own pawns, a knight on the rim, a rook that hasn't got into
+        the game yet. Strong players named it or brought it into play about <span data-stat="m_q2">29</span>% of the time: this is
+        a question for quiet positions, not one to answer every move.</p>
+      <dl>
+        <div><dt>Answer it by</dt><dd><b>Drawing an arrow</b> for a move that brings it back to life, or saying it ("my bishop is terrible").</dd></div>
+        <div><dt>The review checks</dt><dd>Your least active piece by the squares it can reach, and the move Stockfish uses to improve it.</dd></div>
+        <div><dt>The oversight it catches</dt><dd>Playing on with a piece out of the game while the opponent's pieces get better.</dd></div>
+        <div><dt>Common mistakes</dt><dd>Moving the piece that's already active; or moving a passive piece that is quietly doing an important defensive job.</dd></div>
+      </dl>
+      <p class="practice"><a class="btn" href="/puzzles/#piece/1">Practice it: Piece Improvement &rarr;</a> <span class="muted">Positions from master games, with
+        the master's recorded thinking and the engine shown after you answer.</span></p>
+    </li>
+    <li class="q">
+      <header><span class="n">4</span><h2>What are your two or three candidates?</h2></header>
       <p>Before you play, list your options: captures, checks and threats first, then quieter moves. Masters usually weigh
         two or three, rarely more. Even so, the engine's best move is among the candidates they record only about
         <span data-stat="m_candidates">59</span>% of the time (<a href="/research">our master data</a>; what they record is not
@@ -91,23 +125,9 @@
       <p class="practice"><a class="btn" href="/puzzles/#cands/1">Practice it: Candidate Moves &rarr;</a> <span class="muted">Positions from master games, with
         the master's recorded thinking and the engine shown after you answer.</span></p>
     </li>
-    <li class="q">
-      <header><span class="n">4</span><h2>Which piece is doing least?</h2></header>
-      <p>Usually one piece does nothing: a bishop behind its own pawns, a knight on the rim, a rook that hasn't got into
-        the game yet. Strong players named it or brought it into play about <span data-stat="m_q2">29</span>% of the time: this is
-        a question for quiet positions, not one to answer every move.</p>
-      <dl>
-        <div><dt>Answer it by</dt><dd><b>Drawing an arrow</b> for a move that brings it back to life, or saying it ("my bishop is terrible").</dd></div>
-        <div><dt>The review checks</dt><dd>Your least active piece by the squares it can reach, and the move Stockfish uses to improve it.</dd></div>
-        <div><dt>The oversight it catches</dt><dd>Playing on with a piece out of the game while the opponent's pieces get better.</dd></div>
-        <div><dt>Common mistakes</dt><dd>Moving the piece that's already active; or moving a passive piece that is quietly doing an important defensive job.</dd></div>
-      </dl>
-      <p class="practice"><a class="btn" href="/puzzles/#piece/1">Practice it: Piece Improvement &rarr;</a> <span class="muted">Positions from master games, with
-        the master's recorded thinking and the engine shown after you answer.</span></p>
-    </li>
   </ol>
 
-  <h2>A routine for each move</h2>
+  <div class="qafter"><section><h2>A routine for each move</h2>
   <ol class="routine">
     <li><span><b>They moved: what do they want?</b> Draw their threat.</span></li>
     <li><span><b>Scan the board.</b> Circle the weaknesses, both sides.</span></li>
@@ -115,11 +135,13 @@
     <li><span><b>Two or three candidates.</b> An arrow for each. Then pick, with one last look at what your move allows before you let go of the piece.</span></li>
   </ol>
 
-  <h2>When to think hard</h2>
+  </section><section><h2>When to think hard</h2>
   <p>Masters don't spend their time evenly. They play the moves they know quickly and save their long thinks for the
     moments the position changes character: leaving the opening, a pawn break, an exchange that changes the structure,
     a threat appearing. Do the same: the full routine at those moments, a quick check of question 1 on the rest. In time
     trouble, just play: moves played with under 30 seconds left aren't judged on your thinking.</p>
+
+  </section></div>
 
   <div class="row" style="margin-top:26px">
     <a class="btn primary" href="/puzzles/#master/1">All four on one position: Think Like a Master</a>

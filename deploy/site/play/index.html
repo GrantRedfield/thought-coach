@@ -27,17 +27,33 @@
   .ramp b { display:block; color:var(--accent); font-size:13px; margin-bottom:4px; }
   .ramp span { font-size:14.5px; color:var(--fg2); }
   .fine { color:var(--fg2); padding-left:20px; } .fine li { margin:6px 0; } .fine b { color:var(--fg); }
+  /* Desktop: the page uses the screen. The three habits sit side by side, the two sections under them share a row,
+     and on bigger monitors the whole page scales up rather than leaving a blank column beside the text. */
+  main.ppage { max-width:min(1560px, 94vw); margin:0 auto; } .phead .lead { max-width:74ch; } .pafter h2 { margin-top:0; }
+  @media (min-width:1100px) {
+    .phead { display:grid; grid-template-columns:minmax(0, .8fr) minmax(0, 1.5fr); gap:20px 48px; align-items:center; margin:8px 0 0; }
+    .phead h1 { font-size:clamp(40px, 4.2vw, 64px); line-height:1.02; margin:0; } .phead .lead { margin:0; font-size:clamp(19px, 1.5vw, 23px); line-height:1.4; color:var(--fg); }
+    .habits { grid-template-columns:minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr); gap:18px; margin:34px 0 18px; }
+    .habit { padding:26px 28px; border-radius:18px; } .habit h2 { font-size:25px; margin-bottom:10px; } .habit > p { font-size:16.5px; } .habit .n { font-size:16px; }
+    .say li { font-size:15px; padding:6px 13px; }
+    .pafter { display:grid; grid-template-columns:minmax(0, 1.15fr) minmax(0, 1fr); gap:18px; }
+    .pafter section { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:26px 28px; } .pafter h2 { font-size:25px; margin:0 0 10px; }
+    .why, .fine li { font-size:16.5px; } .ramp { grid-template-columns:1fr 1fr; gap:12px; } .ramp li { padding:14px 16px; } .ramp b { font-size:14px; } .ramp span { font-size:16px; }
+    .note { font-size:16.5px; margin-top:18px; }
+  }
+  @media (min-width:1900px) { main.ppage { zoom:1.12; } } @media (min-width:2300px) { main.ppage { zoom:1.34; } }
+  @media (min-width:2800px) { main.ppage { zoom:1.6; } } @media (min-width:3300px) { main.ppage { zoom:1.9; } }
 </style>
 </head>
 <body>
-<main class="narrow">
+<main class="ppage">
   <nav class="top"><p class="brand"><a href="/"><span class="mark"></span>Thought Coach</a></p><span class="sp"></span>
     <a class="link" href="/questions">The four questions</a><a class="link" href="/start">Setup</a></nav>
 
-  <h1>Your first games</h1>
+  <div class="phead"><h1>Your first games</h1>
   <p class="lead">Thought Coach can only review the thinking it can see. Every arrow you draw and everything you say
     during a game gives it something to check. A game with no arrows and no words can only be judged on its moves,
-    which lichess already does.</p>
+    which lichess already does.</p></div>
 
   <ol class="habits">
     <li class="habit">
@@ -68,13 +84,18 @@
     </li>
     <li class="habit">
       <h2><span class="n">03</span>Ask the four questions</h2>
-      <p>What does my opponent want? Where are the weaknesses? What are my two or three candidates? Which piece is doing
-        least? That's the order strong players work in. Arrows and words are how you answer them.
-        <a href="/questions">What each question means</a></p>
+      <p>Every position comes down to four questions. That's the order strong players work in, and arrows and words are how
+        you answer them. <a href="/questions">What each question means</a></p>
+      <ul class="say">
+        <li><small>1</small> What does my opponent want?</li>
+        <li><small>2</small> Where are the weaknesses?</li>
+        <li><small>3</small> Which piece is doing least?</li>
+        <li><small>4</small> What are my two or three candidates?</li>
+      </ul>
     </li>
   </ol>
 
-  <h2>Expect a few awkward games</h2>
+  <div class="pafter"><section><h2>Expect a few awkward games</h2>
   <p class="why">Drawing and talking while you play feels strange at first. You'll be slower, and you may play a bit worse
     for a few games. That's normal, and it passes quickly. Build it up one habit at a time:</p>
   <ol class="ramp">
@@ -84,7 +105,7 @@
     <li><b>Game 4 on</b><span>All of it, and the full four questions when the position changes character: that's where strong players spend their time.</span></li>
   </ol>
 
-  <h2 style="margin-top:30px">Make it easier on yourself</h2>
+  </section><section><h2>Make it easier on yourself</h2>
   <ul class="fine">
     <li><b>Play 10+0 or slower.</b> Rapid and classical leave time to draw and talk. Only rapid and slower games are sent for review automatically. A bullet or blitz game is kept in the extension, and you can still send it yourself (<b>Review this game</b> on the card after the game, or <b>review it</b> in the extension), but your progress, patterns and the comparison with masters count only rapid and slower games: at blitz speed there's too little thinking on the board to measure.</li>
     <li><b>Start with casual games</b>, or against the lichess computer, so your rating isn't on the line while you get used to it.</li>
@@ -92,6 +113,8 @@
     <li><b>Don't clean up your thinking.</b> Bad ideas, doubts and gut feelings are just as useful to the review as good ones.</li>
     <li><b>In time trouble, just play.</b> Moves made with under 30 seconds left aren't judged on your thinking.</li>
   </ul>
+
+  </section></div>
 
   <p class="note"><b>Fair play.</b> Nothing is shown to you during the game. Arrows and talking are only your own notes;
     the review happens after lichess says the game is over.</p>

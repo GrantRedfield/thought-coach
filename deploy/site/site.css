@@ -9,7 +9,7 @@
 
 * { box-sizing:border-box; }
 body { background:var(--bg); color:var(--fg); font:16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; margin:0; padding:28px 16px 64px; }
-main { max-width:960px; margin:0 auto; } main.narrow { max-width:720px; }
+main { max-width:960px; margin:0 auto; } main.narrow { max-width:780px; }
 a { color:var(--accent); }
 h1 { font-size:clamp(28px, 5vw, 44px); line-height:1.12; margin:8px 0 14px; letter-spacing:-.01em; text-wrap:balance; }
 h2 { font-size:20px; margin:0 0 6px; }
@@ -68,7 +68,24 @@ main a { overflow-wrap:anywhere; }
 /* Big screens: pages that are a single reading column scale with the screen instead of sitting small in the middle.
    The line length stays readable; type, spacing and controls all grow together. (Pages with their own wide layout
    set main.fluid or override this.) */
-@media (min-width:1500px) { main.narrow, main.scale { zoom:1.15; } }
-@media (min-width:1800px) { main.narrow, main.scale { zoom:1.32; } }
-@media (min-width:2300px) { main.narrow, main.scale { zoom:1.6; } }
-@media (min-width:3000px) { main.narrow, main.scale { zoom:1.9; } }
+/* Desktop. A reading page is not a strip down the middle: its title stands in a column of its own, beside a wider
+   column of text, and from there the page scales up with the window so it keeps using about five sixths of it.
+   (Pages with a layout of their own carry the class "own" and set their own rules.) */
+@media (min-width:1100px) {
+  main.narrow:not(.own) { max-width:1180px; display:grid; grid-template-columns:minmax(0, 300px) minmax(0, 1fr); column-gap:56px; align-items:start; font-size:17px; }
+  main.narrow:not(.own) > * { grid-column:2; min-width:0; }
+  main.narrow:not(.own) > nav.top, main.narrow:not(.own) > footer { grid-column:1 / -1; }
+  main.narrow:not(.own) > h1 { grid-column:1; grid-row:2 / span 400; position:sticky; top:28px; margin:0; font-size:clamp(34px, 3vw, 46px); line-height:1.06; }
+  main.narrow:not(.own) > h1 + * { margin-top:0; }
+  main.scale { max-width:1140px; }
+}
+@media (min-width:1500px) { main.narrow:not(.own), main.scale { zoom:1.08; } }
+@media (min-width:1700px) { main.narrow:not(.own), main.scale { zoom:1.22; } }
+@media (min-width:1900px) { main.narrow:not(.own), main.scale { zoom:1.38; } }
+@media (min-width:2300px) { main.narrow:not(.own), main.scale { zoom:1.64; } }
+@media (min-width:2500px) { main.narrow:not(.own), main.scale { zoom:1.8; } }
+@media (min-width:3000px) { main.narrow:not(.own), main.scale { zoom:2.05; } }
+/* ...and the pages that are already wide keep growing past the width they were drawn for */
+@media (min-width:2300px) { main.own, main.sample { zoom:1.2; } }
+@media (min-width:2500px) { main.own, main.sample { zoom:1.26; } }
+@media (min-width:3000px) { main.own, main.sample { zoom:1.45; } main.wide { zoom:1.22; } }
