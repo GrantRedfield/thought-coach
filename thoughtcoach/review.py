@@ -646,12 +646,12 @@ JS = """
     }
     think.innerHTML = (d.said.length ? `<p class='quote'>“${esc(d.said.map(q => q.replace(/[,.\\s]+$/, '')).join(' … '))}”</p>` : "<p class='cl-line'>Nothing said at this move.</p>")
       + `<p><b>Candidates drawn or said:</b> ${d.drawn.length ? d.drawn.map(s => `<span class='tag'>${esc(s)}</span>`).join('') : 'none recorded'}</p>`
-      + `<p><b>Their ideas you noted:</b> ${d.noted.length ? d.noted.map(s => `<span class='tag'>${esc(s)}</span>`).join('') : 'none recorded'}</p>`;
+      + `<p><b>${T('Their ideas you noted')}:</b> ${d.noted.length ? d.noted.map(s => `<span class='tag'>${esc(s)}</span>`).join('') : 'none recorded'}</p>`;
     let e = '';
     const sameAsBest = d.engine[0] && d.engine[0].line[0] && d.played_line[0] && d.engine[0].line[0].uci === d.played_line[0].uci;
     if (d.played_line.length && !sameAsBest) e += `<button type='button' class='eline' data-line='played'><b>Played: ${esc(d.played_line.map(s => s.san).slice(0, 5).join(' '))}</b><small>${T('after your move')}, ${pctx(d.wp_after)} · step through it</small></button>`;
     d.engine.forEach((c, i) => { if (c.line.length) e += `<button type='button' class='eline' data-line='${i}'><b>${i ? '' : 'Best: '}${esc(c.line.map(s => s.san).slice(0, 5).join(' '))}</b><small>${c.wp != null ? pctx(c.wp) : ''} · step through it</small></button>`; });
-    if (d.threat_san) e += `<p class='cl-line threat'>Their threat before your move: <b>${esc(d.threat_san)}</b></p>`;
+    if (d.threat_san) e += `<p class='cl-line threat'>${T('Their threat before your move:')} <b>${esc(d.threat_san)}</b></p>`;
     if (d.reply && d.reply.san) e += `<p class='cl-line why'>${T('Their best reply to your move:')} <b>${esc(d.reply.san)}</b>${d.reply.recorded ? T(' (in your recorded thinking)') : ''}</p>`;
     eng.innerHTML = e || "<p class='cl-line'>No engine lines saved for this move.</p>";
     eng.querySelectorAll('.eline').forEach(b => b.onclick = () => {

@@ -192,18 +192,23 @@ def summary(report: dict, analysis: dict) -> dict:
 
 
 # "you" as an object ("had you at 43%", "took you from", "for you") is "him", not "he".
-_OBJ = ("at|to|for|from|with|against|than|of|on|by|about|before|behind|toward|towards|into|onto|"
+_OBJ = ("at|to|for|from|with|against|of|on|by|about|behind|toward|towards|into|onto|"
         "had|took|cost|costs|gave|give|gives|put|puts|left|leaves|let|lets|kept|keeps|helps|"
         "helped|shows|showed|told|tells|gets|got|makes|made|asks|asked|caught|catches|"
         "surprised|surprises|hurt|hurts|warns|warned|beat|beats|saved|saves|hit|hits|forced|forces")
 _SUBJ_NEXT = ("had|have|has|were|are|was|played|play|drew|draw|said|say|thought|think|took|take|saw|see|found|find|chose|"
               "choose|missed|miss|could|can|would|will|should|might|did|do|didn't|don't|needed|need|went|spent|made|make|"
               "gave|got|felt|feel|considered|consider|named|name|predicted|kept|knew|know|looked|look|reached|lost|won|"
-              "struck|spoke|talked|moved|move|play")
+              "struck|spoke|talked|moved|move|play|let|go|recorded|record|dropped|drop|checked|check|switched|switch|"
+              "read|noticed|notice|noted|note|calculated|calculate|committed|commit|rejected|reject|wanted|want|expected|"
+              "expect|planned|plan|settled|settle|stopped|stop|started|start|trusted|trust|answered|answer|ever|never|"
+              "also|already|still|just|then|actually|really|only|often|usually|rarely")
+_END = r"(?=\s*(?:[.,;:!?)]|$))"  # nothing follows: the end of the sentence or of the piece of text
 THIRD = [(r"\byou'd\b", "he'd"), (r"\byou're\b", "he's"), (r"\byou've\b", "he's"), (r"\byou'll\b", "he'll"),
          (r"\bYou'll\b", "He'll"), (r"\bYou'd\b", "He'd"), (r"\bYou're\b", "He's"), (r"\bYou've\b", "He's"),
          (r"\byourself\b", "himself"), (r"\bYourself\b", "Himself"),
          (r"\b(" + _OBJ + r") you\b(?! (?:" + _SUBJ_NEXT + r")\b)", r"\1 him"),
+         (r"\b(before|than|after|like) you\b" + _END, r"\1 him"),
          (r"\bYou\b", "He"), (r"\byou\b", "he"),
          (r"\byours\b", "his"), (r"\bYour\b", "His"), (r"\byour\b", "his"), (r"\bhe were\b", "he was"), (r"\bhe have\b", "he has"),
          (r"\bhe are\b", "he is"), (r"\bhe don't\b", "he doesn't"), (r"\bHe were\b", "He was"), (r"\bHe have\b", "He has"),
@@ -211,7 +216,9 @@ THIRD = [(r"\byou'd\b", "he'd"), (r"\byou're\b", "he's"), (r"\byou've\b", "he's"
          (r"\bhe do\b", "he does"), (r"\bhe need\b", "he needs"), (r"\bhe want\b", "he wants"), (r"\bhe tend\b", "he tends"),
          (r"\bhe spend\b", "he spends"), (r"\bhe think\b", "he thinks"), (r"\bhe see\b", "he sees"), (r"\bhe draw\b", "he draws"),
          (r"\bhe play\b", "he plays"), (r"\bhe find\b", "he finds"), (r"\bhe know\b", "he knows"), (r"\bhe say\b", "he says"),
-         (r"\bhe look\b", "he looks"), (r"\bhe take\b", "he takes"), (r"\bhe make\b", "he makes"), (r"\bhe get\b", "he gets")]
+         (r"\bhe look\b", "he looks"), (r"\bhe take\b", "he takes"), (r"\bhe make\b", "he makes"), (r"\bhe get\b", "he gets"),
+         (r"\bhe let go\b", "he lets go"), (r"\bhe check\b", "he checks"), (r"\bhe switch\b", "he switches"),
+         (r"\bhe drop\b", "he drops"), (r"\bhe move\b", "he moves"), (r"\bhe go\b", "he goes")]
 
 
 def third(text: str) -> str:
@@ -219,7 +226,7 @@ def third(text: str) -> str:
     import re
 
     for a, b in THIRD:
-        text = re.sub(a.replace("'", "['’]"), b, text)
+        text = re.sub(a.replace("'", "(?:['’]|&#x27;|&#39;|&rsquo;)"), b, text)
     return text
 
 

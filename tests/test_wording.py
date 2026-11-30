@@ -29,3 +29,12 @@ def test_mm_hmm_is_not_doubt_and_playing_faster_is_about_the_clock():
     assert _phrase("Mm -hmm Yeah, it makes sense") is None
     assert _phrase("I should have played faster")[0] == "clock"
     assert _phrase("I'm not sure about this")[0] == "unsure"
+
+
+def test_third_person_reads_escaped_apostrophes_and_clauses_after_before():
+    assert coach.third("Nothing you said showed you&#x27;d seen it.") == "Nothing he said showed he'd seen it."
+    assert coach.third("Nothing you said showed you'd seen it.") == "Nothing he said showed he'd seen it."
+    assert coach.third("One more look before you let go of the piece.") == "One more look before he lets go of the piece."
+    assert coach.third("They saw it before you.") == "They saw it before him."
+    assert coach.third("faster than you") == "faster than him"
+    assert coach.third("more than you recorded") == "more than he recorded"
