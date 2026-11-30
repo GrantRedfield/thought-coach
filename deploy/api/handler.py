@@ -301,9 +301,11 @@ def challenge(verifier: str) -> str:
     return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
 
 
-# Pages sign-in may come back to, with the place on them (#master/8, #mine/3, ...): only these, so the link can't send
-# anyone off the site. Anything else goes to the player's games page, or setup for a new player.
-RETURN_TO = re.compile(r"^(/(puzzles|training)/(#[A-Za-z0-9/_:.-]{0,80})?|/start)$")
+# Sign-in comes back to the page it started from, with the place on it (#master/8, #games, ...): any page of this
+# site (one leading slash, plain characters, never the API), so the link can't send anyone off the site. The front
+# page isn't a place to come back to: from there, and from anything else, a player goes to their games page, or to
+# setup when they're new.
+RETURN_TO = re.compile(r"^/(?!/|api/)(?!.*\.\.)[A-Za-z0-9/_.-]{1,160}(\?[A-Za-z0-9=&_.-]{0,120})?(#[A-Za-z0-9/_:.?=&-]{0,120})?$")
 
 
 def login(event: dict) -> dict:
@@ -715,7 +717,8 @@ PRIVATE = """<!doctype html><html lang="en" data-theme="dark"><head><meta charse
 <span class="mark"></span>Thought Coach</a></p></nav><h1>This review is private</h1>
 <p class="lead">Thought Coach reviews are private to the player who recorded them. If it's yours, sign in to see it.
 If someone wanted to show it to you, ask them for a share link.</p>
-<p><a class="btn primary" href="/start">Sign in</a> <a class="btn" href="/sample/">See a sample review</a></p></main></body></html>"""
+<p><a class="btn primary" id="signin" href="/start">Sign in</a> <a class="btn" href="/sample/">See a sample review</a></p></main>
+<script>document.getElementById('signin').href = '/api/login?next=' + encodeURIComponent(location.pathname + location.hash);</script></body></html>"""
 
 
 def serve_page(event: dict, path: str) -> dict:

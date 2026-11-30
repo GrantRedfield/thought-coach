@@ -492,7 +492,7 @@ def test_sign_in_comes_back_to_the_puzzle(api, monkeypatch):
 def test_sign_in_never_returns_off_the_site(api, monkeypatch):
     monkeypatch.setattr(api, "_lichess", lambda path, token=None, data=None, method=None:
                         {"access_token": "t"} if path == "/api/token" and method is None else {"id": "puzzler", "username": "P"})
-    for nxt in ("//evil.example/", "https://evil.example/puzzles/", "/u/someone/", "/puzzles/\r\nX: y", "/puzzles/#<script>"):
+    for nxt in ("//evil.example/", "https://evil.example/puzzles/", "/api/logout", "/puzzles/\r\nX: y", "/puzzles/#<script>"):
         c = api.handler(event("GET", "/api/login", query={"next": nxt}), None)["cookies"][0].split(";")[0]
         st = c.split("=", 1)[1].split(".")[0]
         assert api.handler(event("GET", "/api/callback", cookies=[c], query={"code": "c", "state": st}), None)["headers"]["Location"] == "/start"
@@ -506,7 +506,22 @@ def test_sign_in_never_returns_off_the_site(api, monkeypatch):
 def test_sign_in_from_setup_comes_back_to_setup(api, monkeypatch):
     monkeypatch.setattr(api, "_lichess", lambda path, token=None, data=None, method=None:
                         {"access_token": "t"} if path == "/api/token" and method is None else {"id": "puzzler", "username": "P"})
-    for nxt, want in (("/start", "/start"), ("/start/../u/x/", "/start"), ("/startx", "/start")):
+    for nxt, want in (("/start", "/start"), ("/start/../u/x/", "/start"), ("/", "/start"),
+                      ("/u/puzzler/games/AbCd1234/", "/u/puzzler/games/AbCd1234/")):
         c = api.handler(event("GET", "/api/login", query={"next": nxt}), None)["cookies"][0].split(";")[0]
         st = c.split("=", 1)[1].split(".")[0]
         assert api.handler(event("GET", "/api/callback", cookies=[c], query={"code": "c", "state": st}), None)["headers"]["Location"] == want
+
+
+def test_sign_in_comes_back_to_the_page_it_started_from_and_never_leaves_the_site(api):
+    ok = ["/start", "/puzzles/#master/8", "/training/", "/u/someone/games/AbCd1234/story/", "/u/someone/#games", "/sample/",
+          "/u/someone/games/AbCd1234/?t=abc#s3"]
+    bad = ["/", "", "//evil.example/x", "https://evil.example/", "/api/logout", "/\evil", "/a b", "/x@y", "javascript:alert(1)", "/" + "a" * 400]
+    assert all(api.RETURN_TO.match(p) for p in ok) and not any(api.RETURN_TO.match(p) for p in bad)
+    import base64
+    for path in ("/u/someone/games/AbCd1234/story/", "//evil.example/x"):
+        r = api.handler(event("GET", "/api/login", query={"next": path}), None)
+        kept = r["cookies"][0].split(";")[0].split(".")[-1]
+        back = base64.urlsafe_b64decode(kept + "=" * (-len(kept) % 4)).decode() if kept else ""
+        assert back == (path if path.startswith("/u/") else "")  # an off-site address is dropped, not followed
+    assert "/api/login?next=" in api.PRIVATE and "location.pathname" in api.PRIVATE  # a private page signs in and returns to itself
