@@ -76,7 +76,9 @@ CSS = """
 /* ---- the frame */
 body { padding:0 !important; } .app { display:grid; grid-template-columns:232px minmax(0, 1fr); min-height:100vh; }
 .app.narrow { grid-template-columns:68px minmax(0, 1fr); }
-.main { padding:26px clamp(16px, 3vw, 44px) 60px; min-width:0; } .main > .wrap, .main .panel { max-width:1240px; margin:0 auto; }
+/* the content area is fluid: it grows with the window (and when the sidebar folds) up to 1560px, with 24-48px margins */
+.main { padding:28px clamp(24px, 2.6vw, 48px) 64px; min-width:0; } .main > .wrap, .main .panel { max-width:min(1560px, 100%); margin:0 auto; }
+:root[data-theme='dark'] { --muted:#a3a299; }
 .side { position:sticky; top:0; align-self:start; height:100vh; display:flex; flex-direction:column; gap:6px; padding:16px 12px;
   border-right:1px solid var(--line); background:color-mix(in srgb, var(--card) 70%, var(--bg)); overflow-y:auto; box-sizing:border-box; }
 .shead { display:flex; align-items:center; justify-content:space-between; gap:6px; margin:0 0 12px; }
@@ -116,7 +118,8 @@ body { padding:0 !important; } .app { display:grid; grid-template-columns:232px 
 }
 /* ---- the shared look: headings that lead, cards that group, labels you can read */
 .ph { margin:0 0 4px; font-size:clamp(26px, 3.4vw, 36px); line-height:1.1; letter-spacing:-.015em; } .ps { margin:0 0 20px; color:var(--fg2); font-size:16px; max-width:68ch; }
-.cards { display:grid; gap:14px; grid-template-columns:repeat(auto-fit, minmax(min(100%, 340px), 1fr)); margin:16px 0 0; align-items:stretch; }
+/* cards keep their own height and line up along the top: no card is padded out to match its neighbour */
+.cards { display:grid; gap:16px; grid-template-columns:repeat(auto-fit, minmax(min(100%, 340px), 1fr)); margin:18px 0 0; align-items:start; }
 .card { display:block; background:var(--card); border:1px solid var(--line); border-radius:18px; padding:18px 20px; color:var(--fg); text-decoration:none; min-width:0; }
 a.card:hover { border-color:var(--fg2); } .card .k { margin:0 0 6px; font-size:13px; font-weight:600; color:var(--fg2); }
 .card h3 { margin:0 0 6px; font-size:clamp(19px, 2vw, 22px); line-height:1.25; } .card .b { margin:0 0 10px; color:var(--fg2); font-size:15px; line-height:1.45; }
@@ -128,6 +131,21 @@ a.card:hover { border-color:var(--fg2); } .card .k { margin:0 0 6px; font-size:1
 .vs .t { grid-column:1 / -1; height:10px; border-radius:5px; background:color-mix(in srgb, var(--fg) 8%, transparent); overflow:hidden; } .vs .t i { display:block; height:100%; border-radius:5px; background:var(--c-neutral); }
 .vs .t i.hi { background:var(--c-caution); } .vs .t i.good { background:var(--c-good); }
 .panel > .pempty:first-child { margin-top:0; }
+/* ---- big screens: the same content, given room and a size you can read from a desk chair */
+@media (min-width:1200px) {
+  .cards.lead3 { grid-template-columns:minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr); align-items:stretch; }
+  .card { padding:24px 26px; border-radius:20px; } .card .k { font-size:14px; margin-bottom:8px; } .card h3 { font-size:clamp(22px, 1.6vw, 27px); margin-bottom:8px; }
+  .card .b { font-size:16px; } .card .act { font-size:16.5px; } .card .links { font-size:15.5px; } .card .fine { font-size:14px !important; } .card span.go { font-size:16px; }
+  .vs { gap:12px; margin:14px 0 10px; } .vs .l { font-size:15px; } .vs .v { font-size:21px; } .vs .v small { font-size:13.5px; } .vs .t { height:13px; border-radius:7px; }
+  .u-ev { font-size:13.5px; } .ps { font-size:17px; } .ph { font-size:clamp(32px, 2.4vw, 42px); }
+  .u-btn { font-size:15.5px; } .side .tab, .slink { font-size:15.5px; }
+}
+@media (min-width:1700px) { .main { padding-top:36px; } .cards { gap:20px; } }
+/* Bigger monitors: past the width the layout is designed for, the whole app scales up instead of sitting in a
+   narrow band with empty space either side. --z is the scale; the sidebar's full-height box is divided by it. */
+:root { --z:1; } .app { zoom:var(--z); min-height:calc(100vh / var(--z)); } .side { height:calc(100vh / var(--z)); }
+@media (min-width:2000px) { :root { --z:1.1; } } @media (min-width:2300px) { :root { --z:1.26; } } @media (min-width:2700px) { :root { --z:1.48; } }
+@media (min-width:3200px) { :root { --z:1.75; } } @media (min-width:3800px) { :root { --z:2.05; } }
 """
 
 JS = """

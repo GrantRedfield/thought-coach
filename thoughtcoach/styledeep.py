@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import random
 
-from . import style
+from . import metrics, style
 
 CORNERS = ("gu", "sv", "hu", "cr")
 NAME = {v[1]: v[0] for v in style.STYLES.values()}
@@ -20,7 +20,7 @@ MIN_DEC, MIN_GAMES = 20, 4  # decisions and games on each side before two groups
 SOLID_DEC, SOLID_GAMES = 60, 8  # ...and before a difference can be called well supported
 PROMISING, SOLID = 0.85, 0.95  # share of resampled sets of games in which the difference keeps its direction
 NAMED = 0.90  # stricter when one of many contexts is singled out (many comparisons are being looked at)
-SLIP = 0.10  # a costly decision, for "the moves after one"
+SLIP = metrics.HEAVY  # a heavy loss, for "the moves after one"
 AFTER = 3
 STATES = {"insufficient": "Insufficient evidence", "early": "Early observation", "promising": "Promising pattern",
           "well": "Well-supported pattern"}
@@ -149,7 +149,7 @@ def by_decision(decs: list[dict]) -> dict:
         c, r = _cell(mine), _cell(rest)
         p = lower(rows, lambda d, k=k: d["corner"] == k, lambda d, k=k: d["corner"] != k) if mine and rest else None
         c.update(ci=interval(rows, lambda d, k=k: d["corner"] == k) if c["n"] >= MIN_DEC else None, p=p,
-                 state=evidence(c["n"], c["games"], r["n"], r["games"], p, named=True),
+                 state=evidence(c["n"], c["games"], r["n"], r["games"], p, named=True), rest=r,
                  moves=sorted(mine, key=lambda d: -d["loss"])[:6])
         out["corners"][k] = c
         out["examined"] += p is not None
@@ -230,9 +230,10 @@ def by_result(decs: list[dict]) -> dict:
 
 
 CONTEXTS = [
-    ("opening", "The opening (to move 12)", lambda d: d["move"] <= 12),
-    ("middle", "The middlegame (moves 13 to 30)", lambda d: 13 <= d["move"] <= 30),
-    ("late", "The late game (after move 30)", lambda d: d["move"] > 30),
+    ("opening", f"The opening (to move {metrics.OPENING_END})", lambda d: d["move"] <= metrics.OPENING_END),
+    ("middle", f"The middlegame (moves {metrics.OPENING_END + 1} to {metrics.MIDDLE_END})",
+     lambda d: metrics.OPENING_END < d["move"] <= metrics.MIDDLE_END),
+    ("late", f"The late game (after move {metrics.MIDDLE_END})", lambda d: d["move"] > metrics.MIDDLE_END),
     ("ahead", "When you're ahead (65%+)", lambda d: d["wp"] is not None and d["wp"] > 0.65),
     ("level", "When it's level", lambda d: d["wp"] is not None and 0.35 <= d["wp"] <= 0.65),
     ("behind", "When you're behind (under 35%)", lambda d: d["wp"] is not None and d["wp"] < 0.35),
@@ -291,5 +292,6 @@ def synthesis(prof: dict, dec: dict) -> dict | None:
              "cr": "When nothing is forced, give yourself a third candidate before you commit."}
     return {"usual": usual[1], "best": best, "state": c["state"],
             "text": (f"Your usual approach is {usual[0]}, but your {NAME[best]}-like decisions have gone wrong less often: "
-                     f"{c['costly']} of {c['n']} ({c['rate']:.0%}), against {al['rate']:.0%} across all your decisions."),
+                     f"{c['costly']} of {c['n']} ({c['rate']:.0%}), against {c['rest']['costly']} of {c['rest']['n']} "
+                     f"({c['rest']['rate']:.0%}) for your other decisions."),
             "try": tries[best]}

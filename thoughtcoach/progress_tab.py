@@ -201,7 +201,8 @@ def style_trail(games: list[dict], rows: list[dict] | None = None) -> str:
     by_row = {r["id"]: r for r in rows or []}
     by_key = {v[1]: v[0] for v in style.STYLES.values()}
     cx, cy = _xy(style.CENTRE["breadth"], style.CENTRE["their_first"])
-    quads = "".join(f"<span class='pmq {key}' style='--qc:{STYLE_COLOR[key]}'>{by_key[key]}</span>" for key in ("gu", "sv", "hu", "cr"))
+    quads = "".join(f"<span class='pmq {key}' style='--qc:{STYLE_COLOR[key]}' data-style-tip='{key}' tabindex='0' role='button' "
+                    f"aria-label='{by_key[key]}: what this style means'>{by_key[key]}</span>" for key in ("gu", "sv", "hu", "cr"))
     mr = style.MASTER_RANGE
     (mx0, my1), (mx1, my0) = _xy(mr["breadth"][0], mr["their_first"][0]), _xy(mr["breadth"][1], mr["their_first"][1])
     band = (f"<i class='pmband' style='left:{mx0:.1f}%;top:{my0:.1f}%;width:{mx1 - mx0:.1f}%;height:{my1 - my0:.1f}%' "

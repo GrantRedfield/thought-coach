@@ -23,7 +23,7 @@ from .fmt import ACCURACY_EXPLAIN, acc, accuracy, game_url, went
 
 SOLID = 30  # moves a comparison needs before it is more than an early signal
 THREATS_THROUGH = masters.rate("q3") or 0.05  # share of real threats strong players leave unstopped
-PHASES = [("Opening (to move 15)", 0, 15), ("Middlegame (16-30)", 16, 30), ("Late game (31+)", 31, 999)]
+PHASES = [("Opening (to move 12)", 0, 12), ("Middlegame (13-30)", 13, 30), ("Late game (31+)", 31, 999)]
 THINK = [("under 3s", 0, 3), ("3-8s", 3, 8), ("8-20s", 8, 20), ("20s+", 20, 1e9)]
 PIECES = {"N": "knight", "B": "bishop", "R": "rook", "Q": "queen", "K": "king", "": "pawn", "O": "castling"}
 

@@ -306,8 +306,10 @@ def findings(yours: dict, ms: dict | None = None, limit: int = 4) -> list[dict]:
                 if abs(gap) < SHIFT[kind] or abs(own) < SHIFT[kind] / 2:
                     continue  # not different from masters, or only masters changed: nothing to say about you
                 worse = None if up is None else (gap < 0) == up
-                text = (f"{blabel}: {label.lower()} {_fmt(key, base)} → {_fmt(key, mine)} "
-                        f"({n} move{'s' * (n != 1)}). Masters: {_fmt(key, mall)} → {_fmt(key, mb)}.")
+                # which number is which, in words: "here" is this situation, the other is all your moves together
+                text = (f"{blabel}: {label.lower()}, {_fmt(key, mine)} here against {_fmt(key, base)} across all "
+                        f"your moves ({n} move{'s' * (n != 1)} here). Masters: {_fmt(key, mb)} here against "
+                        f"{_fmt(key, mall)} overall.")
                 out.append({"split": split, "bucket": bucket, "key": key, "mine": mine, "base": base, "n": n,
                             "masters": mb, "masters_all": mall, "gap": gap, "worse": worse, "text": text,
                             "score": abs(gap) / SHIFT[kind] * (1.3 if worse else 1)})

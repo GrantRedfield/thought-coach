@@ -62,7 +62,34 @@ def identity(prof: dict, talk: dict | None, decs: list[dict]) -> str:
             f"<ul class='tp-facts'>{''.join(f'<li>{f}</li>' for f in facts)}</ul>"
             f"<p class='tp-ev'>{_e(state)} · {games} rapid or classical game{'s' * (games != 1)} · {b['n']} recorded decisions</p>"
             "<p class='tp-note'>This describes how you have been deciding, from your arrows. It is not a fixed type, "
-            "and no style is better than another.</p></section>")
+            "and no style is better than another.</p>" + card_button(prof, st, facts, games) + "</section>")
+
+
+def card_button(prof: dict, st: tuple, facts: list[str], games: int) -> str:
+    """A profile card you can save as an image and post: your style, the map with your place on it and, if you
+    choose, your tendencies. Drawn in your browser from the numbers below, so nothing is published by making one, and
+    it carries no games, opponents, words or account details."""
+    import re
+
+    x, y = progress._xy(prof["breadth"]["mean"], prof["their_first"]["mean"])
+    mr = style.MASTER_RANGE
+    (mx0, my1), (mx1, my0) = progress._xy(mr["breadth"][0], mr["their_first"][0]), progress._xy(mr["breadth"][1], mr["their_first"][1])
+    data = {"name": st[0], "key": st[1], "color": COLOR[st[1]], "desc": st[3], "x": round(x, 1), "y": round(y, 1),
+            "box": [round(v, 1) for v in (mx0, my0, mx1, my1)], "facts": [re.sub(r"<[^>]+>", "", f) for f in facts],
+            "games": games, "decisions": prof["breadth"]["n"],
+            "quads": {k: [STYLE[k][0], COLOR[k]] for k in ("gu", "sv", "hu", "cr")}}
+    return ("<p class='tp-share'><button type='button' class='u-btn' data-card-open>Make a profile card to share</button></p>"
+            "<dialog class='tp-card' aria-label='Your Thinking Profile card'><div class='tc-in'>"
+            "<h2>Your Thinking Profile card</h2><p class='tp-sub'>An image you can save and post. Making one publishes nothing: "
+            "your games, reviews and words stay private, and the card never shows opponents or your account.</p>"
+            "<canvas width='1200' height='630' role='img' aria-label='Preview of your profile card'></canvas>"
+            "<div class='tc-opts'><label>Shape<select data-card='size'><option value='wide'>Wide (posts, Discord)</option>"
+            "<option value='tall'>Tall (phones, stories)</option><option value='square'>Square</option></select></label>"
+            "<label class='ck'><input type='checkbox' data-card='facts' checked> Show my tendencies</label>"
+            "<label class='ck'><input type='checkbox' data-card='evidence' checked> Show how many games it rests on</label></div>"
+            "<p class='tc-go'><button type='button' class='u-btn go' data-card-save>Save image</button>"
+            "<button type='button' class='u-btn' data-card-close>Close</button></p></div>"
+            f"<script type='application/json' class='tp-card-data'>{json.dumps(data, separators=(',', ':'))}</script></dialog>")
 
 
 def preview(prof: dict) -> str:
@@ -71,11 +98,19 @@ def preview(prof: dict) -> str:
     if not st:
         return ""
     x, y = progress._xy(prof["breadth"]["mean"], prof["their_first"]["mean"])
-    quads = "".join(f"<i class='q {k}' style='--qc:{COLOR[k]}'></i>" for k in ("gu", "sv", "hu", "cr"))
+    quads = "".join(f"<i class='q {k}{' on' if k == st[1] else ''}' style='--qc:{COLOR[k]}' data-style-tip='{k}'><span>{_e(STYLE[k][0])}</span></i>"
+                    for k in ("gu", "sv", "hu", "cr"))
+    mr = style.MASTER_RANGE
+    (mx0, my1), (mx1, my0) = progress._xy(mr["breadth"][0], mr["their_first"][0]), progress._xy(mr["breadth"][1], mr["their_first"][1])
+    box = f"<i class='box' style='left:{mx0:.1f}%;top:{my0:.1f}%;width:{mx1 - mx0:.1f}%;height:{my1 - my0:.1f}%'>Masters</i>"
+    b, t = prof["breadth"], prof["their_first"]
+    facts = (f"<ul class='tpf'><li><b>{b['mean']:.0%}</b> of decisions with 3 or more candidates</li>"
+             f"<li><b>{t['mean']:.0%}</b> with their idea first</li></ul>")
     return (f"<a class='card tp-prev' href='#profile' data-open-tab='profile' style='--qc:{COLOR[st[1]]}'>"
-            f"<div><p class='k'>Your thinking style</p><h3>The {_e(st[0])}</h3><p class='b'>{_e(st[3])}</p>"
+            f"<div><p class='k'>Your thinking style</p><h3>The {_e(st[0])}</h3><p class='b'>{_e(st[3])}</p>{facts}"
             f"<span class='go'>Explore your Thinking Profile</span></div>"
-            f"<div class='tpmap' aria-hidden='true'>{quads}<i class='dot' style='left:{x:.0f}%;top:{y:.0f}%'></i></div></a>")
+            f"<div class='tpmap' role='img' aria-label='Your place on the thinking-style map: {_e(st[0])}'>{quads}{box}"
+            f"<i class='dot' style='left:{x:.0f}%;top:{y:.0f}%'></i></div></a>")
 
 
 def explorer(decs: list[dict], dec: dict, by_game: dict, usual: str | None) -> str:
@@ -85,13 +120,13 @@ def explorer(decs: list[dict], dec: dict, by_game: dict, usual: str | None) -> s
     for k in ("gu", "sv", "hu", "cr"):
         name, _, short, desc, plus, minus = STYLE[k]
         c = dec["corners"][k]
-        tabs.append(f"<button type='button' class='sx-tab' data-k='{k}' style='--qc:{COLOR[k]}' aria-selected='{str(k == usual).lower()}'>"
+        tabs.append(f"<button type='button' class='sx-tab' data-k='{k}' data-style-tip='{k}' style='--qc:{COLOR[k]}' aria-selected='{str(k == usual).lower()}'>"
                     f"{_e(name)}{'<small>your usual</small>' if k == usual else ''}</button>")
         if c["n"]:
             ci = f" (likely between {c['ci'][0]:.0%} and {c['ci'][1]:.0%})" if c.get("ci") else ""
             yours = (f"<p class='sx-y'><b>{c['n']}</b> of your recorded decisions were made this way, in {c['games']} "
-                     f"game{'s' * (c['games'] != 1)}. <b>{c['costly']}</b> went wrong ({_pc(c['rate'])}){ci}; across all your "
-                     f"decisions it's {_pc(dec['all']['rate'])}.</p>")
+                     f"game{'s' * (c['games'] != 1)}. <b>{c['costly']}</b> went wrong ({_pc(c['rate'])}){ci}; of your other "
+                     f"decisions, {c['rest']['costly']} of {c['rest']['n']} ({_pc(c['rest']['rate'])}).</p>")
             ex = "".join(f"<a href='{_e(game_url(d['game']))}'>{_e(d['label'])}<small>{'cost ' + format(d['loss'], '.0%') if d['costly'] else 'held'}</small></a>"
                          for d in c["moves"][:5])
             yours += f"<p class='sx-k'>Decisions of yours made this way</p><div class='sx-ex'>{ex}</div>" if ex else ""
@@ -128,8 +163,8 @@ def works(dec: dict, usual: str | None) -> str:
     for k in ("gu", "sv", "hu", "cr"):
         c = dec["corners"][k]
         mark = "<small class='you'>your usual</small>" if k == usual else ""
-        val = (f"<b>{_pc(c['rate'])}</b><small>{c['costly']} of {c['n']} · {c['games']} games</small>" if c["n"] else "<small>none yet</small>")
-        rows.append(f"<div class='dd-row'><span class='dd-l' style='color:{COLOR[k]}'>{_e(deep.NAME[k])}{mark}</span>"
+        val = (f"<b>{_pc(c['rate'])}</b><small>{c['costly']} of {c['n']} · your others {_pc(c['rest']['rate'])}</small>" if c["n"] else "<small>none yet</small>")
+        rows.append(f"<div class='dd-row'><span class='dd-l' style='color:{COLOR[k]}' data-style-tip='{k}' tabindex='0'>{_e(deep.NAME[k])}{mark}</span>"
                     f"{_bar(c['rate'] if c['n'] else None, c.get('ci'), top, COLOR[k])}<span class='dd-v'>{val}</span>{badge(c['state'])}</div>")
     rows.append(f"<div class='dd-row all'><span class='dd-l'>All your decisions</span>{_bar(al['rate'], None, top, 'var(--c-neutral)')}"
                 f"<span class='dd-v'><b>{_pc(al['rate'])}</b><small>{al['costly']} of {al['n']} · {al['games']} games</small></span><span></span></div>")
@@ -145,6 +180,8 @@ def works(dec: dict, usual: str | None) -> str:
     how = ("<p>Each recorded decision outside time trouble is put in the corner it was made in: three or more ideas drawn "
            "or not, their idea drawn first or yours. That uses only what you recorded, never how the move turned out. A "
            "decision “went wrong” when the move cost 5% or more of your win chance (engine estimate).</p>"
+           "<p>Each style is compared with the decisions that are <i>not</i> that style (“your others”), so no decision is "
+           "counted on both sides.</p>"
            "<p>The shaded range on each bar is where the rate likely sits (80%), found by resampling whole games, because "
            "decisions from one game are not independent. The label says how far the difference from your other decisions "
            f"can be trusted. {dec['examined']} comparisons were looked at here, so one of them looking good by chance is "
@@ -211,7 +248,7 @@ def outcomes(br: dict) -> str:
     have = [r for r in ("won", "draw", "lost") if br[r]["n"]]
     if len(have) < 2:
         return ""
-    head = "".join(f"<th>{ {'won': 'Games you won', 'draw': 'Games you drew', 'lost': 'Games you lost'}[r] }"
+    head = "".join(f"<th><a href='#games' data-open-tab='games' data-game-res='{r}'>{ {'won': 'Games you won', 'draw': 'Games you drew', 'lost': 'Games you lost'}[r] }</a>"
                    f"<small>{br[r]['games']} game{'s' * (br[r]['games'] != 1)} · {br[r]['n']} decisions</small></th>" for r in have)
     lines = [("wide", "Three or more ideas drawn"), ("their", "Their idea drawn first"),
              ("rejected", "A good candidate recorded, then dropped"), ("costly", "Decisions that went wrong")]
@@ -283,14 +320,33 @@ def panel(slow: list[dict], srows: list[dict]) -> str:
                "strips are where most masters sit, pooled across many games. They are a reference, not a target: masters "
                "differ from each other, this set doesn't cover every strong way of thinking, and sharing a style with them "
                "says nothing about strength.</p></section>")
+    q = lambda title, sub: f"<h2 class='tp-h'>{title}<small>{sub}</small></h2>"  # noqa: E731
     return (identity(prof, talk, decs)
+            + q("How do I think?", "your map, your tendencies and the four styles")
             + "<div class='tp-two'>" + progress.style_trail(slow, srows) + progress.fingerprint(slow) + "</div>"
-            + explorer(decs, dec, bg, usual)
-            + "<h2 class='tp-h'>The deep dive<small>which way of thinking works for you</small></h2>"
-            + coach(deep.synthesis(prof, dec)) + deepdive + masters)
+            + explorer(decs, dec, bg, usual) + masters
+            + q("When do I think best?", "your decisions and games, with how far each finding can be trusted") + deepdive
+            + q("How can I think better?", "one thing to try, and where to practice it") + coach(deep.synthesis(prof, dec)))
 
 
 CSS = """
+.tp-t thead th a { color:inherit; text-decoration:underline dotted; }
+.stip { position:fixed; z-index:60; max-width:min(340px, calc(100vw - 20px)); padding:14px 16px; border-radius:14px; background:#1d1d1b; color:#f0efec;
+  border:1px solid #3a3a36; border-top:4px solid var(--qc, #888); box-shadow:0 18px 44px #000c; font-size:14px; line-height:1.4; pointer-events:none; }
+.stip b { display:block; font-size:17px; color:var(--qc); } .stip .s { display:block; font-size:12.5px; font-weight:700; color:#c3c2b7; margin:0 0 6px; }
+.stip p { margin:0 0 6px; } .stip .pm { display:flex; gap:8px; align-items:flex-start; color:#c3c2b7; margin:0 0 4px; }
+.stip .pm i { flex:none; width:18px; height:18px; border-radius:50%; display:grid; place-items:center; font-style:normal; font-weight:900; font-size:13px; color:#fff; margin-top:1px; }
+.stip .pl { background:#2b8a3e; } .stip .mi { background:#e8590c; }
+[data-style-tip] { cursor:help; } .sx-tab[data-style-tip] { cursor:pointer; } .pmq[data-style-tip] { pointer-events:auto; }
+.pmq[data-style-tip]:focus-visible, .dd-l[data-style-tip]:focus-visible { outline:2px solid var(--fg); outline-offset:3px; border-radius:4px; }
+.tp-share { margin:14px 0 0; }
+dialog.tp-card { border:1px solid var(--line); border-radius:20px; background:var(--card); color:var(--fg); padding:0; width:min(760px, calc(100vw - 24px)); max-height:calc(100vh - 24px); }
+dialog.tp-card::backdrop { background:#000b; } .tp-card .tc-in { padding:20px; } .tp-card h2 { margin:0 0 6px; font-size:22px; text-transform:none; letter-spacing:0; color:var(--fg); }
+.tp-card canvas { display:block; width:100%; height:auto; max-height:52vh; object-fit:contain; border-radius:12px; background:#0b0b0c; }
+.tc-opts { display:flex; flex-wrap:wrap; gap:10px 18px; align-items:flex-end; margin:14px 0 0; } .tc-opts label { display:grid; gap:4px; font-size:13px; color:var(--fg2); font-weight:600; }
+.tc-opts label.ck { display:flex; align-items:center; gap:8px; font-size:14.5px; color:var(--fg); min-height:44px; } .tc-opts input { width:18px; height:18px; }
+.tc-opts select { font:inherit; padding:9px 10px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--fg); min-height:44px; }
+.tc-go { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 0; }
 .tp-id { padding:6px 0 10px; } .tp-eyebrow { margin:0 0 6px; font-size:13px; color:var(--fg2); font-weight:600; }
 .tp-id h1 { margin:0 0 8px; font-size:clamp(34px, 6vw, 60px); line-height:1.02; letter-spacing:-.02em; color:var(--qc, var(--fg)); }
 .tp-lead { margin:0 0 12px; font-size:clamp(17px, 2vw, 21px); line-height:1.4; max-width:44ch; }
@@ -339,11 +395,36 @@ CSS = """
 .cmp-head { font-weight:800; font-size:16px; } .cmp-head .m { font-weight:500; }
 .tp-coach { border-left:5px solid var(--qc, var(--c-action)); } .tp-coach .k { margin:0 0 6px; font-size:13px; font-weight:700; color:var(--fg2); display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .tp-coach h2 { font-size:clamp(18px, 2.2vw, 22px); font-weight:700; } .tp-coach .try { margin:10px 0 0; font-size:16px; }
-.card.tp-prev { display:grid; grid-template-columns:minmax(0, 1fr) 96px; gap:14px; align-items:center; border-left:5px solid var(--qc); }
-.tp-prev h3 { color:var(--qc); } .tp-prev .tpmap { position:relative; width:96px; height:96px; border-radius:12px; overflow:hidden; display:grid; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; }
-.tp-prev .tpmap .q { display:block; }
+.card.tp-prev { display:grid; grid-template-columns:minmax(0, 1fr) clamp(150px, 44%, 320px); gap:18px; align-items:start; border-left:5px solid var(--qc); }
+.tp-prev h3 { font-size:clamp(26px, 2.3vw, 38px) !important; line-height:1.05; letter-spacing:-.01em; }
+.tpf { list-style:none; margin:0 0 12px; padding:0; display:grid; gap:4px; font-size:14.5px; color:var(--fg2); } .tpf b { color:var(--fg); font-size:1.1em; }
+.tp-prev h3 { color:var(--qc); } .tp-prev .tpmap { position:relative; width:100%; aspect-ratio:1; border-radius:16px; overflow:hidden; display:grid; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; border:1px solid var(--line); }
+.tp-prev .tpmap .q { display:flex; padding:8px 9px; font-style:normal; } .tp-prev .tpmap .q span { font-size:clamp(9.5px, .78vw, 12.5px); font-weight:900; letter-spacing:.05em; text-transform:uppercase; color:var(--qc); }
+.tp-prev .tpmap .q.sv, .tp-prev .tpmap .q.cr { justify-content:flex-end; } .tp-prev .tpmap .q.hu, .tp-prev .tpmap .q.cr { align-items:flex-end; }
+.tp-prev .tpmap .q.on { background:color-mix(in srgb, var(--qc) 46%, var(--bg)); }
+.tp-prev .tpmap::before, .tp-prev .tpmap::after { content:''; position:absolute; border:0 dashed #ffffff8c; z-index:1; }
+.tp-prev .tpmap::before { left:50%; top:0; bottom:0; border-left-width:1.5px; } .tp-prev .tpmap::after { top:50%; left:0; right:0; border-top-width:1.5px; }
+.tp-prev .tpmap .box { position:absolute; z-index:2; border-radius:8px; background:#3a3a40e0; border:1.5px solid #ffffffc0; display:grid; place-items:center; font-style:normal;
+  font-size:clamp(8.5px, .7vw, 11px); font-weight:800; letter-spacing:.05em; text-transform:uppercase; color:#fff; }
 .tp-prev .tpmap .q { background:color-mix(in srgb, var(--qc) 26%, var(--bg)); }
-.tp-prev .tpmap .dot { position:absolute; width:14px; height:14px; margin:-7px 0 0 -7px; border-radius:50%; background:#fff; box-shadow:0 0 0 3px #0008; }
+.tp-prev .tpmap .dot { position:absolute; z-index:3; width:clamp(14px, 1.2vw, 20px); aspect-ratio:1; transform:translate(-50%, -50%); border-radius:50%; background:#fff; box-shadow:0 0 0 4px #121211; }
+@media (max-width:520px) { .card.tp-prev { grid-template-columns:minmax(0, 1fr) 132px; } .tpf { display:none; } }
+/* in Home's row on a desktop the card stands tall: the words, then the map across the full width of the card */
+@media (min-width:1200px) { .lead3 .card.tp-prev { grid-template-columns:1fr; align-content:start; gap:16px; } .lead3 .tp-prev .tpmap { aspect-ratio:4 / 3; }
+  .lead3 .tp-prev .tpmap .q { padding:12px 14px; } .lead3 .tp-prev .tpmap .q span { font-size:14.5px; } .lead3 .tp-prev .tpmap .box { font-size:12.5px; border-radius:10px; }
+  .lead3 .tp-prev .tpmap .dot { width:22px; } .lead3 .tpf { grid-template-columns:1fr 1fr; gap:4px 18px; font-size:15.5px; } }
+/* big screens: the profile's pictures and numbers at a size that reads from a desk chair */
+@media (min-width:1200px) {
+  .tp-lead { font-size:clamp(20px, 1.5vw, 25px); max-width:56ch; } .tp-facts li { font-size:15.5px; padding:8px 14px; } .tp-ev, .tp-note { font-size:15px; }
+  .tp-sec { padding:26px 28px; border-radius:20px; margin-top:20px; } .tp-sec h2, .pmapw h2, .pfp h2 { font-size:clamp(22px, 1.6vw, 27px); } .tp-sub { font-size:16.5px; } .tp-fine { font-size:14.5px; }
+  .tp-two { gap:22px; grid-template-columns:repeat(auto-fit, minmax(min(100%, 480px), 1fr)); }
+  .dd-rows { gap:16px; } .dd-row { grid-template-columns:150px minmax(0, 1fr) 200px auto; gap:16px; } .dd-l { font-size:18px; } .dd-l .you { font-size:13px; }
+  .dd-trk { height:22px; border-radius:11px; } .dd-trk .fill { border-radius:11px; } .dd-trk .rg { top:7px; height:8px; } .dd-v b { font-size:22px; } .dd-v small { font-size:13.5px; } .dd-cap { font-size:15px; }
+  .ev { font-size:13px; padding:4px 11px; } .tp-t { font-size:16px; } .tp-t th, .tp-t td { padding:12px 12px; } .tp-t thead th { font-size:14px; } .tp-t small { font-size:13px; }
+  .sx-tab { font-size:17px; padding:14px 10px; } .sx-tab small { font-size:12.5px; } .sx-d { font-size:18px; } .sx-two p, .sx-w, .sx-y { font-size:16px; } .sx-k { font-size:14px !important; }
+  .sx-ex a { font-size:15px; padding:8px 12px; } .sx-ex small { font-size:12.5px; } .cmp-row b { font-size:21px; } .cmp-row .m { font-size:15px; } .cmp-row small { font-size:13px; }
+  .tp-coach h2 { font-size:clamp(21px, 1.6vw, 26px); } .tp-coach .try { font-size:17.5px; } .tp-h { font-size:clamp(28px, 2.2vw, 38px); margin-top:44px; } .tp-h small { font-size:16.5px; }
+}
 @media (max-width:700px) { .tp-t { min-width:0; } .tp-t.stack thead { display:none; } .tp-t.stack tr { display:grid; grid-template-columns:1fr 1fr; gap:2px 12px; padding:12px 0; border-bottom:1px solid var(--line); }
   .tp-t.stack th, .tp-t.stack td { border:0; padding:2px 0; } .tp-t.stack tbody th { grid-column:1 / -1; font-size:15.5px; } .tp-t.stack td[colspan] { grid-column:1 / -1; }
   .tp-t.stack td::before { content:attr(data-l); display:block; font-size:11.5px; color:var(--muted); font-weight:600; } .tp-t.stack td.best { grid-column:1 / -1; }
@@ -351,7 +432,101 @@ CSS = """
   .cmp-row { grid-template-columns:minmax(0, 1fr) minmax(90px, 1fr) minmax(0, 1fr); gap:6px; } .cmp-row b { font-size:16px; } .sx-tabs { grid-template-columns:1fr 1fr; } .tp-sec { padding:16px 14px; border-radius:16px; } }
 """
 
-JS = """
+TIPS = json.dumps({k: {"name": v[0], "short": v[2], "desc": v[3], "plus": v[4], "minus": v[5], "color": COLOR[k]} for k, v in STYLE.items()},
+                  separators=(",", ":"))
+
+CARD_JS = r"""
+(() => {
+  // The profile card: drawn on a canvas here in the browser, saved as a PNG. Nothing is sent anywhere.
+  const dlg = document.querySelector('dialog.tp-card'), open = document.querySelector('[data-card-open]');
+  if (!dlg || !open) return;
+  const D = JSON.parse(dlg.querySelector('.tp-card-data').textContent), cv = dlg.querySelector('canvas'), g = cv.getContext('2d');
+  const SIZE = { wide: [1200, 630], tall: [1080, 1350], square: [1080, 1080] }, F = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+  const mix = (hex, k) => { const n = parseInt(hex.slice(1), 16), b = [18, 18, 17];
+    return 'rgb(' + [n >> 16, (n >> 8) & 255, n & 255].map((c, i) => Math.round(b[i] + (c - b[i]) * k)).join(',') + ')'; };
+  const wrap = (text, x, y, w, lh) => { let line = ''; for (const word of text.split(' ')) { const t = line ? line + ' ' + word : word;
+      if (g.measureText(t).width > w && line) { g.fillText(line, x, y); y += lh; line = word; } else line = t; }
+    if (line) { g.fillText(line, x, y); y += lh; } return y; };
+  const round = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  const map = (x, y, s) => {
+    g.save(); round(x, y, s, s, s * .045); g.clip();
+    [['gu', 0, 0], ['sv', 1, 0], ['hu', 0, 1], ['cr', 1, 1]].forEach(([k, i, j]) => { g.fillStyle = mix(D.quads[k][1], k === D.key ? .5 : .24); g.fillRect(x + i * s / 2, y + j * s / 2, s / 2, s / 2); });
+    g.restore();
+    g.strokeStyle = '#ffffffb0'; g.lineWidth = Math.max(2, s / 220); g.setLineDash([s / 60, s / 70]);
+    g.beginPath(); g.moveTo(x + s / 2, y); g.lineTo(x + s / 2, y + s); g.moveTo(x, y + s / 2); g.lineTo(x + s, y + s / 2); g.stroke(); g.setLineDash([]);
+    const [b0, b1, b2, b3] = D.box; g.fillStyle = '#3a3a40e6'; g.strokeStyle = '#ffffffd0'; round(x + b0 / 100 * s, y + b1 / 100 * s, (b2 - b0) / 100 * s, (b3 - b1) / 100 * s, s * .02); g.fill(); g.stroke();
+    g.fillStyle = '#fff'; g.font = `800 ${s * .034}px ${F}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('MASTERS', x + (b0 + b2) / 200 * s, y + (b1 + b3) / 200 * s);
+    g.font = `900 ${s * .046}px ${F}`; g.textBaseline = 'alphabetic';
+    [['gu', 0, 0], ['sv', 1, 0], ['hu', 0, 1], ['cr', 1, 1]].forEach(([k, i, j]) => { g.fillStyle = D.quads[k][1]; g.textAlign = i ? 'right' : 'left';
+      g.fillText(D.quads[k][0].toUpperCase(), x + (i ? s - s * .04 : s * .04), y + (j ? s - s * .045 : s * .085)); });
+    const px = x + D.x / 100 * s, py = y + D.y / 100 * s;
+    g.fillStyle = '#121211'; g.beginPath(); g.arc(px, py, s * .048, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(px, py, s * .034, 0, 7); g.fill();
+    g.textAlign = 'left';
+  };
+  const icon = new Image(); icon.onload = () => { if (dlg.open) draw(); }; icon.src = '/icon.svg';
+  const draw = () => {
+    const shape = dlg.querySelector('[data-card=size]').value, facts = dlg.querySelector('[data-card=facts]').checked, ev = dlg.querySelector('[data-card=evidence]').checked;
+    const [W, H] = SIZE[shape]; cv.width = W; cv.height = H;
+    // sizes per shape: [name, description, its line, a tendency, its line, the small print, the question, the address]
+    const Z = { wide: [78, 26, 36, 22, 31, 16, 30, 26], tall: [104, 34, 46, 30, 42, 22, 42, 34], square: [88, 29, 39, 24, 33, 19, 36, 30] }[shape];
+    const bg = g.createRadialGradient(W * .1, 0, 0, W * .1, 0, Math.max(W, H)); bg.addColorStop(0, '#6e2e0f'); bg.addColorStop(.5, '#221310'); bg.addColorStop(1, '#0b0b0c');
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    const m = Math.round(W * .055), wide = shape === 'wide';
+    if (icon.complete && icon.naturalWidth) g.drawImage(icon, m, m, 42, 42); else { g.fillStyle = '#ffc94d'; round(m, m, 42, 42, 10); g.fill(); }
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; g.font = `800 30px ${F}`; g.fillText('Thought Coach', m + 56, m + 31);
+    const colW = wide ? W * .5 - m : W - 2 * m; let y = m + 104;
+    g.fillStyle = '#ffffffb0'; g.font = `700 21px ${F}`; g.fillText('MY THINKING STYLE', m, y); y += Z[0] * .98;
+    g.fillStyle = D.color; g.font = `900 ${Z[0]}px ${F}`; g.fillText('The ' + D.name, m, y); y += Z[2] * 1.45;
+    g.fillStyle = '#ffffffe6'; g.font = `600 ${Z[1]}px ${F}`; y = wrap(D.desc, m, y, colW, Z[2]) + 6;
+    // the foot of the card is kept clear: the question and the address
+    const foot = wide ? H - m - 6 : H - m - Z[7] - 14;
+    const text = (facts ? D.facts.length * (Z[4] + 4) + 12 : 0) + (ev ? Z[5] * 1.6 + 10 : 0);
+    if (wide) { const s = H - 2 * m - 64; map(W - m - s, m + 6, s); }
+    else { const s = Math.max(200, Math.min(W - 2 * m, foot - Z[6] - 36 - text - y - 24)); map((W - s) / 2, y, s); y += s + Z[4] + 14; }
+    if (facts) { g.font = `600 ${Z[3]}px ${F}`; for (const f of D.facts) { g.fillStyle = D.color; g.fillText('•', m, y); g.fillStyle = '#ffffffd9'; y = wrap(f, m + 26, y, colW - 26, Z[4]) + 4; } y += 6; }
+    if (ev) { g.fillStyle = '#ffffff8c'; g.font = `500 ${Z[5]}px ${F}`; g.fillText(`${D.decisions} recorded decisions · ${D.games} games · a description, not a rating`, m, y + 4); }
+    g.fillStyle = '#fff'; g.font = `800 ${Z[6]}px ${F}`; g.fillText("What's your thinking style?", m, foot);
+    g.fillStyle = '#ffb067'; g.font = `800 ${Z[7]}px ${F}`;
+    if (wide) { g.textAlign = 'right'; g.fillText('thoughtcoach.org', W - m, foot); g.textAlign = 'left'; } else g.fillText('thoughtcoach.org', m, foot + Z[7] + 12);
+  };
+  open.addEventListener('click', () => { draw(); dlg.showModal ? dlg.showModal() : dlg.setAttribute('open', ''); });
+  dlg.querySelectorAll('[data-card]').forEach(c => c.addEventListener('input', draw));
+  dlg.querySelector('[data-card-close]').addEventListener('click', () => dlg.close ? dlg.close() : dlg.removeAttribute('open'));
+  dlg.querySelector('[data-card-save]').addEventListener('click', () => { const a = document.createElement('a');
+    a.download = `thought-coach-${D.name.toLowerCase()}.png`; a.href = cv.toDataURL('image/png'); a.click();
+    try { navigator.sendBeacon('/api/event', 'profile_card'); } catch (e) {} });
+})();
+"""
+
+JS = CARD_JS + "(() => { const TIPS = " + TIPS + """;
+  // Wherever a style is named: its summary on hover or keyboard focus, and on tap where a tap does nothing else.
+  const tip = document.createElement('div'); tip.className = 'stip'; tip.setAttribute('role', 'tooltip'); tip.hidden = true; document.body.appendChild(tip);
+  const esc = (x) => String(x).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  let shown = null, at = 0;
+  const hide = () => { tip.hidden = true; shown = null; };
+  const show = (el) => {
+    const t = TIPS[el.dataset.styleTip]; if (!t) return;
+    tip.style.setProperty('--qc', t.color);
+    tip.innerHTML = `<b>${esc(t.name)}</b><span class="s">${esc(t.short)}</span><p>${esc(t.desc)}</p>`
+      + `<p class="pm"><i class="pl">+</i>${esc(t.plus)}</p><p class="pm"><i class="mi">&minus;</i>${esc(t.minus)}</p>`;
+    tip.hidden = false; shown = el; at = Date.now();
+    const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, pad = 10;
+    let x = Math.min(Math.max(pad, r.left + r.width / 2 - w / 2), innerWidth - w - pad);
+    let y = r.bottom + 8; if (y + h > innerHeight - pad) y = Math.max(pad, r.top - h - 8);
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  };
+  const hover = matchMedia('(hover: hover)').matches;
+  document.querySelectorAll('[data-style-tip]').forEach((el) => {
+    if (hover) { el.addEventListener('mouseenter', () => show(el)); el.addEventListener('mouseleave', hide); }
+    el.addEventListener('focus', () => show(el)); el.addEventListener('blur', hide);
+    const plain = !el.closest('a, button') || el.classList.contains('pmq');  // a tap on a link or tab keeps its own job
+    // (a tap focuses first, which already showed it: only a later tap closes it)
+    if (plain) el.addEventListener('click', (e) => { e.stopPropagation(); if (shown !== el) show(el); else if (Date.now() - at > 400) hide(); });
+  });
+  addEventListener('scroll', () => { if (Date.now() - at > 400) hide(); }, { passive: true, capture: true }); addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
+  document.addEventListener('click', () => { if (shown && !hover) hide(); });
+})();
+""" + """
 (() => {
   // The four styles: one at a time.
   document.querySelectorAll('.sx').forEach((s) => {

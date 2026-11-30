@@ -39,7 +39,7 @@ def test_findings_compare_your_change_with_masters():
                         "all": {"q3": {"rate": 0.04, "players": 5, "n": 4000}}}}
     f = splits.findings(yours, ms)
     assert len(f) == 1 and f[0]["worse"] is True
-    assert "When you're losing" in f[0]["text"] and "Masters: 4% → 5%" in f[0]["text"]
+    assert "When you're losing" in f[0]["text"] and "Masters: 5% here against 4% overall" in f[0]["text"] and "across all your moves" in f[0]["text"]
     # too few of your moves: nothing said
     assert splits.findings({"situation": {"behind": {"q3": [3, 10]}, "all": {"q3": [5, 110]}}}, ms) == []
 

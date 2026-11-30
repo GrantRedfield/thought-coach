@@ -17,7 +17,7 @@ import urllib.parse
 import chess
 import chess.svg
 
-from . import profile, thinking, styledeep, style, ui
+from . import metrics, profile, thinking, styledeep, style, ui
 from .gametype import classify
 from . import bayes, donate, habits, noticed, order, practice, progress_tab as progress, splits, timing, ui
 from .fmt import ACCURACY_EXPLAIN, acc, accuracy, game_url, home_url, went
@@ -425,7 +425,9 @@ def focus_lead(items: list[dict], story: dict | None) -> str:
                 f"<span class='fbadge'>{VERDICT_WORDS['waiting']}</span></p><p class='ftext'>{why}</p></div>")
     else:
         return ""
-    return f"<section class='pfocus'><h2>Am I getting better at how I think?</h2>{body}</section>"
+    go = ("<p class='pfgo'><a class='u-btn go' href='/training/'>Practice this focus</a>"
+          "<a class='u-btn' href='#games' data-open-tab='games' data-game-speed='slow'>The games behind it</a></p>")
+    return f"<section class='pfocus'><h2>Am I getting better at how I think?</h2>{body}{go}</section>"
 
 
 def focus_state(e: dict) -> tuple[str, str, str]:
@@ -578,6 +580,36 @@ def _versus(rows: list[tuple[str, int, int]], good: int | None = None) -> str:
     return f"<div class='vs'>{out}</div>"
 
 
+def coach_read(slow: list[dict]) -> str:
+    """Home: two related measures read together, when they tell one story. Today there is one such pair: finding
+    strong candidates (the engine's best among the moves you recorded) and keeping them (strong candidates you
+    recorded and then dropped). If the first clearly rose while the second didn't improve, the opportunity has moved
+    from generating candidates to weighing them. Offered as a hypothesis, with both counts shown: the two measures
+    count different positions, and neither proves the other. Nothing is returned unless both sides have enough behind them."""
+    if len(slow) <= progress.RECENT:
+        return ""
+    q4 = next((t for t in progress.question_trends(slow) if t["key"] == "q4"), None)
+    if not q4 or q4["p"] is None or q4["p"] < bayes.LIKELY:
+        return ""
+    count = habits.MEASURE["trust"][1]
+    per = [count(g) for g in slow]
+    sum2 = lambda xs: (sum(k for k, _ in xs), sum(n for _, n in xs))  # noqa: E731
+    (ra, rn), (rb, rm) = sum2(per[-progress.RECENT:]), sum2(per[:-progress.RECENT])
+    if min(rn, rm) < ui.MIN_LIMITED or ra * rm < rb * rn:  # too few chances, or dropping them less often: no such story
+        return ""
+    (ka, na), (kb, nb) = q4["recent"], q4["before"]
+    n = q4["games"]
+    return ("<div class='card'><p class='k'>Your coach's read · a hypothesis to test</p>"
+            "<h3>You're finding stronger candidates. Choosing among them hasn't moved.</h3>"
+            + _versus([("Best move among your candidates, before", kb, nb), (f"…in your last {n} games", ka, na)], good=1)
+            + _versus([("Strong candidates recorded, then dropped, before", rb, rm), (f"…in your last {n} games", ra, rn)])
+            + "<p class='b'>Your next step may be weighing the candidates you already find, more than finding new ones.</p>"
+            "<p class='b fine'>The two measures count different positions, so this is a lead, not a conclusion: your next games will "
+            "show whether it holds.</p>"
+            "<span class='links'><a href='/training/'>Practice comparing candidates</a>"
+            "<a href='#form' data-open-tab='form'>See your progress</a></span></div>")
+
+
 def highlight(slow: list[dict]) -> str:
     """Home: the one question that clearly moved in your recent games, or a plain "nothing moved" (never a made-up trend)."""
     if len(slow) < 2:
@@ -598,7 +630,7 @@ def highlight(slow: list[dict]) -> str:
             + f"<p class='b'>{_e(m['label'].capitalize())}. {_e(words)}</p>{link}</div>")
 
 
-def observation(f: dict | None, more: int = 0) -> str:
+def observation(f: dict | None, more: int = 0, evidence: bool = False) -> str:
     """A discovery as a card: the headline, the comparison as bars when the sentence carries two rates, how much it
     rests on, and what to do about it."""
     if not f:
@@ -625,6 +657,9 @@ def observation(f: dict | None, more: int = 0) -> str:
         act = (f"<p class='act'><b>Try:</b> {_e(tip[:1].upper() + tip[1:])}</p>" if tip else "") + f"<p class='b fine'>{_e(note)}</p>"
     links = (f"<span class='links'><a href='#discoveries' data-open-tab='discoveries'>"
              f"{'All ' + str(more) + ' discoveries' if more > 1 else 'See the evidence'}</a></span>" if more else "")
+    if evidence:  # on Discoveries: the full sentence with its counts, and the way to practice it
+        links = (ui.disclose("Show the evidence", f"<p>{_e(f['body'])}</p>")
+                 + "<span class='links'><a href='/training/'>Practice it</a><a href='#games' data-open-tab='games'>Your games</a></span>")
     return (f"<div class='card disc {f['tone']}'><p class='k'>Coach's observation</p><h3>{_e(f['title'])}</h3>{bars}{text}"
             f"{ui.evidence(f['n'], f['what'])}<p class='b fine'>{sure}, not proof of a cause.</p>{act}{links}</div>")
 
@@ -643,7 +678,7 @@ def library(rows: list[dict], loaded: list[dict], stories: dict[str, dict], stat
     s = stories.get(last["id"]) or {}
     res = {"won": "You beat", "lost": "You lost to", "draw": "You drew with"}[last["outcome"]]
     st = styledeep.game_style(by[last["id"]]["report"]) if last["id"] in by else None
-    chip = (f"<span class='gst' style='--qc:{STYLE_COLOR[st]}'>{STYLE_NAME[st]}</span>" if st else "")
+    chip = (f"<span class='gst' style='--qc:{STYLE_COLOR[st]}' data-style-tip='{st}' tabindex='0'>{STYLE_NAME[st]}</span>" if st else "")
     bits = " · ".join(x for x in (_e(last["date"] or ""), _e(human_tc(last["tc"])), f"you had {last['color']}",
                                    f"{acc(last['acc'])} accuracy" if last.get("acc") is not None else "",
                                    f"{last['costly']} costly decision{'s' * (last['costly'] != 1)}") if x)
@@ -661,7 +696,7 @@ def library(rows: list[dict], loaded: list[dict], stories: dict[str, dict], stat
         st = styledeep.game_style(g["report"]) if g else None
         speed = "slow" if g and profile.serious(g) else "fast"
         letter = {"won": "W", "lost": "L", "draw": "D"}[r["outcome"]]
-        stc = f"<span class='gst' style='--qc:{STYLE_COLOR[st]}'>{STYLE_NAME[st]}</span>" if st else "<span class='gst none'>–</span>"
+        stc = f"<span class='gst' style='--qc:{STYLE_COLOR[st]}' data-style-tip='{st}'>{STYLE_NAME[st]}</span>" if st else "<span class='gst none'>–</span>"
         a = r.get("acc")
         out.append(
             f"<div class='grow {r['outcome']}' data-res='{r['outcome']}' data-color='{r['color']}' data-speed='{speed}' data-style='{st or ''}' "
@@ -716,14 +751,15 @@ def discoveries_panel(found: list[dict], slow: list[dict], parts: dict, note: st
     """Discoveries: what the analysis turned up, strongest first, each with its evidence; the detail folded below."""
     head = ("<h1 class='ph'>Discoveries</h1><p class='ps'>Patterns across your rapid and classical games. Each one is an "
             "association in what you recorded, with how much it rests on: a thing to look into, not a verdict.</p>")
-    top = "".join(observation(f) for f in found)
+    top = "".join(observation(f, evidence=True) for f in found)
     top = f"<div class='cards'>{top}</div>" if top else ("<div class='pempty'><b>Nothing has stood out yet</b>Discoveries appear once a "
                                                          "pattern is likely real, which takes a handful of recorded rapid games.</div>")
     fold = lambda t, b: (f"<section class='profile'><details class='fold big'><summary>{t}</summary>{b}</details></section>" if b else "")  # noqa: E731
     more = ((note if parts else "") + fold("Thinking habits: the order of your arrows", order.section(slow) if slow else "")
             + fold("Situations: when your play changes", splits.section(slow) if slow else "")
             + fold("Your numbers across games", parts.get("summary", "") + parts.get("charts", ""))
-            + fold("The four questions", parts.get("questions", "")) + fold("Your voice and your play", parts.get("voice", "")))
+            + fold("The four questions", parts.get("questions", "")) + fold("Your voice and your play", parts.get("voice", ""))
+            + fold("How things are measured", metrics.glossary()))
     return head + top + ("<h2 class='tp-h'>Explore further<small>the detail behind the discoveries</small></h2>" + more if more else "")
 
 
@@ -771,11 +807,11 @@ loud: the more the review sees, the more it can tell you.</p><div class="cta"><a
     if slow and all(sty.get(ax, {}).get("n") for ax in style.AXES):
         syn = styledeep.synthesis(sty, styledeep.by_decision(styledeep.decisions(slow)))
     # Home: what to do next, then three things worth knowing, then the week (never the other way round)
-    trio = thinking.preview(sty) + highlight(slow) + observation(found[0] if found else None, more=len(found))
+    trio = thinking.preview(sty) + (coach_read(slow) or highlight(slow)) + observation(found[0] if found else None, more=len(found))
     home_panel = (f"<div class='adapt' data-latest='{_e(last['id'])}'>"
                   f"<div data-state='unread'>{hero(last, latest_story, avg, rows[:-1])}</div>"
                   f"<div data-state='reviewed' hidden>{train_hero(last, latest_story)}</div></div>"
-                  + (f"<div class='cards'>{trio}</div>" if trio else "")
+                  + (f"<div class='cards lead3'>{trio}</div>" if trio else "")
                   + (since_visit(slow, srows, items, latest_story) if slow else "") + donate.card(len(rows)))
     tabs = [("home", home_panel),
             ("form", progress_tab(rows, srows, slow, sprof, latest_story, items, note)),
@@ -786,7 +822,7 @@ loud: the more the review sees, the more it can tell you.</p><div class="cta"><a
     return _panels([(k, body) for k, body in tabs if body])
 
 
-CSS = bayes.RANGE_CSS + practice.CSS + splits.CSS + donate.CSS + order.CSS + progress.CSS + noticed.CSS + thinking.CSS + """
+CSS = bayes.RANGE_CSS + metrics.CSS + practice.CSS + splits.CSS + donate.CSS + order.CSS + progress.CSS + noticed.CSS + thinking.CSS + """
 [hidden] { display:none !important; }
 .stylefp h2 small { font-size:12px; font-weight:600; color:var(--muted); letter-spacing:.04em; text-transform:uppercase; }
 .stylefp .fp { margin:14px 0 0; max-width:560px; }
@@ -1074,10 +1110,18 @@ JS = """
       const on = ['res', 'color', 'speed', 'style'].filter(k => ctl[k].value).length + (key !== 'date');
       lib.querySelector('.lib-f > summary').textContent = on ? `Filter and sort (${on} on)` : 'Filter and sort';
     };
-    Object.values(ctl).forEach(c => c.addEventListener('input', apply));
+    // your filters stay as you left them when you come back from a game (this browser tab remembers)
+    const keep = () => { try { sessionStorage.setItem('tc-lib', JSON.stringify(Object.fromEntries(Object.entries(ctl).map(([k, c]) => [k, c.value])))); } catch (e) {} };
+    try { const was = JSON.parse(sessionStorage.getItem('tc-lib') || 'null'); if (was) { Object.entries(was).forEach(([k, v]) => { if (ctl[k]) ctl[k].value = v; }); apply(); } } catch (e) {}
+    Object.values(ctl).forEach(c => c.addEventListener('input', () => { apply(); keep(); }));
     lib.querySelector('[data-lib-reset]').addEventListener('click', () => { Object.values(ctl).forEach((c) => { c.value = c.dataset.lib === 'sort' ? 'date' : ''; }); apply(); });
-    window.tcLib = (set) => { Object.entries(set).forEach(([k, v]) => { if (ctl[k]) ctl[k].value = v; }); lib.querySelector('.lib-f').open = true; apply(); };
+    window.tcLib = (set) => { ['res', 'color', 'speed', 'style'].forEach((k) => { ctl[k].value = ''; }); ctl.q.value = '';
+      Object.entries(set).forEach(([k, v]) => { if (ctl[k]) ctl[k].value = v; }); lib.querySelector('.lib-f').open = true; apply(); keep(); };
   }
+  // ...and so does the place on the page, per destination
+  const spot = () => 'tc-y:' + (location.hash || '#home');
+  addEventListener('pagehide', () => { try { sessionStorage.setItem(spot(), String(scrollY)); } catch (e) {} });
+  addEventListener('pageshow', () => { try { const y = +sessionStorage.getItem(spot()); if (y) setTimeout(() => scrollTo(0, y), 60); } catch (e) {} });
   const proxy = document.querySelector('[data-share-proxy]');
   if (proxy) proxy.addEventListener('click', () => { const b = document.querySelector('[data-share]'); if (b) b.click(); proxy.closest('details').open = false; });
   if (tabs.length) open(location.hash.slice(1) || 'home', false);
@@ -1096,7 +1140,9 @@ JS = """
   // A first visit gets the last 7 days. The summary stays for the rest of this browser session.
   document.querySelectorAll('[data-open-tab]').forEach(a => a.addEventListener('click', (e) => {
     e.preventDefault(); open(a.dataset.openTab, true); scrollTo(0, 0);
-    if (a.dataset.gameStyle) window.tcLib && window.tcLib({ style: a.dataset.gameStyle });
+    const want = {}; if (a.dataset.gameStyle) want.style = a.dataset.gameStyle; if (a.dataset.gameRes) want.res = a.dataset.gameRes;
+    if (a.dataset.gameSpeed) want.speed = a.dataset.gameSpeed;
+    if (Object.keys(want).length && window.tcLib) window.tcLib(want);
     const m = a.closest('details.mmenu'); if (m) m.open = false;
   }));
   const since = document.querySelector('.since');
@@ -1202,6 +1248,22 @@ CSS += """
 .eyebrow, .peyebrow { text-transform:none !important; letter-spacing:0 !important; font-size:13px !important; }
 .hero .btn.big { max-width:100%; box-sizing:border-box; white-space:normal; text-align:center; justify-content:center; }
 details.fold.big > summary { text-transform:none !important; letter-spacing:0 !important; font-size:15px !important; font-weight:600; color:var(--fg) !important; min-height:36px; }
+.pfgo { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 0; }
+/* big screens: wider rows, larger numbers, and the map and charts allowed to use the room */
+@media (min-width:1500px) { .hplay { max-width:min(560px, calc(46vh / var(--z, 1))); } .hero { gap:40px; padding:32px 40px; } }
+@media (min-width:1200px) {
+  .gmain { grid-template-columns:42px minmax(0, 1fr) 130px 110px 90px; gap:18px; padding:14px 20px; min-height:68px; } .gmain .who b { font-size:17px; } .gmain small { font-size:13.5px; }
+  .gmain .num b { font-size:18px; } .gmain .res { width:36px; height:36px; font-size:16px; } .gst { font-size:13px; padding:4px 12px; } .gstory { font-size:15.5px; padding:0 22px; }
+  .lib-top h3 { font-size:clamp(24px, 1.9vw, 30px); } .lib-bar input[type=search], .lib-f > summary { font-size:16px; }
+  .card.tr-lead { gap:32px; padding:30px 32px; } .card.tr-lead h3 { font-size:clamp(28px, 2.2vw, 38px); } .card.tr-lead .u-ring { --s:168px !important; }
+  .pmap { max-width:none !important; } .pmap .pmq { font-size:14px !important; } .pmaxis, .pmkey, .pms { font-size:15px !important; }
+  .pfp .fpt { font-size:14.5px !important; } .pfp .fpw { font-size:18px !important; } .pfp .fpd span { font-size:14px !important; } .fpinfo p { font-size:15.5px !important; } .fpinfo small { font-size:13.5px !important; }
+  .pfocus .fcard { padding:26px 28px; } .pfocus .fbar { font-size:15.5px !important; max-width:980px !important; } .pfocus .ftext { font-size:16.5px !important; } .pfocus .peyebrow { font-size:14px !important; }
+  .pfocus .ftop b { font-size:clamp(24px, 1.9vw, 30px) !important; } .pfocus .fbadge { font-size:14px !important; }
+  .pqgrid { gap:16px; } .hero .headline { font-size:clamp(20px, 1.5vw, 25px); } .tprog { font-size:17px; } .lateststory b { font-size:21px; } .lateststory small { font-size:15px; }
+  .since .sr b { font-size:17px; } .since .sr .s, .since .sr .l { font-size:14px; }
+  section h2 { font-size:22px; } .cap { font-size:14.5px; }
+}
 .card .fine { font-size:13px; color:var(--muted); margin:6px 0 0; } .card.disc { border-left:5px solid var(--tone, var(--c-neutral)); }
 .card.disc.caution { --tone:var(--c-caution); } .card.disc.neutral { --tone:var(--c-neutral); }
 .lateststory small { color:var(--fg2); font-size:13.5px; }

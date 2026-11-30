@@ -139,11 +139,11 @@ def test_a_cross_game_pattern_points_at_its_move():
     moves = [move(3, "Bc4", 0.30), move(4, "d3", 0.12)]
     r = report(moves, {"missed_candidate": {"wp_lost": 0.42}})
     f = {"split": "after_slip", "bucket": "after", "key": "costly", "mine": 0.21, "base": 0.11, "worse": True,
-         "text": "The 3 moves after a costly one: moves that cost 10%+ 11% → 21% (34 moves). Masters: 4% → 8%."}
+         "text": "The 3 moves after a costly one: moves that cost 10%+, 21% here against 11% across all your moves (34 moves here). Masters: 8% here against 4% overall."}
     s = story.build(r, {"moves": []}, None, None, history={"share": {}, "note": {}, "split_moments": [{"ply": 7, "finding": f}]})
     card = next(b for b in s["beats"] if b["kind"] == "pattern")
     assert card["ply"] == 7 and "4. d3 came right after a costly move" in card["body"]
-    assert "Masters: 4% → 8%" in card["body"] and "take a breath" in card["body"]
+    assert "Masters: 8% here against 4% overall" in card["body"] and "take a breath" in card["body"]
 
 
 def test_new_split_patterns_have_a_context_sentence():
