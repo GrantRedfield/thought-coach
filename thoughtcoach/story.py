@@ -442,8 +442,8 @@ def worst_piece(c: Ctx) -> list[dict]:
         elif not w.get("you"):
             out.append(_beat("worst", m["ply"], 0.35 + (0.25 - w["activity"]),
                              f"Question 4, least active piece · move {m['move_number']}", f"Your {w['piece']} was stuck",
-                             f"On {w['square']} it reached {w['activity'] * 100:.0f}% of its squares, and it never came "
-                             f"up in your thinking.{plan}", None, board, fill={sq: PURPLE}, frames=frames))
+                             f"On {w['square']} it reached {w['activity'] * 100:.0f}% of its squares, and it wasn't "
+                             f"in your recorded thinking.{plan}", None, board, fill={sq: PURPLE}, frames=frames))
     return out
 
 
@@ -524,6 +524,9 @@ def insights(c: Ctx) -> list[dict]:
     return out
 
 
+COSTLY_STEP = 0.05  # a move in a forcing run that gave away this much win chance cost something
+
+
 def strike(c: Ctx) -> list[dict]:
     s = c.report.get("strike")
     if not s:
@@ -546,9 +549,22 @@ def strike(c: Ctx) -> list[dict]:
                 text += " You saw it coming: you'd drawn it."
         if s.get("break"):
             text += " Earlier, " + s["break"]["text"][0].lower() + s["break"]["text"][1:]
-        beat = _beat("strike", s["ply"], 0.8 if good else 0.6, f"First strike · move {s['move_number']}",
-                     "You struck first" if s["side"] == "you" else "They struck first", text,
-                     c.quote(s["ply"]) if s["side"] == "you" else None, board, arrows)
+        eyebrow, title = f"First strike · move {s['move_number']}", "You struck first" if s["side"] == "you" else "They struck first"
+        quote = c.quote(s["ply"]) if s["side"] == "you" else None
+        first = c.by_ply.get(s["ply"]) or {}
+        if s["side"] == "you" and s["outcome"] == "backfired" and (first.get("wp_loss") or 0) < COSTLY_STEP:
+            # The move that started the run was fine: the ground went in the moves after it. Say which, and don't pin
+            # the whole drop (or a remark made about an earlier move) on the first one.
+            n = len([t for t in (s.get("line") or "").replace("...", ". ").split() if not t.rstrip(".").isdigit()])
+            later = [m for m in c.moves if s["ply"] < m["ply"] < s["ply"] + n and (m.get("wp_loss") or 0) >= COSTLY_STEP]
+            if later:
+                cost = ", ".join(f"{_label(m['ply'], m['move_san'])} ({pct(m['wp_loss'])})" for m in later[:3])
+                eyebrow, title = f"The game opens up · move {s['move_number']}", "The exchange was fine; the follow-up cost"
+                text = (f"{s['move']} itself held the balance; the ground was lost in the moves after it: {cost}. "
+                        f"It started a run of forcing moves ({s['line']}), over which your win chance went "
+                        f"{pct(s['wp_from'])} → {pct(s['wp_to'])}.")
+                quote = None
+        beat = _beat("strike", s["ply"], 0.8 if good else 0.6, eyebrow, title, text, quote, board, arrows)
         beat["note"] = STRIKE_EXPLAIN
         return [beat]
     if s.get("decided_by"):
@@ -1549,7 +1565,7 @@ def render(story: dict, player: str | None = None) -> str:
 {VOICE_HINT if story.get('voice_off') else ''}<div class='end'>{f"<a href='{GUIDE}'>How to show your thinking</a>" if f['key'] == 'input' else ''}<a href='{_e(game_url(story['id']))}'>See the full review</a><a href='https://lichess.org/{_e(story['id'])}{"/black" if story.get("color") == "black" else ""}' target='_blank' rel='noopener'>Analyze on lichess</a><a href='{_e(home_url())}'>All your games</a>
 <button type='button' class='replay'>Watch again</button></div>"""))
     minutes = max(1, round(len(slides) * 12 / 60))  # about 12 seconds a card, read at your own pace
-    slides = [(k, h.replace("__DURATION__", f"About {minutes} min, at your own pace.")) for k, h in slides]
+    slides = [(k, h.replace("__DURATION__", f"About {minutes} min to read.")) for k, h in slides]
     body = "".join(f"<section class='slide' data-kind='{k}' style='--accent:{ACCENT.get(k, '#495057')}'><div class='inner'>{h}</div></section>"
                    for k, h in slides)
     names = {"intro": "The game", "voice": "Your voice", "try": "Try it first", "style": "Your style", "truths": "Across your games",
@@ -1564,7 +1580,7 @@ def render(story: dict, player: str | None = None) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Your game · {_e(story['id'])}</title>
 <style>{CSS}{badges.CSS}{ui.CSS}</style>{PRACTICE_GUARD}</head><body><main class="story" aria-live="polite">
 <div class="bars">{bars}</div><details class="chapters"><summary aria-label="All cards">☰</summary><ol>{chapters}</ol></details>
-<div class="resume" hidden><button type="button" class="u-btn go">Resume where you stopped</button><button type="button" class="u-btn fromstart">Start over</button></div><button class="close" type="button" onclick="location.href='{_e(game_url(story['id']))}'" aria-label="Close">×</button>
+<div class="resume reader" hidden><button type="button" class="u-btn go">Resume where you left off</button><button type="button" class="u-btn fromstart">Start over</button></div><button class="close" type="button" onclick="location.href='{_e(game_url(story['id']))}'" aria-label="Close">×</button>
 {body}<button class="nav prev" type="button" aria-label="Previous card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
 <button class="nav next" type="button" aria-label="Next card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
 <button class="flag" type="button" aria-haspopup="dialog">Feedback on this card</button>
@@ -1585,7 +1601,7 @@ def render(story: dict, player: str | None = None) -> str:
 <script>{JS}{MOVES_JS}</script></body></html>"""
     if player:
         from .coach import third_html
-        page = third_html(page, keep=("habit", "tryslide"))  # the exercise speaks to the reader
+        page = third_html(page, keep=("habit", "tryslide", "reader", "hint"))  # the exercise and the controls speak to the reader
     return page
 
 

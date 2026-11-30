@@ -61,6 +61,7 @@
   .hero h1 em { font-style:normal; color:var(--accent); }
   .hero .sub2 { font-size:clamp(16px, 1.45vw, 19px); color:var(--fg2); margin:0 0 22px; max-width:46ch; }
   .hero .row .btn { padding:12px 20px; }
+  .hero .alt { margin:12px 0 0; font-size:14.5px; color:var(--fg2); } .hero .alt a { color:var(--accent); font-weight:600; }
   .hero .trustline { color:var(--muted); font-size:13.5px; margin:16px 0 0; letter-spacing:.02em; }
   .pzcta { display:flex; align-items:center; gap:14px; margin:20px 0 0; padding:14px 16px; border:1px solid var(--line);
     border-radius:12px; background:var(--card); color:var(--fg); text-decoration:none; max-width:520px; }
@@ -321,6 +322,7 @@
     <a class="link" id="nav-train" href="/training/" hidden>Training</a>
     <a class="link" href="/sample/">Sample review</a>
     <a class="link" href="/puzzles/">Puzzles</a>
+    <a class="link" id="nav-login" href="/api/login?next=/start">Log in</a>
     <a class="link navcta" href="/start" data-ev="get_started">Get started</a></span>
   </nav>
 
@@ -332,8 +334,9 @@
         After the game, see exactly where your thinking went wrong.</p>
       <div class="row" id="cta">
         <a class="btn primary" href="/start" data-ev="get_started">Get started, free</a>
-        <a class="btn" href="/sample/">See a sample review</a>
+        <a class="btn" href="/puzzles/#daily" data-ev="daily_puzzle">Try a thinking puzzle</a>
       </div>
+      <p class="alt">No install needed for puzzles. Or <a href="/sample/">see a sample review</a>.</p>
       <p class="trustline">Free · Open source · Nothing shown during the game</p>
       <ol class="hsteps" aria-label="How it works">
         <li><b>Play</b><span>Draw your candidate moves and their threats as arrows. Talk if you like.</span></li>
@@ -390,6 +393,7 @@ fetch('/api/me').then((r) => r.json()).then((me) => {
   document.getElementById('cta').innerHTML =
     `<a class="btn primary" href="${me.home}">Your games</a><a class="btn" href="/sample/">Sample review</a>`;
   const g = document.getElementById('nav-games'); g.href = me.home; g.hidden = false;
+  document.getElementById('nav-login').hidden = true;
   document.getElementById('nav-train').hidden = false;
 }).catch(() => {});
 </script>
