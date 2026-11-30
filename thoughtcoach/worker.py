@@ -263,8 +263,8 @@ def puzzle_voice_one(s3, data: str, user: str, jid: str) -> None:
         s3.delete_object(Bucket=data, Key=f"{key}.json")  # the audio: never kept
 
 
-PER_SERVER = 4  # queued games per server before another one is worth starting
-MAX_BURST = 3
+PER_SERVER = 2  # queued games per server before another one is worth starting
+MAX_BURST = 8
 
 
 def _depth(sqs, *queues) -> int:

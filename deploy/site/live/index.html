@@ -98,6 +98,7 @@
         <div class="eta"><b id="eta">—</b><span id="eta-label">getting started</span></div>
         <div class="bar"><i id="bar"></i></div>
         <p class="now"><span class="knight" aria-hidden="true">&#9822;</span><span id="now">Starting…</span></p>
+        <p id="queue-note" hidden style="margin:6px 0 0; font-size:14.5px; color:var(--fg2)"></p>
       </div>
       <div class="ready" id="ready">
         <h2>Your story is ready</h2>
@@ -366,10 +367,25 @@
     tip();
   }, 1000);
 
+  // While the game waits for a server: how many are ahead and about how long (asked at most every 20 s).
+  let qAt = 0;
+  async function queueNote() {
+    const el = $('queue-note'); if (!el) return;
+    if (!s || s.state !== 'queued') { el.hidden = true; return; }
+    if (Date.now() - qAt < 20000) return; qAt = Date.now();
+    try {
+      const { queue: q } = await (await fetch(`/api/u/${user}/active`, { cache: 'no-store' })).json();
+      if (!q || !q.eta_min) { el.hidden = true; return; }
+      const ahead = q.waiting > 1 ? `${q.waiting - 1} game${q.waiting === 2 ? '' : 's'} ahead of yours. ` : '';
+      el.innerHTML = `${ahead}About ${q.eta_min} minutes until your review is ready.`
+        + (q.busy && q.donate ? ` It's busy right now: Thought Coach is free, and donations pay for more review servers, which is what shortens this wait. <a href="${q.donate.replace(/"/g, '&quot;')}" target="_blank" rel="noopener">Chip in</a>` : '');
+      el.hidden = false;
+    } catch (e) { /* nothing to say */ }
+  }
   async function poll() {
     try {
       const r = await fetch(`/api/u/${user}/games/${gid}`, { cache: 'no-store' });
-      if (r.ok) { s = await r.json(); try { render(); } catch (e) { console.error(e); if (s.state === 'done') location.href = s.story || `/u/${user}/games/${gid}/story`; } }
+      if (r.ok) { s = await r.json(); queueNote(); try { render(); } catch (e) { console.error(e); if (s.state === 'done') location.href = s.story || `/u/${user}/games/${gid}/story`; } }
       else if (r.status === 404) { $('now').textContent = 'Waiting for your game to arrive…'; }
     } catch (e) { /* try again */ }
     if (!finished && !document.body.classList.contains('error')) setTimeout(poll, 3000);

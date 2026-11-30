@@ -47,7 +47,7 @@ from constructs import Construct
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 WORKER_TYPE = "c7i.xlarge"  # 4 vCPU, 8 GB; only runs while reviewing
 BUDGET_USD, BUDGET_WARN = 50, 50  # monthly budget; emails at 50% ($25), 100% ($50), and when the forecast passes it
-BURST_MAX = 3  # spot servers for a backlog, on top of the warm one
+BURST_MAX = 8  # spot servers for a backlog, on top of the warm one
 BURST_TYPES = ["c7i.xlarge", "c6i.xlarge", "c6a.xlarge", "m7i.xlarge", "m6i.xlarge"]  # 4 vCPU each
 
 # /games/<id> and /games/<id>/story are folders in the site bucket: serve their index.html.

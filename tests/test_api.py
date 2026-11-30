@@ -525,3 +525,27 @@ def test_sign_in_comes_back_to_the_page_it_started_from_and_never_leaves_the_sit
         back = base64.urlsafe_b64decode(kept + "=" * (-len(kept) % 4)).decode() if kept else ""
         assert back == (path if path.startswith("/u/") else "")  # an off-site address is dropped, not followed
     assert "/api/login?next=" in api.PRIVATE and "location.pathname" in api.PRIVATE  # a private page signs in and returns to itself
+
+
+def test_a_waiting_player_is_told_the_queue_and_when_it_is_long_what_would_shorten_it(api, monkeypatch):
+    class Q:
+        def __init__(self, waiting, reviewing):
+            self.a = {"ApproximateNumberOfMessages": str(waiting), "ApproximateNumberOfMessagesNotVisible": str(reviewing)}
+
+        def get_queue_attributes(self, **_):
+            return {"Attributes": self.a}
+    monkeypatch.setattr(api, "sqs", Q(0, 1))
+    q = api.queue_info()
+    assert (q["waiting"], q["servers"], q["eta_min"], q["busy"]) == (0, 1, 5, False) and "donate" not in q
+    monkeypatch.setattr(api, "sqs", Q(9, 1))  # ten games: five servers at two games each
+    q = api.queue_info()
+    assert q["servers"] == 5 and 10 <= q["eta_min"] <= 16
+    monkeypatch.setattr(api, "sqs", Q(60, 9))  # far past the ceiling of nine servers: a long wait, and the note about servers
+    q = api.queue_info()
+    assert q["servers"] == 9 and q["busy"] and (q.get("donate") or not api.DONATE_URL)
+    assert api.PER_SERVER == 2 and api.MAX_BURST == 8
+
+
+def test_extra_review_servers_start_sooner_and_go_higher():
+    from thoughtcoach import worker
+    assert [worker.burst_wanted(n) for n in (1, 2, 3, 4, 10, 18, 100)] == [0, 0, 1, 1, 4, 8, 8]

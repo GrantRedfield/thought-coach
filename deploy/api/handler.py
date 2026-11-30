@@ -60,7 +60,10 @@ QUEUE, GROUP, KEY = os.environ["TC_QUEUE_URL"], os.environ["TC_WORKER_GROUP"], o
 BACKFILL = os.environ.get("TC_BACKFILL_URL", "")  # low priority: games that ended a while ago
 BURST = os.environ.get("TC_BURST_GROUP", "")  # spot servers for a backlog
 FRESH_HOURS = 6  # a game that ended this recently goes to the front
-PER_SERVER, MAX_BURST = 4, 3
+PER_SERVER, MAX_BURST = 2, 8
+REVIEW_MIN = 5  # a fresh review with voice, about
+LONG_WAIT_MIN = 12  # from here the waiting page says that donations pay for more servers
+DONATE_URL = 'https://buy.stripe.com/7sYfZh1Qo7dIdHl65f8ww00'
 OWNER = os.environ.get("TC_OWNER", "").lower()  # the old shared key uploads as this player
 SECRET = hmac.new(KEY.encode(), b"thoughtcoach session cookie", hashlib.sha256).digest()
 CORS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type,x-thought-coach-key",
@@ -498,6 +501,24 @@ def active(user: str) -> list[dict]:
         if s.get("state") in ("queued", "running") and time.time() - (s.get("updated") or s.get("queued_at") or 0) < 3600:
             found.append({"game_id": s["game_id"], "state": s["state"], "facts": s.get("facts") or {}})
     return found
+
+
+def queue_info() -> dict:
+    """How busy the reviewers are, for someone waiting: games waiting and being reviewed, servers at work, and about
+    how long a game joining now would take. An estimate: the queue is roughly first in, first out."""
+    waiting = reviewing = 0
+    try:
+        a = sqs.get_queue_attributes(QueueUrl=QUEUE, AttributeNames=[
+            "ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible"])["Attributes"]
+        waiting, reviewing = int(a["ApproximateNumberOfMessages"]), int(a["ApproximateNumberOfMessagesNotVisible"])
+    except Exception:  # noqa: BLE001 - the queue can't be read: say nothing rather than guess
+        return {}
+    servers = max(1, min(1 + MAX_BURST, -(-(waiting + reviewing) // PER_SERVER)))
+    eta = round(REVIEW_MIN * (1 + waiting / servers))
+    out = {"waiting": waiting, "reviewing": reviewing, "servers": servers, "eta_min": eta, "busy": eta >= LONG_WAIT_MIN}
+    if out["busy"] and DONATE_URL:
+        out["donate"] = DONATE_URL
+    return out
 
 
 BOOT_WARM_S, BOOT_COLD_S = 60, 160  # starting the stopped server from the warm pool / building a new one
@@ -1622,7 +1643,8 @@ def handler(event: dict, context) -> dict:
             return serve_page(event, path)
         m = re.fullmatch(r"/api/u/([a-z0-9_-]{2,30})/active", path)
         if m:
-            return reply(200, {"active": active(m.group(1)) if may_view(event, m.group(1), None)[0] else []})
+            mine = active(m.group(1)) if may_view(event, m.group(1), None)[0] else []
+            return reply(200, {"active": mine, "queue": queue_info() if mine else {}})
         m = re.fullmatch(r"/api/u/([a-z0-9_-]{2,30})/games/([A-Za-z0-9]{8})", path)
         if m:
             s = status(m.group(1), m.group(2))
