@@ -38,3 +38,12 @@ def test_third_person_reads_escaped_apostrophes_and_clauses_after_before():
     assert coach.third("They saw it before you.") == "They saw it before him."
     assert coach.third("faster than you") == "faster than him"
     assert coach.third("more than you recorded") == "more than he recorded"
+
+
+def test_story_numbers_say_what_they_are():
+    from thoughtcoach import story
+    assert story._name_the_numbers("after 34... Be6 (40% → 16%): fine") == "after 34... Be6 (win chance 40% → 16%): fine"
+    assert story._name_the_numbers("good (50% → 49% with the move you played)") == "good (win chance 50% → 49% with the move you played)"
+    assert story._name_the_numbers("(your win chance 45% → 0%)") == "(your win chance 45% → 0%)"  # already named
+    line = story._evline("40% → 16%")
+    assert "Your win chance" in line and "from 40% to 16%" in line and "engine estimate" in line

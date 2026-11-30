@@ -1460,6 +1460,17 @@ def try_slide(story: dict, b: dict, player: str | None, index: int) -> str:
             "<button type='button' class='skip'>Skip to the explanation</button></div>")
 
 
+def _evline(went: str) -> str:
+    """A card's evaluation line: what the two numbers are, whose they are, and where they come from."""
+    return (f"<p class='evline'><b>Your win chance</b> went from {_e(went.replace(' → ', ' to '))}"
+            "<span> · engine estimate</span></p>")
+
+
+def _name_the_numbers(page: str) -> str:
+    """Every "(40% → 16%)" in the prose says what it is: "(win chance 40% → 16%)". Ones already named are left."""
+    return re.sub(r"\((\d+% → \d+%)(?=[ )])", r"(win chance \1", page)
+
+
 def render(story: dict, player: str | None = None) -> str:
     """`player`: whose game this is when it isn't the reader's own (the public sample): told in the third person."""
     slides = []
@@ -1519,9 +1530,12 @@ def render(story: dict, player: str | None = None) -> str:
         why = ui.disclose("Why?", more) if more else ""
         # the evaluation, as supporting evidence under the coaching headline (not the headline itself)
         w0, w1 = curve.get(b["ply"] - 1), curve.get(b["ply"])
-        ev = (f"<p class='evline'>Win chance {round(w0 * 100)}% → {round(w1 * 100)}%</p>"
+        # always said in words: a bare "40% → 16%" doesn't tell a reader what the numbers are
+        bstat = b.get("stat") or ""
+        ev = (_evline(f"{round(w0 * 100)}% → {round(w1 * 100)}%")
               if w0 is not None and w1 is not None and abs(w1 - w0) >= 0.03 else
-              f"<p class='evline'>{_e(b['stat'])}</p>" if b.get("stat") and "%" in b["stat"] else "")
+              _evline(bstat) if re.fullmatch(r"\d+% → \d+%", bstat) else
+              f"<p class='evline'>{_e(bstat)}</p>" if "%" in bstat else "")
         tryit = (f"<a class='u-btn tryit' href='/puzzles/#{'sample' if player else 'game'}/{_e(story['id'])}-{b['ply']}"
                  f"?back={urllib.parse.quote(game_url(story['id'], story=True) + '/#s' + str(len(slides) + 1), safe='/')}'>Practice this position</a>"
                  if b["ply"] in (story.get("tries") or []) else "")
@@ -1599,6 +1613,7 @@ def render(story: dict, player: str | None = None) -> str:
 <script type="application/json" id="plies">{plies_json}</script>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">{PIECE_DEFS}</svg>
 <script>{JS}{MOVES_JS}</script></body></html>"""
+    page = _name_the_numbers(page)
     if player:
         from .coach import third_html
         page = third_html(page, keep=("habit", "tryslide", "reader", "hint"))  # the exercise and the controls speak to the reader
@@ -1861,7 +1876,8 @@ blockquote { margin:0; padding:10px 14px; border-left:3px solid var(--accent); b
 .sbar i { position:absolute; top:-4px; width:4px; height:18px; border-radius:2px; transform:translateX(-50%); }
 .sbar .usual { background:#ffffff99; } .sbar .this { background:#ffd43b; width:6px; }
 .sends { display:flex; justify-content:space-between; margin:4px 0 0; font-size:12px; color:#ffffff99; }
-.evline { margin:4px 0 0; font-size:13.5px; color:#ffffffb3; font-variant-numeric:tabular-nums; }
+.evline { margin:6px 0 0; font-size:14.5px; color:#ffffffcc; font-variant-numeric:tabular-nums; } .evline b { color:#fff; font-weight:700; }
+.evline span { color:#ffffff8c; }
 .slide .u-more { margin-top:8px; } .slide .u-more > summary { color:#fff; } .slide .u-more > div { color:#ffffffd9; }
 .slide .u-btn { margin-top:12px; } .slide .u-btn:not(.go) { color:#fff; background:#ffffff1f; border-color:#ffffff33; }
 .twocol { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:8px 0 12px; }
