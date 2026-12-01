@@ -107,7 +107,11 @@ def test_coaching_text_observes_and_never_scolds():
 
 
 def test_the_reflection_dialog_is_only_on_the_players_own_story():
-    assert "Before we review, what did you notice?" in story.REFLECT_JS and "Skip" in story.REFLECT_JS
+    js = story.REFLECT_JS
+    assert "How did the game feel?" in js and "Continue to Game Story" in js and "Optional and private." in js
+    assert "Skip" not in js and "aria-modal" not in js  # an invitation inside the opening card, never a dialog in the way
+    assert "tc-reflect-seen:" in js and "at > 0" in js and "age < 4" in js  # once, on the first look at a new game
+    assert "(!v.feelings.length && !v.note)" in js  # nothing chosen: nothing is stored
     assert "{'' if player else REFLECT_JS}" in (ROOT / "thoughtcoach/story.py").read_text(encoding="utf-8")
 
 

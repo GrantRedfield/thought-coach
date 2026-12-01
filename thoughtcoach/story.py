@@ -1100,7 +1100,7 @@ def build(report: dict, analysis: dict, thinking: dict | None, game: chess.pgn.G
                                       "rejected": (m.get("q4") or {}).get("wrongly_rejected") or [],
                                       "threat": (m.get("q3") or {}).get("threat_san"), "played": m["move_san"]}
                       for m in report.get("moves", []) if not m.get("skipped")},
-            "voice_off": report.get("voice") == "off", "tries": tries[:MAX_TRIES],
+            "voice_off": report.get("voice") == "off", "tries": tries[:MAX_TRIES], "date": g.get("date"),
             "try_fen": {ply: c.by_ply[ply]["fen"] for ply in tries[:MAX_TRIES]},
             "truths": [{"head": f["head"], "body": f["body"], "sure": f["sure"], "n": f["n"], "good": f["good"]}
                        for f in (history or {}).get("truths", [])], "games": (history or {}).get("games"),
@@ -1544,7 +1544,7 @@ def render(story: dict, player: str | None = None) -> str:
         lead = f"The numbers are the {n} moments ahead."
     else:
         lead = "Nothing stood out enough for its own card."
-    slides.append(("intro", f"""<p class='eyebrow'>{_e(human_tc(story['tc']))} · you had {_e(story['color'])} · {_e(story['result'])}</p>
+    slides.append(("intro", f"""<span data-game-date='{_e(story.get('date') or '')}' hidden></span><p class='eyebrow'>{_e(human_tc(story['tc']))} · you had {_e(story['color'])} · {_e(story['result'])}</p>
 <h1>{_e(story['me'])}<span>vs</span>{_e(story['them'])}</h1>
 <p class='verdict'>{verdict}</p>{_type_tag(story.get('type'))}<div class='visual wide'>{_curve_svg(story['curve'], marks)}</div>
 <p class='lead'>Your win chance, move by move. {lead} <span class='dur'>__DURATION__</span></p>
@@ -1679,54 +1679,77 @@ def render(story: dict, player: str | None = None) -> str:
 
 PIECE_DEFS = re.search(r"<defs>.*?</defs>", chess.svg.board(chess.Board(), coordinates=False), re.S).group(0)
 
-# "Before we review, what did you notice?": the player's own account of the game, asked before the story's conclusions and
-# skipped with one tap. Only on the player's own story, only when signed in as them, and kept apart from what was recorded.
+# "How did the game feel?": the player's own account of a game, offered inside the story's opening card the first time
+# a new game's story is opened. One button continues whether or not anything was chosen. Only on the player's own story,
+# only when signed in as them; what they say is kept apart from what was recorded and is never shared or pooled.
 REFLECT_JS = r"""
 (() => {
   const m = /^\/u\/([^/]+)\/games\/([A-Za-z0-9]{8})\//.exec(location.pathname); if (!m) return;
-  const gid = m[2], skipKey = 'tc-reflect-skip:' + gid, force = /[?&]reflect=1/.test(location.search);
-  try { if (!force && localStorage.getItem(skipKey)) return; } catch (e) {}
+  const gid = m[2], seenKey = 'tc-reflect-seen:' + gid, draftKey = 'tc-reflect-draft:' + gid, edit = /[?&]reflect=1/.test(location.search);
+  const intro = document.querySelector(".slide[data-kind='intro']"), inner = intro && intro.querySelector('.inner'); if (!inner) return;
+  const get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const put = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} };
+  // offered once, on the first look at a game played in the last few days: not on a resume, a replay or an older game
+  const at = +(get('tc-story-at:' + location.pathname) || 0), when = (inner.querySelector('[data-game-date]') || {}).dataset;
+  const age = when && when.gameDate ? (Date.now() - Date.parse(when.gameDate.replace(/\./g, '-'))) / 864e5 : Infinity;
+  if (!edit && (get(seenKey) || at > 0 || !(age < 4))) return;
+  const FIRST = ['focused', 'confident', 'uncertain', 'rushed', 'overthinking', 'frustrated'], MORE = ['calm', 'distracted', 'tired', 'other'];
   const LABEL = { focused: 'Focused', calm: 'Calm', confident: 'Confident', uncertain: 'Uncertain', rushed: 'Rushed',
     overthinking: 'Overthinking', frustrated: 'Frustrated', distracted: 'Distracted', tired: 'Mentally tired', other: 'Other' };
   fetch('/api/reflections', { credentials: 'same-origin' }).then(r => r.json()).then(d => {
     if (!d.signed_in || d.id !== decodeURIComponent(m[1]).toLowerCase()) return;
-    const had = (d.items || {})[gid]; if (had && !force) return;
+    const had = (d.items || {})[gid]; if (had && !edit) { put(seenKey, '1'); return; }
+    let draft = null; try { draft = JSON.parse(get(draftKey) || 'null'); } catch (e) {}
+    const start = had || draft || { feelings: [], note: '' };
     const css = document.createElement('style');
-    css.textContent = `.rfl{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:16px;background:#000c;overflow:auto}
-.rfl .box{width:min(560px,100%);background:#1a1a19;color:#f0efec;border:1px solid #3a3a36;border-radius:20px;padding:24px 24px 20px;font:16px/1.45 system-ui,"Segoe UI",sans-serif}
-.rfl h2{margin:0 0 6px;font-size:25px;line-height:1.15}.rfl p{margin:0 0 14px;color:#c3c2b7;font-size:15px}
-.rfl .chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
-.rfl .chips button{min-height:44px;padding:8px 14px;border-radius:999px;border:1.5px solid #4a4a45;background:none;color:inherit;font:inherit;font-size:15px;cursor:pointer}
-.rfl .chips button[aria-pressed=true]{background:#e8590c;border-color:#e8590c;color:#fff;font-weight:700}
-.rfl textarea{width:100%;min-height:84px;box-sizing:border-box;border-radius:12px;border:1.5px solid #4a4a45;background:#121211;color:inherit;font:inherit;font-size:15px;padding:10px 12px;resize:vertical}
-.rfl .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;align-items:center}
-.rfl .go{min-height:46px;padding:10px 20px;border-radius:12px;border:0;background:#e8590c;color:#fff;font:inherit;font-weight:700;cursor:pointer}
-.rfl .skip{min-height:46px;padding:10px 16px;border-radius:12px;border:1.5px solid #4a4a45;background:none;color:inherit;font:inherit;cursor:pointer}
-.rfl .fine{margin:12px 0 0;font-size:13px;color:#8f8e86}.rfl :focus-visible{outline:3px solid #ffc9a3;outline-offset:2px}`;
+    css.textContent = `.rf{margin:18px 0 0;padding:16px 18px;border-radius:16px;border:1px solid #ffffff2e;background:#ffffff0d;text-align:left;max-width:640px}
+.rf h2{margin:0 0 2px;font-size:20px;line-height:1.2}.rf .rs{margin:0 0 12px;font-size:14.5px;color:#ffffffb8}
+.rf .chips{display:flex;flex-wrap:wrap;gap:8px}
+.rf .chips button{min-height:40px;padding:7px 14px;border-radius:999px;border:1px solid #ffffff47;background:none;color:inherit;font:inherit;font-size:14.5px;cursor:pointer}
+.rf .chips button[aria-pressed=true]{background:#ffffff26;border-color:#fff;font-weight:700}.rf .chips button[aria-pressed=true]::before{content:"✓ "}
+.rf .lk{background:none;border:0;padding:0;color:#ffffffc7;font:inherit;font-size:14px;cursor:pointer;text-decoration:underline;min-height:40px}
+.rf .row2{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;margin-top:6px}
+.rf textarea{display:block;width:100%;box-sizing:border-box;min-height:76px;margin-top:6px;border-radius:12px;border:1px solid #ffffff47;background:#0006;color:inherit;font:inherit;font-size:15px;padding:10px 12px;resize:vertical}
+.rf .go{min-height:46px;margin-top:12px;padding:10px 20px;border-radius:12px;border:0;background:#fff;color:#141413;font:inherit;font-weight:800;cursor:pointer}
+.rf .pv{margin:10px 0 0;font-size:12.5px;color:#ffffff9c}.rf .pv a{color:inherit}.rf .er{margin:8px 0 0;font-size:13px;color:#ffe3b3}
+.rf :focus-visible{outline:2px solid #fff;outline-offset:2px}
+.slide.reflecting .visual,.slide.reflecting .lead,.slide.reflecting .stats,.slide.reflecting .gtype{display:none}`;
     document.head.appendChild(css);
-    const el = document.createElement('div'); el.className = 'rfl'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
-    el.setAttribute('aria-labelledby', 'rfl-h');
-    el.innerHTML = `<div class="box"><h2 id="rfl-h">Before we review, what did you notice?</h2>
-<p>How did the game feel? Pick any that fit, in any combination, or skip. This is for you: it stays private.</p>
-<div class="chips">${(d.feelings || Object.keys(LABEL)).map(k => `<button type="button" data-k="${k}" aria-pressed="false">${LABEL[k] || k}</button>`).join('')}</div>
-<label for="rfl-n" style="display:block;margin:0 0 6px;font-size:14px;color:#c3c2b7">Anything else, in your own words (optional)</label>
-<textarea id="rfl-n" maxlength="1000" placeholder="I felt comfortable in the opening, but after missing a tactic I started second-guessing myself."></textarea>
-<div class="row"><button type="button" class="go">Save and see the story</button><button type="button" class="skip">Skip</button></div>
-<p class="fine">Kept apart from what was recorded, never shared or used in research. You can change or delete it on your Thinking Profile.</p></div>`;
-    document.body.appendChild(el);
-    const note = el.querySelector('textarea');
-    if (had) { note.value = had.note || ''; (had.feelings || []).forEach(k => { const b = el.querySelector(`[data-k="${k}"]`); if (b) b.setAttribute('aria-pressed', 'true'); }); }
-    el.querySelectorAll('.chips button').forEach(b => b.onclick = () => b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'));
-    const close = () => { el.remove(); css.remove(); try { localStorage.setItem(skipKey, '1'); } catch (e) {} };
-    el.querySelector('.skip').onclick = close;
-    el.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') close(); });
-    el.querySelector('.go').onclick = () => {
-      const feelings = [...el.querySelectorAll('.chips button[aria-pressed=true]')].map(b => b.dataset.k), text = note.value.trim();
-      if (!feelings.length && !text) return close();
-      fetch('/api/reflection', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ game: gid, feelings, note: text }) }).catch(() => {}).then(close);
-    };
-    el.querySelector('.chips button').focus();
+    const chip = (k) => `<button type="button" data-k="${k}" aria-pressed="${start.feelings.includes(k)}">${LABEL[k]}</button>`;
+    const moreOpen = MORE.some(k => start.feelings.includes(k));
+    const el = document.createElement('section'); el.className = 'rf'; el.setAttribute('aria-labelledby', 'rf-h');
+    el.innerHTML = `<h2 id="rf-h">How did the game feel?</h2><p class="rs">Take a moment to notice your experience. There's no right or wrong answer.</p>
+<div class="chips">${FIRST.map(chip).join('')}<span class="more"${moreOpen ? '' : ' hidden'} style="display:contents">${MORE.map(chip).join('')}</span></div>
+<div class="row2">${moreOpen ? '' : '<button type="button" class="lk morebtn">More</button>'}<button type="button" class="lk addnote"${start.note ? ' hidden' : ''}>+ Add a personal reflection</button></div>
+<textarea maxlength="1000" aria-label="Your reflection" placeholder="What did you notice during the game?"${start.note ? '' : ' hidden'}></textarea>
+<button type="button" class="go">${edit ? 'Save and continue' : 'Continue to Game Story'} &rarr;</button>
+<p class="pv">Optional and private. <a href="/privacy" target="_blank" rel="noopener">How it's kept</a></p><p class="er" hidden></p>`;
+    const moreEl = el.querySelector('.more'); if (!moreOpen) [...moreEl.children].forEach(b => b.hidden = true);
+    const note = el.querySelector('textarea'); note.value = start.note || '';
+    inner.appendChild(el); intro.classList.add('reflecting'); put(seenKey, '1');
+    el.addEventListener('keydown', e => { if (e.target === note) e.stopPropagation(); });  // arrow keys in the note don't turn the card
+    el.querySelectorAll('.chips button').forEach(bn => bn.onclick = () => bn.setAttribute('aria-pressed', bn.getAttribute('aria-pressed') !== 'true'));
+    const mb = el.querySelector('.morebtn'); if (mb) mb.onclick = () => { moreEl.hidden = false; [...moreEl.children].forEach(x => x.hidden = false); mb.remove(); };
+    el.querySelector('.addnote').onclick = (e) => { note.hidden = false; e.target.hidden = true; note.focus(); };
+    const state = () => ({ feelings: [...el.querySelectorAll('.chips button[aria-pressed=true]')].map(x => x.dataset.k), note: note.value.trim() });
+    const key = (v) => v.feelings.slice().sort().join() + '|' + v.note;
+    let saved = key({ feelings: start.feelings || [], note: (had && had.note) || '' }), busy = null;
+    // saved when you continue (by the button, the arrow or a key): nothing chosen means nothing is stored
+    function save() {
+      const v = state(); if ((!v.feelings.length && !v.note) || key(v) === saved) return Promise.resolve(true);
+      if (busy) return busy;
+      busy = fetch('/api/reflection', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ game: gid, feelings: v.feelings, note: v.note }) })
+        .then(r => { if (!r.ok) throw new Error(r.status); saved = key(v); put(draftKey, null); return true; })
+        .catch(() => { put(draftKey, JSON.stringify(v)); return false; }).finally(() => { busy = null; });
+      return busy;
+    }
+    const done = () => { intro.classList.remove('reflecting'); el.hidden = true; };
+    el.querySelector('.go').onclick = () => { save().then(ok => { if (!ok) { const er = el.querySelector('.er');
+      er.textContent = "That didn't save just now. It's kept on this device and will be offered again."; er.hidden = false; put(seenKey, null); }
+      const nx = document.querySelector('.nav.next'); if (nx) nx.click(); }); };
+    new MutationObserver(() => { if (!intro.classList.contains('on') && !el.hidden) { save().then(ok => { if (ok) done(); else put(seenKey, null); }); } })
+      .observe(intro, { attributes: true, attributeFilter: ['class'] });
   }).catch(() => {});
 })();
 """
