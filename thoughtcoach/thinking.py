@@ -158,28 +158,30 @@ def works(dec: dict, usual: str | None) -> str:
     if al["n"] < deep.MIN_DEC:
         return ("<section class='tp-sec'><h2>Which way of thinking works best for you?</h2><p class='tp-sub'>Not enough recorded "
                 f"decisions yet ({al['n']}). This fills in as you record more games.</p></section>")
-    top = max([c["ci"][1] if c.get("ci") else (c["rate"] or 0) for c in dec["corners"].values()] + [al["rate"] or 0, 0.2]) * 1.08
+    top = 1.0  # shown as the share of decisions that held up (did not go wrong), so a longer bar is better
+    held = lambda c: None if c.get("rate") is None else 1 - c["rate"]  # noqa: E731
+    flip = lambda ci: (1 - ci[1], 1 - ci[0]) if ci else None  # noqa: E731
     rows = []
     for k in ("gu", "sv", "hu", "cr"):
         c = dec["corners"][k]
         mark = "<small class='you'>your usual</small>" if k == usual else ""
-        val = (f"<b>{_pc(c['rate'])}</b><small>{c['costly']} of {c['n']} · your others {_pc(c['rest']['rate'])}</small>" if c["n"] else "<small>none yet</small>")
+        val = (f"<b>{_pc(held(c))}</b><small>{c['n'] - c['costly']} of {c['n']} held · your others {_pc(held(c['rest']))}</small>" if c["n"] else "<small>none yet</small>")
         rows.append(f"<div class='dd-row'><span class='dd-l' style='color:{COLOR[k]}' data-style-tip='{k}' tabindex='0'>{_e(deep.NAME[k])}{mark}</span>"
-                    f"{_bar(c['rate'] if c['n'] else None, c.get('ci'), top, COLOR[k])}<span class='dd-v'>{val}</span>{badge(c['state'])}</div>")
-    rows.append(f"<div class='dd-row all'><span class='dd-l'>All your decisions</span>{_bar(al['rate'], None, top, 'var(--c-neutral)')}"
-                f"<span class='dd-v'><b>{_pc(al['rate'])}</b><small>{al['costly']} of {al['n']} · {al['games']} games</small></span><span></span></div>")
+                    f"{_bar(held(c) if c['n'] else None, flip(c.get('ci')), top, COLOR[k])}<span class='dd-v'>{val}</span>{badge(c['state'])}</div>")
+    rows.append(f"<div class='dd-row all'><span class='dd-l'>All your decisions</span>{_bar(held(al), None, top, 'var(--c-neutral)')}"
+                f"<span class='dd-v'><b>{_pc(held(al))}</b><small>{al['n'] - al['costly']} of {al['n']} held · {al['games']} games</small></span><span></span></div>")
     best = dec["best"]
     if best and best != usual:
         head = (f"Your usual style is <b style='color:{COLOR[usual]}'>{deep.NAME[usual]}</b>. Your "
-                f"<b style='color:{COLOR[best]}'>{deep.NAME[best]}</b>-like decisions have gone wrong least often." if usual else
-                f"Your <b style='color:{COLOR[best]}'>{deep.NAME[best]}</b>-like decisions have gone wrong least often.")
+                f"<b style='color:{COLOR[best]}'>{deep.NAME[best]}</b>-like decisions have held up most often." if usual else
+                f"Your <b style='color:{COLOR[best]}'>{deep.NAME[best]}</b>-like decisions have held up most often.")
     elif best:
-        head = f"Your usual style, <b style='color:{COLOR[best]}'>{deep.NAME[best]}</b>, is also the one that has gone wrong least often."
+        head = f"Your usual style, <b style='color:{COLOR[best]}'>{deep.NAME[best]}</b>, is also the one whose decisions have held up most often."
     else:
         head = "No way of deciding has clearly gone better than the others for you yet."
     how = ("<p>Each recorded decision outside time trouble is put in the corner it was made in: three or more ideas drawn "
            "or not, their idea drawn first or yours. That uses only what you recorded, never how the move turned out. A "
-           "decision “went wrong” when the move cost 5% or more of your win chance (engine estimate).</p>"
+           "decision “held up” when the move cost less than 5% of your win chance (engine estimate).</p>"
            "<p>Each style is compared with the decisions that are <i>not</i> that style (“your others”), so no decision is "
            "counted on both sides.</p>"
            "<p>The shaded range on each bar is where the rate likely sits (80%), found by resampling whole games, because "
@@ -189,7 +191,7 @@ def works(dec: dict, usual: str | None) -> str:
            "<p>The positions differ too: you may think like a Guardian mostly when the position is simpler. An association, "
            "not proof that deciding that way causes better moves.</p>")
     return ("<section class='tp-sec dd'><h2>Which way of thinking works best for you?</h2>"
-            f"<p class='tp-sub'>{head}</p><p class='dd-cap'>How often decisions made each way went wrong (lower is better)</p>"
+            f"<p class='tp-sub'>{head}</p><p class='dd-cap'>How often decisions made each way held up (higher is better)</p>"
             f"<div class='dd-rows'>{''.join(rows)}</div>"
             f"{ui.evidence(al['n'], 'recorded decisions in ' + str(al['games']) + ' games')}"
             f"{ui.disclose('How is this calculated, and how reliable is it?', how)}</section>")

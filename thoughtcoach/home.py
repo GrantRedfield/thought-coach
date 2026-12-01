@@ -224,8 +224,8 @@ def train_hero(last: dict, story: dict | None) -> str:
   <div class="htext">
     <p class="eyebrow">Your current focus</p>
     <h1 class="tf">{title}</h1>{habit}
-    <p class="tprog" data-train-progress>Today's training: loading…</p>
-    <a class="btn play big" href="/training/">Continue training</a>
+    <div class="tfrow"><a class="btn play big" href="/training/">Continue training</a>
+    <p class="tprog" data-train-progress>Today's training: loading…</p></div>
   </div>
   <a class="lateststory" href="{_e(game_url(last['id'], story=True))}"><span class="eyebrow">Latest game</span>
     <b>{res} {_e(last['opp'])}</b><small>{_e(_latest_line(last, story))}</small><span>&#9654; Watch your Game Story again</span></a>
@@ -554,7 +554,7 @@ def progress_tab(rows: list[dict], srows: list[dict], slow: list[dict], sprof: d
     miles = progress.milestones_html(progress.milestones(slow, srows, items))
     head = ("<h1 class='ph'>Progress</h1><p class='ps'>Whether the way you decide is changing, game by game. How you "
             "think is on your <a href='#profile' data-open-tab='profile'>Thinking Profile</a>.</p>")
-    return (head + note + focus_lead(items, latest_story) + progress.questions(slow) + miles
+    return (head + note + focus_lead(items, latest_story) + progress.questions(slow) + clock_use(slow) + miles
             + fold("Rating, accuracy and results", form(srows, sprof))
             + fold("Your best game as a template", noticed.best_game(slow, srows))
             + fold("Earlier focuses", f"<p class='cap'>Games before each focus against the games since.</p><div class='fgrid'>"
@@ -611,6 +611,54 @@ def coach_read(slow: list[dict]) -> str:
             "show whether it holds.</p>"
             "<span class='links'><a href='/puzzles/#cands/1'>Practice comparing candidates</a>"
             "<a href='#form' data-open-tab='form'>See your progress</a></span></div>")
+
+
+def clock_use(slow: list[dict]) -> str:
+    """Progress: how you use your clock, across rapid and classical games. Plain counts with what they rest on; the
+    comparisons that are likely real show up under Discoveries."""
+    left, low_games, low, rest, quick, slower, think = [], 0, [0, 0], [0, 0], [0, 0], [0, 0], []
+    for g in slow:
+        rep = g["report"]
+        base = noticed._base(rep)
+        ms = [m for m in rep.get("moves", []) if not m.get("skipped") and m.get("clock_before") is not None]
+        if len(ms) < 10:
+            continue
+        left.append(ms[-1]["clock_before"] / base)
+        times = [m["own_time_s"] for m in ms if m.get("own_time_s")]
+        usual = statistics.median(times) if times else 0
+        hit = False
+        for m in ms:
+            side = low if noticed._low(m, rep) else rest
+            side[0] += bool(m.get("mistake")); side[1] += 1
+            hit = hit or side is low
+            t = m.get("own_time_s")
+            if t and usual and m["clock_before"] >= base / 3 and m["move_number"] > noticed.OPENING_BOOK:
+                s2 = quick if t < usual / 2 else slower if t > usual else None
+                if s2 is not None:
+                    s2[0] += bool(m.get("mistake")); s2[1] += 1
+            if t and m.get("mistake"):
+                think.append(t)
+        low_games += hit
+    if len(left) < 3:
+        return ""
+    pc = lambda k, n: "–" if not n else f"{k / n:.0%}"  # noqa: E731
+    tile = lambda label, value, sub: (f"<div class='ck'><span class='l'>{label}</span><b>{value}</b><small>{sub}</small></div>")  # noqa: E731
+    tiles = (tile("Clock left at your last move", f"{statistics.median(left):.0%}", f"of your starting time, typical over {len(left)} games")
+             + tile("Games that reached a low clock", f"{low_games} of {len(left)}", "under a minute, or under a tenth of your time")
+             + tile("Costly moves with a low clock", pc(*low), f"{low[0]} of {low[1]} · with time in hand {pc(*rest)}" if low[1] else "no moves with a low clock yet")
+             + tile("Costly moves with time in hand: quick against slow", f"{pc(*quick)} / {pc(*slower)}",
+                    f"{quick[0]} of {quick[1]} played fast · {slower[0]} of {slower[1]} played slowly")
+             + (tile("Time spent on your costly moves", f"{statistics.median(think):.0f} s", f"typical, over {len(think)} costly moves") if len(think) >= 5 else ""))
+    read = ""
+    if low_games >= 2 and low[1] >= 8 and low[0] / low[1] > 1.5 * (rest[0] / rest[1] if rest[1] else 1):
+        read = "Your costly moves come more often once the clock is low: banking time earlier is the thing to try."
+    elif quick[1] >= 15 and slower[1] >= 15 and quick[0] / quick[1] > 1.5 * (slower[0] / slower[1] or 0.01):
+        read = "Your quick moves go wrong more than your slow ones even with time in hand: the time is there and isn't being used."
+    elif quick[1] >= 15 and slower[1] >= 15 and slower[0] / slower[1] > 1.5 * (quick[0] / quick[1] or 0.01):
+        read = "Your slow moves go wrong more than your quick ones: the time is being spent, often on positions that were hard anyway."
+    return ("<section class='pclock'><h2>How you use your clock</h2><p class='cap'>Counts across your rapid and classical games. "
+            "Harder positions take longer and go wrong more for everyone, so read these as description.</p>"
+            f"<div class='ckgrid'>{tiles}</div>{f'<p class=ckread>{_e(read)}</p>' if read else ''}</section>")
 
 
 def highlight(slow: list[dict]) -> str:
@@ -865,8 +913,11 @@ a.ht:hover { border-color:var(--fg2); } .ht .l { font-size:12.5px; color:var(--f
 .ht .s { font-size:12px; color:var(--muted); } .ht .fs.up { color:var(--good); } .ht .fs.down, .ht .fs.slip { color:var(--warn); }
 .ht .wld { display:flex; gap:2px; height:9px; border-radius:5px; overflow:hidden; margin:4px 0 2px; }
 .ht .wld i { display:block; } .ht .wld .w { background:var(--c-good); } .ht .wld .d { background:var(--c-neutral); } .ht .wld .lo { background:var(--c-bad); }
-.hero.train-first { grid-template-columns:minmax(0, 1.4fr) minmax(0, 1fr); align-items:center; }
-.hero .tf { font-size:clamp(28px, 4vw, 44px); } .tprog { color:var(--fg2); margin:0 0 16px; font-size:15px; }
+.hero.train-first { grid-template-columns:minmax(0, 1.5fr) minmax(0, 1fr); align-items:center; padding:20px 26px !important; gap:22px !important; }
+.hero.train-first .eyebrow { margin:0 0 4px; } .hero.train-first .headline { font-size:clamp(15.5px, 1.15vw, 18px) !important; margin:0 0 8px; font-weight:500; color:var(--fg2); }
+.hero.train-first .tfrow { display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px; } .hero.train-first .tprog { margin:0; font-size:14.5px; }
+.hero.train-first .btn.big { padding:10px 20px; font-size:15.5px; box-shadow:none; } .hero.train-first .lateststory { padding:12px 16px; } .hero.train-first .lateststory b { font-size:17px; }
+.hero .tf { font-size:clamp(24px, 2.4vw, 34px); margin:0 0 6px; } .tprog { color:var(--fg2); margin:0 0 16px; font-size:15px; }
 .lateststory { display:grid; gap:4px; padding:16px 18px; border-radius:16px; background:var(--card); border:1px solid var(--line);
   color:var(--fg); text-decoration:none; } .lateststory:hover { border-color:var(--glow); } .lateststory b { font-size:18px; }
 .lateststory span:last-child { color:var(--glow); font-weight:700; font-size:14px; }
@@ -1274,6 +1325,10 @@ CSS += """
 details.fold.big > summary { text-transform:none !important; letter-spacing:0 !important; font-size:15px !important; font-weight:600; color:var(--fg) !important; min-height:36px; }
 .dq { margin:30px 0 0 !important; font-size:clamp(22px, 1.8vw, 28px) !important; } .dq small { display:block; font-size:15px; font-weight:500; color:var(--fg2); }
 .dq + .cards { margin-top:12px; } .dq + .cards > .card:only-child { max-width:920px; }
+.ckgrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap:12px; }
+.ck { display:grid; gap:3px; align-content:start; padding:14px 16px; border-radius:14px; background:var(--card); border:1px solid var(--line); }
+.ck .l { font-size:13.5px; color:var(--fg2); } .ck b { font-size:26px; font-variant-numeric:tabular-nums; line-height:1.1; } .ck small { font-size:12.5px; color:var(--muted); }
+.ckread { margin:12px 0 0; font-size:15.5px; }
 .pfgo { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 0; }
 /* big screens: wider rows, larger numbers, and the map and charts allowed to use the room */
 @media (min-width:1500px) { .hplay { max-width:min(560px, calc(46vh / var(--z, 1))); } .hero { gap:40px; padding:32px 40px; } }

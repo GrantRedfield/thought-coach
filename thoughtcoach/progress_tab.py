@@ -43,12 +43,12 @@ def _stopped(g) -> tuple[int, int]:
 
 
 # key: (the question, what is counted, how to count it in one game). More is better for all four.
-QUESTIONS = {
-    "q1": ("Where are the weaknesses?", "weaknesses you pointed at", habits.MEASURE["q1"][1]),
-    "q2": ("Which piece is doing least?", "least active pieces you named or brought into play", habits.MEASURE["q2"][1]),
+QUESTIONS = {  # in the order shown: the two that most often move a game first
     "q3": ("What does my opponent want?", "real threats your move stopped", _stopped),
     "q4": ("What are my candidate moves?", "positions with the best move among the moves you recorded",
            habits.MEASURE["candidates"][1]),
+    "q1": ("Where are the weaknesses?", "weaknesses you pointed at", habits.MEASURE["q1"][1]),
+    "q2": ("Which piece is doing least?", "least active pieces you named or brought into play", habits.MEASURE["q2"][1]),
 }
 
 

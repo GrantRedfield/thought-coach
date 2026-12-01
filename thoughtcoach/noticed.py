@@ -41,6 +41,8 @@ NOTICE = 0.90  # a difference is a finding from this chance on (the focus check 
 SPEECH = False  # the two findings that read meaning from what you said: shown only once the word lists are checked
 AHEAD = 0.65  # win chance from which you're "winning"
 SLIP, FOLLOW = 0.10, 3  # a costly move, and how many of your moves after it count as "after a slip"
+LOW_S, LOW_SHARE = 60, 0.10  # a low clock: under a minute, or under a tenth of the starting time
+OPENING_BOOK = 8  # moves left out of clock findings: the opening is played fast by everyone
 LONG, LONG_MIN = 2.0, 20  # a long think: this many times that game's usual, and at least this many seconds
 PHASES = (("the opening (to move 12)", 1, 12), ("the middlegame (moves 13 to 30)", 13, 30), ("the late game (after move 30)", 31, 999))
 PIECES = {"N": "knight", "B": "bishop", "R": "rook", "Q": "queen", "K": "king"}
@@ -131,13 +133,31 @@ def said_drawn(games):
                   detail="A good move is one within the engine's margin of the best. Said includes moves you both drew and said.")
 
 
+def _base(rep: dict) -> int:
+    """The game's starting time in seconds (600 for 10+0)."""
+    try:
+        return max(1, int(str(rep["game"].get("time_control") or "600").split("+")[0]))
+    except ValueError:
+        return 600
+
+
+def _low(m: dict, rep: dict) -> bool:
+    """A low clock: under a minute, or under a tenth of the starting time. (Wider than time trouble, which is the
+    last 30 seconds and is left out of thinking measures altogether.)"""
+    c = m.get("clock_before")
+    return c is not None and c < max(LOW_S, LOW_SHARE * _base(rep))
+
+
 def quiet_phase(games):
     per = {name: [0, 0] for name, _, _ in PHASES}
-    for _, m, _ in _moves(games):
+    where = {name: [] for name, _, _ in PHASES}  # the unrecorded moves of each phase: (game, low clock?)
+    for g, m, _ in _moves(games):
         for name, lo, hi in PHASES:
             if lo <= m["move_number"] <= hi:
                 per[name][0] += not _recorded(m)
                 per[name][1] += 1
+                if not _recorded(m):
+                    where[name].append((g["id"], _low(m, g["report"])))
     total = _sum(per.values())
     best = None
     for name, (k, n) in per.items():
@@ -148,9 +168,71 @@ def quiet_phase(games):
                    f"moves in {name.split(' (')[0]}" if n <= rest[1] else "moves in the rest of the game",
                    detail="Where nothing is recorded the review can't tell what you saw, so its findings there are thinner.",
                    bar=bayes.VERY)
-        if f and (best is None or f["p"] > best["p"]):
+        if not f:
+            continue
+        quiet = where[name]
+        top = max((sum(1 for gid, _ in quiet if gid == x) for x in {gid for gid, _ in quiet}), default=0)
+        if quiet and top > len(quiet) / 2:
+            continue  # most of it is one game: an incident, not a pattern
+        low = sum(1 for _, was_low in quiet if was_low)
+        if quiet and low >= len(quiet) / 2:  # it's the clock, more than the phase of the game
+            f["title"] = "Your recording stops when the clock runs low"
+            f["detail"] = (f"{low} of those {len(quiet)} unrecorded moves came with under a minute, or under a tenth of your "
+                           "time, left: this looks like the clock more than the late game. If it keeps happening, the "
+                           "fix is earlier: spend less on the moves before.")
+        if best is None or f["p"] > best["p"]:
             best = f
     return best
+
+
+def low_clock(games):
+    """Do your costly moves cluster when the clock is low? Every reviewed move counts here, time trouble included."""
+    low, rest, hit = [0, 0], [0, 0], set()
+    for g in games:
+        for m in g["report"].get("moves", []):
+            if m.get("skipped") or m.get("clock_before") is None:
+                continue
+            side = low if _low(m, g["report"]) else rest
+            side[0] += bool(m.get("mistake"))
+            side[1] += 1
+            if side is low:
+                hit.add(g["id"])
+    if len(hit) < 2:
+        return None  # a low clock in one game is not a habit
+    return _split("low_clock", tuple(low), tuple(rest), "Your costly moves cluster when the clock runs low", "",
+                  lambda a, b: f"With a low clock, {_pc(*a)} of your moves were costly; with time in hand, {_pc(*b)}.",
+                  "moves with a low clock" if low[1] <= rest[1] else "moves with time in hand",
+                  detail=(f"A low clock is under a minute, or under a tenth of your starting time. It happened in {len(hit)} of your "
+                          f"{len(games)} games. Positions late in a game are harder too, so part of this is the position. What helps "
+                          "either way: bank time earlier by moving faster where one move is clearly best."))
+
+
+def time_in_hand(games):
+    """With plenty of clock, do your quick moves go wrong more than your slower ones, or the other way round?"""
+    quick, slow = [0, 0], [0, 0]
+    for g in games:
+        times = [m["own_time_s"] for _, m, _ in _moves([g]) if m.get("own_time_s")]
+        if len(times) < 6:
+            continue
+        usual = statistics.median(times)
+        base = _base(g["report"])
+        for _, m, _ in _moves([g]):
+            t, c = m.get("own_time_s"), m.get("clock_before")
+            if not t or c is None or c < base / 3 or m["move_number"] <= OPENING_BOOK:
+                continue
+            side = quick if t < usual / 2 else slow if t > usual else None
+            if side is not None:
+                side[0] += bool(m.get("mistake"))
+                side[1] += 1
+    return _split("time_in_hand", tuple(quick), tuple(slow),
+                  "With time on the clock, your quick moves go wrong more often",
+                  "With time on the clock, your slower moves go wrong more often",
+                  lambda a, b: (f"With a third or more of your time left, moves played in under half your usual time: "
+                                f"{_pc(*a)} costly; moves you took longer than usual over: {_pc(*b)}."),
+                  "quick moves with time in hand" if quick[1] <= slow[1] else "slower moves with time in hand",
+                  detail=("If the quick ones go wrong, the clock isn't the problem: the time was there and wasn't used. If the "
+                          "slower ones do, the time is being spent without settling the question, often on positions that were "
+                          "hard anyway. Opening moves are left out."))
 
 
 def quiet_cost(games):
@@ -344,7 +426,8 @@ def _sum(pairs) -> tuple[int, int]:
     return sum(k for k, _ in pairs), sum(n for _, n in pairs)
 
 
-PLAIN = (said_drawn, quiet_phase, quiet_cost, long_think, first_idea, blind_spot, their_idea, their_reply, after_slip)
+PLAIN = (said_drawn, quiet_phase, quiet_cost, long_think, first_idea, blind_spot, their_idea, their_reply, after_slip,
+         low_clock, time_in_hand)
 FROM_SPEECH = (outlook, phrase)
 
 
