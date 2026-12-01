@@ -13,6 +13,10 @@
 .tc-rep { position:fixed; z-index:65; right:0; top:42%; transform:translateY(-50%) rotate(180deg); writing-mode:vertical-rl; padding:12px 7px; border:1px solid #ffffff30; border-right:0;
   border-radius:0 10px 10px 0; background:#1d1d1be8; color:#e8e7e2; font:600 12.5px system-ui, sans-serif; letter-spacing:.02em; cursor:pointer; box-shadow:-4px 6px 18px #0007; }
 .tc-rep:hover, .tc-rep:focus-visible { background:#e8590c; color:#fff; outline:none; }
+/* phones: the side tab sat over the page's right edge, so it becomes a small button low in the corner, clear of the bottom bar */
+@media (max-width:700px) { .tc-rep { top:auto !important; bottom:calc(86px + env(safe-area-inset-bottom)) !important; right:10px !important; transform:none !important;
+  writing-mode:horizontal-tb !important; width:38px; height:38px; padding:0 !important; border:1px solid #ffffff40 !important; border-radius:50% !important; font-size:0 !important;
+  line-height:0 !important; overflow:hidden; opacity:.85; display:grid; place-items:center; } .tc-rep::before { content:"!"; font-size:17px; line-height:1; font-weight:800; } }
 dialog.tc-repd { border:1px solid #3a3a36; border-radius:18px; background:#1b1b19; color:#f0efec; padding:0; width:min(460px, calc(100vw - 24px)); font:15px/1.45 system-ui, sans-serif; }
 dialog.tc-repd::backdrop { background:#000a; } .tc-repd form { padding:20px; display:grid; gap:12px; }
 .tc-repd h2 { margin:0; font-size:20px; text-transform:none; letter-spacing:0; color:#f0efec; } .tc-repd p { margin:0; color:#c3c2b7; font-size:14px; }
@@ -61,13 +65,17 @@ dialog.tc-repd::backdrop { background:#000a; } .tc-repd form { padding:20px; dis
   if (!/^\/((feedback\/?)?(index\.html)?)$/.test(location.pathname)) (document.body ? ready() : addEventListener('DOMContentLoaded', ready));
 
   // ---- 2. a way back to your own page
-  if (location.pathname === '/') return;
   fetch('/api/me', { cache: 'no-store' }).then((r) => r.json()).then((me) => {
     if (!me || !me.signed_in || !me.home) return;
     const home = me.home, here = location.pathname.replace(/index\.html$/, '').replace(/\/?$/, '/');
+    // signed in, the Thought Coach name in the corner leads to your own page, not the public front page
+    document.querySelectorAll('.brand a, a.sbrand, a.brand, a.sb-home').forEach((b) => {
+      try { if (new URL(b.href, location.href).pathname === '/') { b.href = home; b.title = 'Your Thought Coach home'; b.dataset.tcBrand = '1'; } } catch (e) {}
+    });
+    if (location.pathname === '/') return;
     if (here === home) return;
     const same = (a) => { try { return new URL(a.href, location.href).pathname.replace(/\/?$/, '/') === home; } catch (e) { return false; } };
-    if ([...document.querySelectorAll('a[href]')].some((a) => same(a) && a.offsetParent !== null)) return;
+    if ([...document.querySelectorAll('a[href]')].some((a) => !a.dataset.tcBrand && same(a) && a.offsetParent !== null)) return;
     const a = document.createElement('a');
     a.href = home; a.textContent = 'My games'; a.title = 'Back to your Thought Coach page';
     const nav = document.querySelector('nav.top, nav.samplebar, .tcs');

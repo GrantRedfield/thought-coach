@@ -161,10 +161,10 @@ class Reviews:
 LIST_CSS = """
 :root { color-scheme: light; --bg:#f4f3ef; --card:#fcfcfb; --fg:#0b0b0b; --fg2:#52514e; --muted:#8a8984; --line:#e4e3dd; --accent:#b84d08; --accent-fg:#ffffff;
   --s1:#2a78d6; --s1-soft:#2a78d622; --s2:#eb6834; --s1-light:#86b6ef; --bar-tt:#b4b3ad; --good:#1e8e3e; --warn:#c26a00; }
-@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { color-scheme: dark; --bg:#121211; --card:#1a1a19;
-  --fg:#f0efec; --fg2:#c3c2b7; --muted:#8f8e86; --line:#2e2e2b; --accent:#f59331; --accent-fg:#1a1106; --s1:#3987e5; --s1-soft:#3987e533; --s2:#d95926; --s1-light:#184f95;
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { color-scheme: dark; --bg:#121212; --card:#212120; --sec:#191918; --side:#171716; --line2:#505050;
+  --fg:#f0efec; --fg2:#c3c2b7; --muted:#9c9b93; --line:#383836; --accent:#f59331; --accent-fg:#1a1106; --s1:#3987e5; --s1-soft:#3987e533; --s2:#d95926; --s1-light:#184f95;
   --bar-tt:#5d5c57; --good:#3fa95c; --warn:#d98a1c; } }
-:root[data-theme="dark"] { color-scheme: dark; --bg:#121211; --card:#1a1a19; --fg:#f0efec; --fg2:#c3c2b7; --muted:#8f8e86; --line:#2e2e2b;
+:root[data-theme="dark"] { color-scheme: dark; --bg:#121212; --card:#212120; --sec:#191918; --side:#171716; --line2:#505050; --fg:#f0efec; --fg2:#c3c2b7; --muted:#9c9b93; --line:#383836;
   --accent:#f59331; --accent-fg:#1a1106; --s1:#3987e5; --s1-soft:#3987e533; --s2:#d95926; --s1-light:#184f95; --bar-tt:#5d5c57; --good:#3fa95c; --warn:#d98a1c; }
 body { background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin:0; padding:24px 16px; }
 main { max-width:1680px; margin:0 auto; } h1 { font-size:22px; margin:0 0 4px; } p.sub { color:var(--fg2); margin:0 0 18px; }

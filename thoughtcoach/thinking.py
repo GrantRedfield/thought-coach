@@ -379,7 +379,7 @@ dialog.tp-card::backdrop { background:#000b; } .tp-card .tc-in { padding:20px; }
 .tp-facts b { color:var(--fg); } .tp-ev { margin:0 0 4px; font-size:13.5px; color:var(--fg2); } .tp-note { margin:0; font-size:13.5px; color:var(--muted); }
 .tp-two { display:grid; gap:16px; grid-template-columns:repeat(auto-fit, minmax(min(100%, 380px), 1fr)); align-items:start; margin:18px 0 0; }
 .tp-two > section { margin:0 !important; }
-.tp-sec { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:18px 20px; margin:16px 0 0; }
+.tp-sec { background:var(--sec, var(--card)); border:1px solid var(--line); border-radius:18px; padding:18px 20px; margin:16px 0 0; }
 .tp-sec h2, .pmapw h2, .pfp h2 { margin:0 0 6px; font-size:clamp(19px, 2.2vw, 23px); line-height:1.25; text-transform:none; letter-spacing:0; color:var(--fg); font-weight:700; } .tp-sub { margin:0 0 14px; color:var(--fg2); font-size:15px; max-width:70ch; }
 .tp-fine { margin:10px 0 0; font-size:13px; color:var(--muted); max-width:74ch; }
 .tp-h { margin:34px 0 0; font-size:clamp(24px, 3vw, 32px); letter-spacing:-.01em; } .tp-h small { display:block; font-size:15px; font-weight:500; color:var(--fg2); letter-spacing:0; }

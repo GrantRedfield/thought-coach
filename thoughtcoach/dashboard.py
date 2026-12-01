@@ -417,10 +417,10 @@ def costly_list(report: dict, dots: str, critical_plies: list[int], limit: int =
 CSS = """
 :root { color-scheme: light; --bg:#f4f3ef; --card:#fcfcfb; --fg:#0b0b0b; --fg2:#52514e; --muted:#8a8984; --line:#e4e3dd;
   --s1:#2a78d6; --s1-soft:#2a78d622; --tt:#8a898433; --bar-tt:#b4b3ad; --accent:#b84d08; --accent-fg:#ffffff; --good:#1e8e3e; --warn:#c26a00; --s2:#eb6834; --s1-light:#86b6ef; }
-@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { color-scheme: dark; --bg:#121211; --card:#1a1a19;
-  --fg:#f0efec; --fg2:#c3c2b7; --muted:#8f8e86; --line:#2e2e2b; --s1:#3987e5; --s1-soft:#3987e533; --tt:#8f8e8622; --bar-tt:#5d5c57; --accent:#f59331; --accent-fg:#1a1106; --good:#3fa95c; --warn:#d98a1c; --s2:#d95926; --s1-light:#184f95; } }
-:root[data-theme="dark"] { color-scheme: dark; --bg:#121211; --card:#1a1a19; --fg:#f0efec; --fg2:#c3c2b7; --muted:#8f8e86;
-  --line:#2e2e2b; --s1:#3987e5; --s1-soft:#3987e533; --tt:#8f8e8622; --bar-tt:#5d5c57; --accent:#f59331; --accent-fg:#1a1106; --good:#3fa95c; --warn:#d98a1c; --s2:#d95926; --s1-light:#184f95; }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { color-scheme: dark; --bg:#121212; --card:#212120; --sec:#191918; --side:#171716; --line2:#505050;
+  --fg:#f0efec; --fg2:#c3c2b7; --muted:#9c9b93; --line:#383836; --s1:#3987e5; --s1-soft:#3987e533; --tt:#8f8e8622; --bar-tt:#5d5c57; --accent:#f59331; --accent-fg:#1a1106; --good:#3fa95c; --warn:#d98a1c; --s2:#d95926; --s1-light:#184f95; } }
+:root[data-theme="dark"] { color-scheme: dark; --bg:#121212; --card:#212120; --sec:#191918; --side:#171716; --line2:#505050; --fg:#f0efec; --fg2:#c3c2b7; --muted:#9c9b93;
+  --line:#383836; --s1:#3987e5; --s1-soft:#3987e533; --tt:#8f8e8622; --bar-tt:#5d5c57; --accent:#f59331; --accent-fg:#1a1106; --good:#3fa95c; --warn:#d98a1c; --s2:#d95926; --s1-light:#184f95; }
 * { box-sizing:border-box; }
 html, body { height:100%; margin:0; }
 body { background:var(--bg); color:var(--fg); font:14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; overflow-x:hidden; overflow-y:auto; max-width:none; padding:0; }

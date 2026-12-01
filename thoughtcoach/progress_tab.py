@@ -107,13 +107,20 @@ def _question_card(t: dict) -> str:
         body = (f"<p class='pqv off'>{ka} of {na}</p>" if na else "<p class='pqv off'>–</p>")
         why = ("no earlier games to compare with yet" if not nb and na >= ui.MIN_LIMITED else
                f"it takes {ui.MIN_LIMITED} in {last} and {ui.MIN_LIMITED} before to show a trend")
-        return (f"<div class='pq'><p class='pqt'><span>{_e(t['title'])}</span><span class='u-trend neutral'>{badge}</span></p>"
-                f"{body}<p class='pqs'>{_e(t['label'].capitalize())}: {have}; {why}.</p></div>")
-    spark = ui.spark(t["rolling"], tone, label=f"{t['label']}, rate over a rolling {RECENT} games")
+        need = ui.MIN_LIMITED
+        meter = (f"<div class='pqm' role='img' aria-label='{min(na, need)} of the {need} positions a trend needs'>"
+                 f"<i style='width:{min(1.0, na / need):.0%}'></i></div><p class='pqd'>{min(na, need)} of {need} positions for a trend</p>")
+        return (f"<div class='pq wait'><p class='pqt'><span>{_e(t['title'])}</span><span class='u-trend neutral'>{badge}</span></p>"
+                f"{body}{meter}<p class='pqs'>{_e(t['label'].capitalize())}: {have}; {why}.</p></div>")
+    spark = ui.spark(t["rolling"], tone, w=280, h=72, label=f"{t['label']}, rate over a rolling {RECENT} games")
+    diff = round(ka / na * 100) - round(kb / nb * 100)  # the two figures as shown, so the sum on the card adds up
+    moved = "no change" if diff == 0 else f"{'+' if diff > 0 else '−'}{abs(diff)} point{'s' * (abs(diff) != 1)}"
+    more = ui.disclose("View evidence", f"<p>{_e(t['label'].capitalize())}: {ka} of {na} in {last}, {kb} of {nb} in the games before. "
+                                         f"The line is the rate over a rolling {RECENT} games.</p>"
+                       + ui.evidence(min(na, nb), f'positions in {last}' if na <= nb else 'positions in the games before'))
     return (f"<div class='pq'><p class='pqt'><span>{_e(t['title'])}</span><span class='u-trend {tone}'>{badge}</span></p>"
-            f"<p class='pqv'>{ka / na:.0%} <small>was {kb / nb:.0%}</small></p>{spark}"
-            f"<p class='pqs'>{_e(t['label'].capitalize())}: {ka} of {na} in {last}, {kb} of {nb} before. {_e(words)}</p>"
-            f"{ui.evidence(min(na, nb), f'positions in {last}' if na <= nb else 'positions in the games before')}</div>")
+            f"<p class='pqv'>{ka / na:.0%}</p><p class='pqd'>Previously {kb / nb:.0%} · {moved}</p>{spark}"
+            f"<p class='pqs'>{_e(words)}</p><p class='pqn'>{ka} of {na} positions in {last}</p>{more}</div>")
 
 
 def questions(games: list[dict]) -> str:
@@ -416,12 +423,16 @@ CSS = """
 .pfocus .peyebrow { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--fg2); font-weight:600; }
 .pfocus .fbadge { font-size:12.5px; padding:3px 11px; } .pfocus .fbar { font-size:13.5px; max-width:640px; }
 .pfocus .ftext { margin:10px 0 0; font-size:14.5px; color:var(--fg2); }
-.pqgrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap:12px; }
-.pq { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; display:grid; gap:6px; align-content:start; min-width:0; }
-.pq .pqt { display:flex; justify-content:space-between; gap:8px; align-items:baseline; margin:0; font-size:13.5px; color:var(--fg2); font-weight:600; }
-.pq .u-trend { white-space:nowrap; } .pq .pqv { margin:0; font-size:28px; font-weight:800; line-height:1.1; font-variant-numeric:tabular-nums; }
-.pq .pqv small { font-size:13px; font-weight:500; color:var(--muted); } .pq .pqv.off { color:var(--muted); font-size:22px; }
-.pq .pqs { margin:0; font-size:12.5px; color:var(--fg2); line-height:1.45; }
+.pqgrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap:14px; }
+.pq { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px 20px 16px; display:flex; flex-direction:column; gap:4px; min-width:0; transition:border-color .15s; }
+.pq:hover { border-color:var(--line2, #505050); }
+.pq .pqt { display:flex; flex-direction:column-reverse; gap:10px; align-items:flex-start; margin:0 0 10px; font-size:16px; line-height:1.3; color:var(--fg); font-weight:600; }
+.pq .u-trend { white-space:nowrap; flex:none; } .pq .pqv { margin:0; font-size:36px; font-weight:800; line-height:1; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+.pq .pqv.off { color:var(--fg2); } .pq .pqd { margin:2px 0 0; font-size:13.5px; color:var(--fg2); font-variant-numeric:tabular-nums; }
+.pq .u-spark { height:72px; margin:10px 0 8px; } .pq .pqs { margin:0; font-size:14px; color:var(--fg); line-height:1.4; }
+.pq .pqn { margin:2px 0 0; font-size:12.5px; color:var(--muted); } .pq .u-more { margin-top:auto; padding-top:8px; } .pq .u-more p { font-size:13px; color:var(--fg2); margin:4px 0; }
+.pq .pqm { height:8px; border-radius:4px; background:color-mix(in srgb, var(--fg) 10%, transparent); margin:14px 0 2px; overflow:hidden; }
+.pq .pqm i { display:block; height:100%; border-radius:4px; background:var(--c-neutral, #868e96); } .pq.wait .pqs { margin-top:10px; font-size:13.5px; color:var(--fg2); }
 .pcols { display:grid; grid-template-columns:minmax(0, 1.2fr) minmax(0, 1fr); gap:0 28px; align-items:start; }
 .pcols.one { grid-template-columns:minmax(0, 1fr); } @media (max-width:860px) { .pcols { grid-template-columns:minmax(0, 1fr); } }
 .pmapw h2 small { font-size:12px; font-weight:600; color:var(--muted); letter-spacing:.04em; }

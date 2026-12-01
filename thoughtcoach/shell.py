@@ -79,7 +79,7 @@ body { padding:0 !important; } .app { display:grid; grid-template-columns:232px 
 /* the content area is fluid: it grows with the window (and when the sidebar folds) up to 1560px, with 24-48px margins */
 .main { padding:28px clamp(24px, 2.6vw, 48px) 64px; min-width:0; } .main > .wrap, .main .panel { max-width:min(1560px, 100%); margin:0 auto; }
 :root[data-theme='dark'] { --muted:#a3a299; }
-.side { position:sticky; top:0; align-self:start; height:100vh; display:flex; flex-direction:column; gap:6px; padding:16px 12px;
+.side { background:var(--side, #171716); position:sticky; top:0; align-self:start; height:100vh; display:flex; flex-direction:column; gap:6px; padding:16px 12px;
   border-right:1px solid var(--line); background:color-mix(in srgb, var(--card) 70%, var(--bg)); overflow-y:auto; box-sizing:border-box; }
 .shead { display:flex; align-items:center; justify-content:space-between; gap:6px; margin:0 0 12px; }
 .sbrand { display:flex; align-items:center; gap:10px; font-weight:800; font-size:16.5px; color:var(--fg); text-decoration:none; white-space:nowrap; }

@@ -65,8 +65,9 @@ def spark(values: list[float | None], tone: str = "neutral", w: int = 160, h: in
     xy = [(i / n * (w - 6) + 3, h - 4 - (v - lo) / span * (h - 8)) for i, v in pts]
     poly = " ".join(f"{x:.1f},{y:.1f}" for x, y in xy)
     x, y = xy[-1]
-    return (f"<svg class='u-spark {tone}' viewBox='0 0 {w} {h}' role='img' aria-label='{_e(label or 'trend')}'>"
-            f"<polyline points='{poly}'/><circle cx='{x:.1f}' cy='{y:.1f}' r='3'/></svg>")
+    area = f"{xy[0][0]:.1f},{h} {poly} {x:.1f},{h}"
+    return (f"<svg class='u-spark {tone}' viewBox='0 0 {w} {h}' preserveAspectRatio='none' role='img' aria-label='{_e(label or 'trend')}'>"
+            f"<polygon class='a' points='{area}'/><polyline points='{poly}'/></svg>")
 
 
 def evidence(n: int, what: str = "positions", coverage: float | None = None) -> str:
@@ -112,7 +113,7 @@ CSS = """
 .u-metric .v { font-size:26px; font-weight:800; line-height:1.1; font-variant-numeric:tabular-nums; }
 .u-metric.big .v { font-size:clamp(40px, 6vw, 60px); letter-spacing:-.02em; } .u-metric .s { font-size:12.5px; color:var(--muted, #888); }
 .u-spark { width:100%; height:40px; display:block; } .u-spark polyline { fill:none; stroke:var(--tone); stroke-width:2.2;
-  vector-effect:non-scaling-stroke; stroke-linejoin:round; } .u-spark circle { fill:var(--tone); }
+  vector-effect:non-scaling-stroke; stroke-linejoin:round; stroke-linecap:round; } .u-spark .a { fill:var(--tone); opacity:.14; }
 .u-ev { display:flex; gap:8px; align-items:center; margin:6px 0 0; font-size:12.5px; color:var(--fg2, #aaa); }
 .u-ev .bars { display:inline-flex; gap:2px; align-items:flex-end; } .u-ev .bars i { width:4px; border-radius:1px; background:color-mix(in srgb, var(--fg, #ddd) 20%, transparent); }
 .u-ev .bars i:nth-child(1) { height:6px; } .u-ev .bars i:nth-child(2) { height:9px; } .u-ev .bars i:nth-child(3) { height:12px; }

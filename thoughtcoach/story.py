@@ -1394,7 +1394,7 @@ def _voice_slide(story: dict) -> str:
     key = "".join(f"<span><i style='background:{MOOD_COLOR[k]}'></i>{MOOD_WORD[k]} {c[k]}</span>"
                   for k in ("upbeat", "worried", "neutral") if c[k])
     q = v.get("quote")
-    quote = (f"<blockquote>“{_e(q['text'])}”<cite>you, around {_e(q['move'])}</cite></blockquote>" if q else "")
+    quote = (f"<blockquote>“{_e(q['text'])}”<cite>said around {_e(q['move'])}</cite></blockquote>" if q else "")
     line = f"<p class='body'>{_e(v['line'])}</p>" if v.get("line") else ""
     return (f"<p class='eyebrow'>Your voice</p><h2>You talked through {v['talked']} of your {v['of']} moves"
             f"{'' if v.get('whole') else ' after the opening'}</h2>"

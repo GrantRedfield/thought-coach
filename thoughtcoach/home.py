@@ -104,10 +104,11 @@ def _games_chart(rows: list[dict]) -> str:
     slot = (W - L - R) / n
     bw = max(4, min(26, slot - 4))
     y = lambda v: T + (1 - v / top) * (H - T - B)  # noqa: E731
-    parts = []
+    parts, ylab = [], ""
     for frac in (0.5, 1.0):
         v = top * frac / 1.15
         parts.append(f"<line class='grid' x1='{L}' x2='{W - R}' y1='{y(v):.1f}' y2='{y(v):.1f}'/>")
+        ylab += f"<span class='yl' style='top:{y(v) / H:.1%}'>{v * 100:.1f}%</span>"
     parts.append(f"<line class='base' x1='{L}' x2='{W - R}' y1='{y(0):.1f}' y2='{y(0):.1f}'/>")
     avg = []
     for i, r in enumerate(rows):
@@ -123,10 +124,11 @@ def _games_chart(rows: list[dict]) -> str:
     if n >= 3:
         parts.append("<polyline class='avg' points='" + " ".join(f"{cx:.1f},{y(v):.1f}" for cx, v in avg) + "'/>")
     return (f"<div class='chartwrap'><svg class='games' viewBox='0 0 {W} {H}' preserveAspectRatio='none' role='img' "
-            f"aria-label='How much your average move cost in each game'>{''.join(parts)}</svg><div class='tip' hidden></div></div>"
+            f"aria-label='How much your average move cost in each game'>{''.join(parts)}</svg>{ylab}<div class='tip' hidden></div>"
+            "<p class='xl'><span>oldest</span><span>newest</span></p></div>"
             "<p class='legend'><span><i class='sw won'></i>won</span><span><i class='sw lost'></i>lost</span>"
             "<span><i class='sw draw'></i>draw</span><span><i class='sw avg'></i>average of the last 5</span>"
-            "<span class='muted'>lower is better · oldest game on the left, newest on the right · click a column to open it</span></p>")
+            "<span class='muted'>shorter bars are better · click a bar to open that game</span></p>")
 
 
 # ---------------------------------------------------------------- the latest game
@@ -542,8 +544,8 @@ def progress_tab(rows: list[dict], srows: list[dict], slow: list[dict], sprof: d
     true of streaks and milestones, from rapid and slower games; the plain results and every game folded underneath."""
     fold = lambda title, body: (f"<section class='profile'><details class='fold big'><summary>{title}</summary>"  # noqa: E731
                                 f"{body}</details></section>" if body else "")
-    chart = ("<section class='chart'><p class='cap'>Win chance an average move gave away, game by game (lower is better; "
-             f"hover a column for its accuracy)</p>{_games_chart(rows)}</section>")
+    chart = ("<section class='chart'><p class='cap'>How much win chance your average move gave away in each game. "
+             f"Hover a bar for that game's accuracy.</p>{_games_chart(rows)}</section>")
     if not srows:
         lead = ("<div class='pempty'><b>Your progress starts with your first rapid game</b>How your thinking changes is "
                 "measured on rapid and classical games (10+0 or slower): at blitz speed there's too little drawing and "
@@ -830,7 +832,7 @@ def discoveries_panel(found: list[dict], slow: list[dict], parts: dict, note: st
             "association in what you recorded, with how much it rests on: a thing to look into, not a verdict.</p>")
     cost = [f for f in found if f["tone"] == "caution"]
     how = [f for f in found if f["tone"] != "caution"]
-    sec = lambda title, sub, body: (f"<h2 class='dq'>{title}<small>{sub}</small></h2><div class='cards'>{body}</div>" if body else "")  # noqa: E731
+    sec = lambda title, sub, body: (f"<section class='dmod'><h2 class='dq'>{title}<small>{sub}</small></h2><div class='cards'>{body}</div></section>" if body else "")  # noqa: E731
     focus = (latest_story or {}).get("focus") or {}
     cat = story_mod.PUZZLES_FOR.get(focus.get("key"))
     practice = ""
@@ -922,7 +924,16 @@ loud: the more the review sees, the more it can tell you.</p><div class="cta"><a
     return _panels([(k, body) for k, body in tabs if body])
 
 
-CSS = """.dsum { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap:12px; margin:6px 0 4px; }
+CSS = """/* A module: one analytical section on a slightly raised surface, its cards one step above that. */
+.panel[data-panel='form'] > section:not(.profile), .panel[data-panel='discoveries'] > .dmod {
+  background:var(--sec, #191918); border:1px solid var(--line); border-radius:20px; padding:22px 24px 24px; margin:0 0 20px; }
+.panel[data-panel='form'] > section:not(.profile) > h2, .dmod > h2 { margin:0 0 4px !important; font-size:22px; line-height:1.2; letter-spacing:-.01em; }
+.panel[data-panel='form'] > section:not(.profile) > .cap { margin:0 0 16px; font-size:14.5px; color:var(--fg2); max-width:80ch; }
+.panel[data-panel='form'] > .ps, .panel[data-panel='form'] > .pquestions, .panel[data-panel='form'] > .pglance { grid-column:1 / -1; }
+.panel[data-panel='form'] > section.profile { margin:0 0 12px; }
+@media (max-width:640px) { .panel[data-panel='form'] > section:not(.profile), .panel[data-panel='discoveries'] > .dmod { padding:16px 14px 18px; border-radius:16px; margin-bottom:14px; } }
+a.card { transition:border-color .15s, transform .15s; } a.card:hover { border-color:var(--line2, #505050); }
+.dsum { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap:12px; margin:6px 0 4px; }
 .dsum-t { padding:16px 18px; border-radius:16px; border:1px solid var(--line); border-top:4px solid var(--tc);
   background:linear-gradient(180deg, color-mix(in srgb, var(--tc) 16%, transparent), transparent 70%), var(--card); display:grid; gap:2px; }
 .dsum-t b { font-size:clamp(30px, 3vw, 44px); line-height:1; color:var(--tc); font-variant-numeric:tabular-nums; } .dsum-t span { font-size:14px; color:var(--fg2); }
@@ -930,7 +941,7 @@ CSS = """.dsum { display:grid; grid-template-columns:repeat(auto-fit, minmax(min
 [data-panel='discoveries'] .cards > :only-child { grid-column:1 / -1; max-width:none; }
 section.card.lib-top { display:grid !important; grid-template-columns:minmax(0, 1fr) minmax(280px, 520px); gap:28px; align-items:center;
   background:radial-gradient(100% 160% at 0% 0%, color-mix(in srgb, var(--c-action) 22%, transparent), transparent 60%), var(--card) !important; }
-.lib-vis svg { display:block; width:100%; height:120px; } .lib-vis rect.won { fill:#2f9e44; } .lib-vis rect.lost { fill:#e8590c; } .lib-vis rect.draw { fill:#868e96; }
+.lib-vis svg { display:block; width:100%; height:120px; } .lib-vis rect.won { fill:#2f9e44; } .lib-vis rect.lost { fill:#e5534b; } .lib-vis rect.draw { fill:#868e96; }
 .lib-vis a:hover rect { filter:brightness(1.3); } .lv-t { display:flex; gap:28px; margin:0 0 10px; } .lv-t b { display:block; font-size:28px; line-height:1.1; font-variant-numeric:tabular-nums; }
 .lv-t b i { font-style:normal; font-size:14px; color:var(--muted); margin:0 6px 0 2px; } .lv-t small, .lv-c { font-size:13px; color:var(--muted); } .lv-c { margin:8px 0 0; }
 @media (max-width:900px) { section.card.lib-top { grid-template-columns:1fr; } }
@@ -1144,18 +1155,20 @@ svg.trend { width:100%; height:30px; margin-top:4px; } .trend polyline { fill:no
 .trend circle { fill:var(--accent); stroke:var(--card); stroke-width:2; }
 
 /* every game */
-.chart { } .chartwrap { position:relative; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:10px 8px 2px; }
-svg.games { width:100%; height:clamp(120px, 22vh, 200px); display:block; }
+.chart { } .chartwrap { position:relative; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 16px 6px 54px; }
+svg.games { width:100%; height:clamp(180px, 30vh, 300px); display:block; }
+.chartwrap .yl { position:absolute; left:8px; width:40px; text-align:right; transform:translateY(calc(16px - 50%)); font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; pointer-events:none; }
+.chartwrap .xl { display:flex; justify-content:space-between; margin:6px 0 4px; font-size:12px; color:var(--muted); }
 svg.games line, svg.games polyline { vector-effect:non-scaling-stroke; } .games .ax { fill:var(--muted); font-size:11px; }
-.games .grid { stroke:var(--line); } .games .base { stroke:var(--muted); }
-.games .bar { fill:var(--s1); } .games .lost .bar { fill:var(--s2); } .games .draw .bar { fill:var(--bar-tt); }
+.games .grid { stroke:color-mix(in srgb, var(--fg) 14%, transparent); stroke-dasharray:3 4; } .games .base { stroke:var(--muted); }
+.games .bar { fill:var(--c-good, #2f9e44); } .games .lost .bar { fill:#e5534b; } .games .draw .bar { fill:var(--c-neutral, #868e96); }
 .games .hit { fill:transparent; } .games .col:hover .bar { filter:brightness(1.25); }
 .games .avg { fill:none; stroke:var(--fg); stroke-width:2; stroke-linejoin:round; opacity:.85; }
 .tip { position:absolute; pointer-events:none; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:6px 9px;
   font-size:12.5px; max-width:280px; box-shadow:0 8px 20px -10px rgba(0,0,0,.5); }
 .legend { display:flex; flex-wrap:wrap; gap:14px; font-size:12.5px; color:var(--fg2); margin:8px 2px 0; align-items:center; }
 .legend .sw { display:inline-block; width:11px; height:11px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
-.sw.won { background:var(--s1); } .sw.lost { background:var(--s2); } .sw.draw { background:var(--bar-tt); }
+.sw.won { background:var(--c-good, #2f9e44); } .sw.lost { background:#e5534b; } .sw.draw { background:var(--c-neutral, #868e96); }
 .sw.avg { background:var(--fg); height:3px; border-radius:2px; vertical-align:3px; } .legend .muted { color:var(--muted); }
 .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:10px; }
 .gcard { --glow:var(--s1); position:relative; display:block; background:var(--card); border:1px solid var(--line); border-radius:14px;
@@ -1367,7 +1380,7 @@ CSS += """
 .eyebrow, .peyebrow { text-transform:none !important; letter-spacing:0 !important; font-size:13px !important; }
 .hero .btn.big { max-width:100%; box-sizing:border-box; white-space:normal; text-align:center; justify-content:center; }
 details.fold.big > summary { text-transform:none !important; letter-spacing:0 !important; font-size:15px !important; font-weight:600; color:var(--fg) !important; min-height:36px; }
-.dq { margin:30px 0 0 !important; font-size:clamp(22px, 1.8vw, 28px) !important; } .dq small { display:block; font-size:15px; font-weight:500; color:var(--fg2); }
+.dq { margin:30px 0 0 !important; font-size:clamp(22px, 1.8vw, 28px) !important; } .dmod > .dq { margin:0 0 14px !important; font-size:22px !important; } .dq small { display:block; font-size:15px; font-weight:500; color:var(--fg2); }
 .dq + .cards { margin-top:12px; } .dq + .cards > .card:only-child { max-width:920px; }
 .ckgrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap:12px; }
 .ck { display:grid; gap:3px; align-content:start; padding:14px 16px; border-radius:14px; background:var(--card); border:1px solid var(--line); }
