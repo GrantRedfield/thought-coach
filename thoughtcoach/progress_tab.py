@@ -332,6 +332,10 @@ FINGERPRINT = [
      "Deliberate", "Quick",
      "Few of your moves are played quickly: you take time over most decisions. More gets checked; the clock pays for it.",
      "Many of your moves are played within a few seconds. It keeps your clock healthy; a hard position can go by without a real look."),
+    ("plans", "What you point at", "the share of what you record that is a square, a piece's route or a badly placed piece, not a specific move",
+     "Moves", "Plans",
+     "Most of what you record is a specific move: yours, or your opponent's. Concrete and checkable; the plan behind the moves can go unsaid.",
+     "Much of what you record is a square, a route or a piece to improve, not one move. It keeps the plan in view; the exact move still has to be checked."),
     ("talk", "How you talk it through", "the share of your spoken sentences that are lines, of lines and verdicts together",
      "Verdicts", "Lines",
      "When you talk, it is mostly verdicts: “this looks better for me”. Quick to say; it can skip the concrete line.",
@@ -355,16 +359,24 @@ def _fp_x(v: float, c: float, top: float) -> float:
 def fingerprint(games: list[dict]) -> str:
     """Your thinking fingerprint: one strip per measure you have enough rapid games for (nothing without any). The
     words at the ends explain themselves on hover, focus or tap."""
-    prof, talk = style.profile(games), style.talk_profile(games)
+    prof, talk, plans = style.profile(games), style.talk_profile(games), style.plans_profile(games)
     rows, info, names = [], [], {}
     for key, title, counted, lo_w, hi_w, lo_t, hi_t in FINGERPRINT:
-        p = talk if key == "talk" else prof.get(key)
+        p = talk if key == "talk" else plans if key == "plans" else prof.get(key)
         need = style.MIN_SENTENCES if key == "talk" else style.MIN_MOVES
         if not p or p["n"] < need or p["games"] < style.MIN_GAMES:
             continue
-        c = style.TALK_CENTRE if key == "talk" else depth.CENTRE if key == "follow" else style.TEMPO_CENTRE if key == "tempo" else style.CENTRE[key]
-        top = 0.8 if key in ("breadth", "follow", "tempo") else 1.0
-        band = depth.MASTER_RANGE if key == "follow" else style.TEMPO_RANGE if key == "tempo" else style.MASTER_RANGE.get(key)
+        c = (style.TALK_CENTRE if key == "talk" else p["centre"] if key == "plans" else depth.CENTRE if key == "follow"
+             else style.TEMPO_CENTRE if key == "tempo" else style.CENTRE[key])
+        top = 0.8 if key in ("breadth", "follow", "tempo", "plans") else 1.0
+        band = p["band"] if key == "plans" else depth.MASTER_RANGE if key == "follow" else style.TEMPO_RANGE if key == "tempo" else style.MASTER_RANGE.get(key)
+        if key == "plans":  # arrows and words are counted apart: say which this strip rests on, and each one's own figure
+            ps = p["parts"]
+            counted = (counted + {"both": f". Your arrows ({ps['arrow']:.0%}; masters about {style.PLAN_CENTRE['arrow']:.0%}) and your words "
+                                          f"({ps['voice']:.0%}; masters about {style.PLAN_CENTRE['voice']:.0%}) are counted apart and averaged, because "
+                                          "speech names squares far more than arrows do" if p["basis"] == "both" else "",
+                                  "arrow": ", in your arrows only (too few spoken ideas to count)",
+                                  "voice": ", in what you say only (too few arrows to count)"}[p["basis"]])
         names[key] = p.get("label")
         mine_pct, c_pct = round(p["mean"] * 100), round(c * 100)
         band_html = ""

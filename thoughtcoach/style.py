@@ -159,6 +159,68 @@ def profile(games: list[dict]) -> dict[str, dict]:
     return out
 
 
+# ---------------------------------------------------------------- plans or moves
+# What you point at: a square, a piece's route or a badly placed piece (strategic), or a specific move, yours or theirs
+# (concrete). Tested on seven masters (1 December 2026): split-half 0.95, 0.84 with 10 games a side; r with breadth
+# -0.24, with whose-idea-first +0.04, with the talk strip -0.18 (and about the same game to game inside each player).
+# Speech names squares far more than arrows do (masters: 52% of spoken ideas, 34% of arrows), so the two are counted
+# apart and each is compared with the masters' figure for the same medium; with both, they are averaged half and half.
+# A strip only: seven players can't show it is independent enough to name a style by. Retest with more masters.
+PLAN_KINDS = ("key_square", "route", "worst_piece")
+PLAN_CENTRE = {"both": 0.433, "arrow": 0.338, "voice": 0.522}             # the masters' average, each counted once
+PLAN_RANGE = {"both": (0.389, 0.484), "arrow": (0.321, 0.357), "voice": (0.45, 0.563)}   # the middle ones (ends left out)
+PLANS = ("Plans", "Moves")
+MIN_IDEAS = 60   # recorded ideas in a medium before it counts
+
+
+def plans_of(thinking: dict | None) -> dict:
+    """{"a": [strategic, all] among arrows, "v": the same among spoken ideas} for one game's recorded thinking."""
+    out = {"a": [0, 0], "v": [0, 0]}
+    for w in (thinking or {}).get("windows", []):
+        for s in w.get("shapes", []):
+            key = {"arrow": "a", "voice": "v"}.get(s.get("source"))
+            if key and s.get("kind"):
+                out[key][1] += 1
+                out[key][0] += s["kind"] in PLAN_KINDS
+    return out
+
+
+def plans_file(path) -> dict:
+    try:
+        return plans_of(_json.loads(_Path(path).read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return {"a": [0, 0], "v": [0, 0]}
+
+
+def plans_profile(games: list[dict]) -> dict | None:
+    """Your usual on Moves <-> Plans. Arrows and words are each compared with the masters' figure for that medium;
+    with enough of both they are averaged half and half, so talking a lot doesn't by itself read as strategic."""
+    got = {}
+    for key, name in (("a", "arrow"), ("v", "voice")):
+        per = [(g.get("plans") or {}).get(key) or (0, 0) for g in games]
+        k, n = sum(x[0] for x in per), sum(x[1] for x in per)
+        used = sum(1 for x in per if x[1])
+        if n >= MIN_IDEAS and used >= MIN_GAMES:
+            got[name] = (*_posterior(k, n, PLAN_CENTRE[name]), n, used)
+    if not got:
+        return None
+    basis = "both" if len(got) == 2 else next(iter(got))
+    if basis == "both":
+        (ma, la, ha, na, ga), (mv, lv, hv, nv, gv) = got["arrow"], got["voice"]
+        mean = (ma + mv) / 2
+        half = 0.5 * (((ha - la) / 2) ** 2 + ((hv - lv) / 2) ** 2) ** 0.5
+        lo, hi, n, used = mean - half, mean + half, na + nv, max(ga, gv)
+    else:
+        mean, lo, hi, n, used = got[basis]
+    c = PLAN_CENTRE[basis]
+    # a word only when you sit outside where most masters do: ideas in one game aren't independent, so the range
+    # above is narrower than it should be, and a small step off their average is not a habit worth naming
+    band = PLAN_RANGE[basis]
+    label = PLANS[0] if lo > c and mean > band[1] else PLANS[1] if hi < c and mean < band[0] else None
+    return {"mean": round(mean, 3), "lo": round(max(0.0, lo), 3), "hi": round(min(1.0, hi), 3), "n": n, "games": used, "label": label,
+            "basis": basis, "centre": c, "band": PLAN_RANGE[basis], "parts": {k: round(v[0], 3) for k, v in got.items()}}
+
+
 def compare(prof: dict | None, report: dict) -> list[dict]:
     """This game against your usual, on each axis where your style is established and the game has enough moves."""
     if not prof:

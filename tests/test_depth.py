@@ -100,3 +100,18 @@ def test_your_and_their_are_marked_and_your_opponent_counts_as_them():
     lead = thinking.who("Your first arrows are your own ideas, then your moves.")   # a plain 'Your' says nothing about whose idea it is
     assert lead.startswith("Your first") and "<b class='w-me'>your own</b>" in lead and "<b class='w-me'>your</b> moves" in lead
     assert "w-me" not in thinking.who("you're there") and "w-them" not in thinking.who("there they are")   # only the words that say whose idea it is
+
+
+def test_plans_or_moves_counts_arrows_and_words_apart():
+    from thoughtcoach import style
+    shape = lambda kind, src: {"kind": kind, "source": src}  # noqa: E731
+    th = {"windows": [{"shapes": [shape("key_square", "voice"), shape("candidate", "voice"), shape("route", "arrow"),
+                                  shape("candidate", "arrow"), shape("opponent_idea", "arrow"), {"kind": None, "source": "arrow"}]}]}
+    assert style.plans_of(th) == {"a": [1, 3], "v": [1, 2]}
+    assert style.plans_profile([{"plans": style.plans_of(th)}]) is None   # one game is not a habit
+    # arrows at the masters' arrow figure and words at their spoken figure read as the middle, not as "strategic because you talk"
+    g = {"plans": {"a": [34, 100], "v": [52, 100]}}
+    p = style.plans_profile([g] * 6)
+    assert p["basis"] == "both" and abs(p["mean"] - p["centre"]) < 0.02 and p["label"] is None
+    only = style.plans_profile([{"plans": {"a": [10, 100], "v": [0, 0]}}] * 6)
+    assert only["basis"] == "arrow" and only["label"] == "Moves"

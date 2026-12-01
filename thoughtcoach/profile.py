@@ -76,10 +76,18 @@ def load(out: Path, games: Path) -> list[dict]:
         found.append({"id": gid, "report": report, "analysis": analysis,
                       "opp": _opp_clocks(games / f"{gid}.pgn", me), "mtime": path.stat().st_mtime,
                       "talk": _talk(out / f"{gid}.transcript.json"),
+                      "plans": _plans(out / f"{gid}.thinking.json"),
                       "played": _played(games / f"{gid}.pgn")
                       or f"{report['game'].get('date') or ''} {report['game'].get('time') or ''}".strip()})
     found.sort(key=lambda g: (g["played"], g["mtime"]))
     return found
+
+
+def _plans(path: Path) -> dict:
+    """Strategic and concrete ideas among this game's arrows and words (style.plans_of)."""
+    from .style import plans_file
+
+    return plans_file(path) if path.exists() else {"a": [0, 0], "v": [0, 0]}
 
 
 def _talk(path: Path) -> tuple[int, int]:

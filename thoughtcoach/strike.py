@@ -46,6 +46,7 @@ DOOR = 0.08
 OUTCOME = 0.10
 MAX_PLIES = 10
 THREAT = 0.15
+EARLIER = 0.08  # a tactic that moved the game this much, but less than SWING: not the strike, but worth a word before it
 BREAK_FROM = 6  # move number: pawn tension before this is the opening (1. d4 d5 2. c4)
 VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0}
 
@@ -161,6 +162,11 @@ def find(game: chess.pgn.Game, analysis: dict, me: chess.Color, threat: dict | N
                 return wp[k]
         return end_of_game if i >= n else None
 
+    def points(a: float, b: float) -> int:
+        """The change in whole percentage points, as the player sees it (63% -> 48% is 15, whatever the decimals were)."""
+        return abs(round(a * 100) - round(b * 100))
+
+    bar, earlier = round(SWING * 100), None
     i = min(wp) + 1 if wp else n + 1
     while i <= n:
         if not forcing(i) or recapture(i) or blunder(i):
@@ -188,7 +194,7 @@ def find(game: chess.pgn.Game, analysis: dict, me: chess.Color, threat: dict | N
         sign = 1 if striker == me else -1
         change = (after - ref) * sign  # from the striker's side
         material = _balance(boards[end], striker) - _balance(boards[i - 1], striker)
-        if abs(after - before) >= SWING or abs(after - ref) >= SWING or abs(material) >= MATERIAL:
+        if points(after, before) >= bar or points(after, ref) >= bar or abs(material) >= MATERIAL:
             if not (BALANCED <= before <= 1 - BALANCED):
                 # The move just before already decided it (a blunder): this only cashes it in.
                 mine = striker != me
@@ -211,8 +217,13 @@ def find(game: chess.pgn.Game, analysis: dict, me: chess.Color, threat: dict | N
                    "outcome": outcome, "wp_from": round(ref, 3), "wp_to": round(after, 3),
                    "material": material, "game_ended": end >= n,
                    "threat": threat[i][1] if i in threat and not boards[i - 1].is_capture(moves[i - 1]) else None}
+            out["earlier"] = earlier
             out["text"] = describe(out)
             return out
+        if earlier is None and points(after, ref) >= round(EARLIER * 100):
+            # tactics that moved the game, but by less than a strike: remembered, so a later strike isn't told as if nothing came before
+            earlier = {"ply": i, "move": _label(i, boards[i - 1].san(moves[i - 1])), "side": "you" if striker == me else "them",
+                       "wp_from": round(ref, 3), "wp_to": round(after, 3)}
         i = end + 1
     return _no_strike(wp, boards, moves, me)
 
@@ -293,6 +304,18 @@ def _no_strike(wp: dict, boards: list, moves: list, me: chess.Color) -> dict:
 def describe(s: dict) -> str:
     """One sentence, e.g. 'They struck first with 20. Rxd8+, after your 19... b5 opened the door:
     your win chance 50% -> 0%.'"""
+    return _describe(s) + _earlier(s)
+
+
+def _earlier(s: dict) -> str:
+    e = s.get("earlier")
+    if not e:
+        return ""
+    return (f" Tactics had started earlier, with {'your' if e['side'] == 'you' else 'their'} {e['move']} "
+            f"({pct(e['wp_from'])} → {pct(e['wp_to'])}), but this was the first to change the game.")
+
+
+def _describe(s: dict) -> str:
     wp = f"your win chance {pct(s['wp_from'])} → {pct(s['wp_to'])}"
     door = s.get("door")
     hits = f" (threatening {s['threat']})" if s.get("threat") else ""

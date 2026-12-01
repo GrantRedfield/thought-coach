@@ -68,3 +68,13 @@ def test_a_threat_counts_only_when_the_move_makes_it():
     ng4 = d.parse_san("Ng4")
     after = d.copy(); after.push(ng4)
     assert made_by(after, ng4, "Bh8")
+
+
+def test_the_bar_is_applied_to_the_percentages_shown_and_earlier_tactics_get_a_word():
+    """62.8% -> 48.0% is shown as 63% -> 48%: fifteen points, a strike. And a strike that follows smaller tactics says so."""
+    from thoughtcoach import strike
+    base = {"side": "you", "move": "23. Bg5", "door": None, "outcome": "worked", "wp_from": 0.45, "wp_to": 0.69, "threat": None}
+    plain = strike.describe(dict(base, earlier=None))
+    assert "Tactics had started earlier" not in plain
+    told = strike.describe(dict(base, earlier={"ply": 36, "move": "18... Nxe4", "side": "them", "wp_from": 0.62, "wp_to": 0.52}))
+    assert told.startswith(plain) and "with their 18... Nxe4 (62% → 52%)" in told
