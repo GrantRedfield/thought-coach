@@ -334,6 +334,15 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
     from .story import _split_first  # (never splits at a move number: "At 22. Qc1")
     why_first, why_rest = _split_first(f["why"])
     cnt = badges.counts(report)
+    short = lambda v: re.sub(r"^(\d+) of (\d+).*$", r"\1/\2", v)  # noqa: E731
+    stats = summ["stats"]
+    metrics = "".join(f"<div><b>{_e(short(x['value']))}</b><span>{label}</span></div>" for x, label in
+                      ((stats[0], "Engine-best move recorded"), (stats[2], "Threats addressed"),
+                       (stats[3], "Costly decision" + ("" if stats[3]["value"] == "1" else "s"))))
+    rail = ("<div class='tsr railfilters'>"
+            + "".join(f"<button type='button' class='tsb' data-kind='{k}' title='{badges.KINDS[k][1]}: show these moves'>"
+                      f"{badges.chip(k)}<b>{cnt[k]}</b><span>{badges.KINDS[k][1]}</span></button>"
+                      for k in badges.ORDER if cnt[k] and k != "routine") + "</div>") if any(cnt.values()) else ""
     strip = ("<section class='tstrip' aria-label='Your decisions at a glance'><p class='k'>Your decisions</p><div class='tsr'>"
              + "".join(f"<button type='button' class='tsb' data-kind='{k}' title='{badges.KINDS[k][1]}: show these moves'>"
                        f"{badges.chip(k)}<b>{cnt[k]}</b><span>{badges.KINDS[k][1]}</span></button>"
@@ -348,30 +357,20 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
 {''.join(f"<marker id='ah-{k}' viewBox='0 0 10 10' refX='5' refY='5' markerWidth='3.2' markerHeight='3.2' orient='auto-start-reverse'><path d='M0 0 10 5 0 10z' fill='{c}'/></marker>" for k, _, c, _, _ in CATS)}
 <marker id='ah-var' viewBox='0 0 10 10' refX='5' refY='5' markerWidth='3.2' markerHeight='3.2' orient='auto'><path d='M0 0 10 5 0 10z' fill='#9c36b5'/></marker></defs></svg>
 <div class="review">
-  <header class="top">
-    <a class="homelink" href="{_e(home_url())}">{'&larr; About this sample' if player else '&larr; Your home page'}</a>
-    <div class="gi"><h1>{_e(g['white'])} <span>vs</span> {_e(g['black'])}</h1>
-      <p>{outcome} ({_e(res)}) · {_e(coach.human_tc(g.get('time_control')))} · {'he' if player else 'you'} played {_e(g['my_color'])} · {len(analysis.get('moves') or []) or s['moves_reviewed']} moves,
-        {s['moves_reviewed']} reviewed after the opening</p></div>
-    {'' if player else sharing.BUTTON}<nav class="modes" aria-label="Parts of this review"><a class="mode story" href="{_e(story_url)}">&#9654; Game Story</a>
-      <a class="mode" href="#workspace">Move by move</a><a class="mode" href="#report">Thinking by subject</a><a class="mode" href="#analysis">Engine detail</a></nav>
-  </header>
+  <header class="top"><div class="gameheading">
+      <a class="homelink" href="{_e(home_url())}">{'&larr; About this sample' if player else '&larr; Back to your home page'}</a>
+      <h1>{_e(g['white'])} <span class="vs">vs</span> {_e(g['black'])}</h1>
+      <div class="gamemeta"><b class="result {outcome.lower()}">{outcome} · {_e(res.replace('-', '–'))}</b><span>{_e(coach.human_tc(g.get('time_control')))}</span>
+        <span>{_e(g['my_color'].capitalize())}</span><span>{len(analysis.get('moves') or []) or s['moves_reviewed']} moves · {s['moves_reviewed']} reviewed</span></div></div>
+    <div class="headeractions">{'' if player else sharing.BUTTON}<a class="storycta" href="{_e(story_url)}">&#9654; Watch Game Story</a></div></header>
+  <nav class="reviewnav" aria-label="Review sections"><a class="active" href="#workspace">Move by move</a><a href="#report">Thinking Report</a>
+    <a href="#analysis">Deep Analysis</a><span class="navnote">Post-game analysis</span></nav>
   {voice_off}
-  <section class="summary2" aria-label="Your coaching summary">
-    {ui.insight("recommendation", f['title'], why_first, tone="action", action=ui.disclose(T("Why? And how to practice it"),
-      (f"<p>{_e(why_rest)}</p>" if why_rest else "")
-      + f"<p class='habit'><b>{T('Practice habit')}:</b> {_e(f['habit'])}</p>"
-      + (f"<p class='k'>What went well</p><ul class='wl'>{well}</ul>" if well else "")
-      + f"<div class='stats'>{_stats_html(summ['stats'])}</div>"))}
-    <div class="side2">
-      <a class="u-btn go storylink" href="{_e(story_url)}">&#9654; {'His' if player else 'Your'} Game Story</a>
-      {f"<div class='dec'><p class='k'>Decisions that mattered</p><div class='chips'>{dec}</div></div>" if dec else ""}
-    </div>
-  </section>
-  {strip}
+  <section class="reviewtools" aria-label="The moments that mattered">
+    {f"<div class='dec'><p class='k'>Key moments</p><div class='chips'>{dec or mom}</div></div>" if (dec or mom) else "<span></span>"}
+    <a class="takeaway-link" href="#game-takeaway">Game takeaway <span aria-hidden="true">&darr;</span></a></section>
   <section class="ws" id="workspace" aria-label="The board and the selected position">
-    <div class="boardcol">
-      {f"<div class='moments'><span class='k'>Critical moments</span>{mom}</div>" if mom else ""}
+    <div class="boardcol board-panel"><div class="panelheading"><span>Position</span><a class="jumpmoves" href="#move-history">Moves &darr;</a></div>
       <div class="pl them"><span class="dotc {'b' if white else 'w'}"></span>{_e(them)}</div>
       <div class="boardwrap"><div class="evalbar" aria-hidden="true"><i></i><span></span></div>
         <svg class="board" viewBox="0 0 360 360" role="img" aria-label="Chess board"></svg></div>
@@ -382,25 +381,36 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
         <span class="mv" aria-live="polite"></span>
         <button type="button" data-go="next" aria-label="Next move">&#9654;</button><button type="button" data-go="last" aria-label="Last position">&#9197;</button>
         <button type="button" data-go="flip" aria-label="Flip the board">&#8645;</button></div>
-      <details class="cats"><summary>Arrows on the board</summary><div class="legend">{legend}</div>
+      <div class="overlay-presets" role="group" aria-label="What the arrows show"><button type="button" data-preset="recorded">Recorded</button>
+        <button type="button" data-preset="compare">Compare</button><button type="button" data-preset="engine">Engine</button></div>
+      <details class="cats"><summary>Customize overlays</summary><div class="legend">{legend}</div>
         <label class="cat all"><input type="checkbox" data-all> Show every recorded arrow (the board shows the most relevant few)</label>
         <p class="hint">Line style tells them apart as well as colour. Purple shows an engine variation you're exploring.</p></details>
     </div>
-    <div class="ctxcol">
-      <div class="ctxhead"><h2 class="cl"></h2><p class="cw"></p><div class="cb"></div></div>
-      <details class="ctx" open><summary>Coaching</summary><div class="c-coach"></div></details>
+    <div class="ctxcol analysis-panel">
+      <div class="ctxhead"><p class="eyebrow">SELECTED DECISION</p><h2 class="cl"></h2><p class="cw"></p><div class="cb"></div></div>
       <details class="ctx" open><summary>Recorded thinking</summary><div class="c-think"></div></details>
-      <details class="ctx"><summary>Engine analysis</summary><div class="c-engine"></div></details>
-      <details class="ctx" open><summary>Moves</summary><div class="c-moves"></div></details>
+      <details class="ctx" open><summary>Coaching insight</summary><div class="c-coach"></div></details>
+      <details class="ctx" open><summary>Engine comparison</summary><div class="c-engine"></div></details>
     </div>
+    <details class="ctx move-rail" id="move-history" open><summary>Move history</summary>
+      <div class="c-moves">{rail}<div class="move-col-head"><span>#</span><span>White</span><span>Black</span></div></div>
+      <p class="railhint">Select a reviewed move to see the position before the decision. Use &larr; / &rarr; to step through the game.</p></details>
   </section>
+  <section class="takeaway-panel" id="game-takeaway" aria-label="Your coaching summary"><div class="takeaway-copy"><p class="k">Game takeaway</p>
+      <p class="t">{_e(f['title'])}</p><p class="b">{_e(why_first)}</p>
+      {ui.disclose(T("Why? And how to practice it"), (f"<p>{_e(why_rest)}</p>" if why_rest else "")
+        + f"<p class='habit'><b>{T('Practice habit')}:</b> {_e(f['habit'])}</p>"
+        + (f"<p class='k'>What went well</p><ul class='wl'>{well}</ul>" if well else "")
+        + f"<div class='stats'>{_stats_html(summ['stats'])}</div>")}</div>
+    <div class="game-metrics">{metrics}</div></section>
 
   <section class="report" id="report"><h2>Thinking Report</h2>
-    <p class="sub">{T('Your thinking through this game, by subject.')} Each row opens its position on the board.</p>
+    <p class="sectiondesc">Review the patterns in {'his' if player else 'your'} decisions, then select any row to return to its position.</p>
     {T(thinking_report(report, analysis, decisions, white))}
   </section>
 
-  <section class="deep" id="analysis"><h2>Deep Analysis</h2>
+  <section class="deep" id="analysis"><h2>Deep Analysis</h2><p class="sectiondesc">Explore the evaluation, clocks, thinking time, and position-by-position evidence.</p>
     <details class="rs" open><summary><span class="rt">The game, move by move</span><span class="rv">win chance, clocks, think time</span></summary>
       <div class="rb chartbox">{chart}</div></details>
     <details class="rs"><summary><span class="rt">Time where it mattered</span><span class="rv">median think time</span></summary><div class="rb">{time_card(report, analysis) if analysis.get("moves") else ""}</div></details>
@@ -551,6 +561,57 @@ p.row { cursor:default; } .row b { color:var(--fg); } button.row:hover { backgro
 }
 @media (max-width:360px) { .nav .mv { display:none; } }
 @media (max-width:860px) { .theme-toggle { position:absolute !important; top:8px; right:10px; bottom:auto !important; } }
+
+/* ---- the three-part workspace (header tabs, board panel, selected decision, move history) ---- */
+
+
+html{scroll-padding-top:20px;} 
+.review{--radius:13px;width:100%;max-width:min(96vw,1900px);margin:auto;padding:22px 28px 54px;}
+header.top{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:0 0 18px;}
+.gameheading .homelink{font-size:13px;color:var(--muted);margin-bottom:5px;}
+header.top h1{font-size:clamp(24px,2.1vw,33px);letter-spacing:-.035em;line-height:1.15;font-weight:760;}
+header.top h1 .vs{color:var(--muted);font-size:.7em;font-weight:500;}
+.gamemeta{display:flex;align-items:center;flex-wrap:wrap;gap:8px 15px;font-size:13px;color:var(--fg2);margin-top:9px;}
+.gamemeta span+span:before{content:'·';margin-right:12px;color:#74746e;}.result{color:#8ac99c;font-weight:700;}
+.headeractions{display:flex;align-items:center;gap:14px;flex:none;}
+.storycta{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:9px;background:var(--c-action);color:#fff;text-decoration:none;font-weight:750;font-size:14px;}.storycta:hover{filter:brightness(1.12);}
+.reviewnav{display:flex;align-items:center;gap:25px;border-bottom:1px solid var(--line);margin-bottom:15px;}.reviewnav a{display:flex;align-items:center;min-height:39px;padding:0 2px 9px;color:var(--fg2);font-size:14px;font-weight:600;text-decoration:none;border-bottom:2px solid transparent;}.reviewnav a.active,.reviewnav a:hover{color:var(--accent);border-color:var(--accent);}.navnote{margin-left:auto;font-size:12px;color:var(--muted);padding-bottom:9px;}
+.takeaway-panel{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:center;gap:18px;background:var(--sec);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--radius);padding:15px 19px;margin-bottom:13px;}
+.takeaway-copy .k{margin:0 0 3px;color:var(--accent);font-size:10.5px;}.takeaway-copy .t{margin:0 0 4px;font-size:19px;font-weight:760;letter-spacing:-.02em;}.takeaway-copy .b{margin:0;font-size:13.5px;color:var(--fg2);}.takeaway-copy .u-more>summary{font-size:12px;padding:3px 0 0;}.takeaway-copy .u-more>div{font-size:13px;}.game-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}.game-metrics>div{border-left:1px solid var(--line);padding:3px 0 3px 16px;min-width:0;}.game-metrics b{display:block;font-size:25px;line-height:1.15;letter-spacing:-.04em;font-variant-numeric:tabular-nums;}.game-metrics span{font-size:12px;color:var(--fg2);display:block;line-height:1.35;margin-top:5px;}
+.reviewtools{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:0 0 13px;}.reviewtools .dec,.reviewtools .tsr{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}.reviewtools .dec .k,.strip-label{font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;margin:0 4px 0 0;}.reviewtools .chips{margin:0;}.mchip,.tsb{min-height:34px;border-radius:8px;padding:5px 9px;font-size:12px;}.mchip.on{border:1px solid var(--accent);background:#392b1f;}.mchip small{font-size:11px;}.tsb .tbadge{width:18px;height:18px;font-size:11px;}.tsb b{font-size:14px;}
+.ws{display:grid;grid-template-columns:minmax(0,min(36vw,650px,max(400px,calc(100svh - 250px)))) minmax(0,1fr) 225px;grid-template-areas:"board context moves";gap:14px;align-items:start;margin:0 0 28px;}
+.boardcol{grid-area:board;position:sticky;top:12px;display:grid;gap:8px;background:var(--sec);border:1px solid var(--line);border-radius:var(--radius);padding:12px;min-width:0;}.panelheading{display:flex;justify-content:space-between;align-items:center;color:var(--muted);text-transform:uppercase;font-size:11px;font-weight:700;letter-spacing:.065em;}.jumpmoves{display:none;color:var(--accent);text-transform:none;}.pl{font-size:13px;}.boardwrap{grid-template-columns:17px minmax(0,1fr);gap:6px;}.board{border-radius:5px;box-shadow:none;max-width:none;}.evalbar{border-radius:3px;}.evalbar span{font-size:11px;}.nav{gap:5px;}.nav button{min-width:34px;height:36px;border-radius:7px;font-size:13px;}.nav .mv{font-size:12px;}.cats{border-top:1px solid var(--line);padding-top:4px;}.cats summary{font-weight:650;min-height:30px;}.overlay-presets{display:flex;gap:5px;margin:4px 0 6px;}.overlay-presets button{border:1px solid var(--line);color:var(--fg2);background:var(--card);border-radius:7px;padding:6px 10px;font:600 12px system-ui;cursor:pointer;}.overlay-presets button.on{border-color:var(--accent);color:var(--accent);background:#392b1f;}.legend{gap:3px 10px;}.cat{font-size:11.5px;min-height:28px;gap:4px;}.cat input{accent-color:var(--accent);}.cat svg{width:20px;}.hint{font-size:11px;}
+.ctxcol{grid-area:context;display:flex!important;flex-direction:column;gap:10px;min-width:0;}.ctxhead{background:var(--sec);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;}.ctxhead .eyebrow{font-size:10.5px;letter-spacing:.1em;font-weight:700;color:var(--muted);margin:0 0 4px;}.ctxhead h2{font-size:26px;line-height:1.2;letter-spacing:-.025em;}.ctxhead .cw{font-size:14px;color:var(--fg2);margin:6px 0 0;font-variant-numeric:tabular-nums;}.ctxhead .cb{border-top:1px solid var(--line);padding-top:9px;margin-top:10px;gap:5px;}.ctxhead .cbr{font-size:12px;line-height:1.4;gap:5px;}.cbr span:last-child{color:var(--fg2);flex-basis:100%;padding-left:24px;}.cbr .tbadge{width:17px;height:17px;}
+.ctx{border-radius:var(--radius);background:var(--card);border:1px solid var(--line);min-width:0;}.ctx>summary{padding:12px 15px;min-height:42px;font-size:14px;display:flex;justify-content:space-between;}.ctx>summary:after{content:'+';color:var(--muted);font-size:17px;font-weight:500;}.ctx[open]>summary:after{content:'−';}.ctx>div{padding:0 15px 13px;font-size:13px;}.c-think .quote{background:#1d282f;border-left:2px solid #7194a5;padding:11px 12px;font-size:14px;line-height:1.5;color:#e1e6e6;margin:0 0 10px;border-radius:0 7px 7px 0;}.c-think p{margin:7px 0;}.tag{border-radius:6px;font-size:13px;font-weight:600;background:#1b1b1a;padding:3px 7px;}.c-think p:nth-of-type(2) .tag{border-color:#42714d;color:#a8dbb0;}.c-think p:nth-of-type(3) .tag{border-color:#865331;color:#ffc08b;}
+.c-coach .cl-line.why{border-color:var(--accent);color:var(--fg);font-size:14px;line-height:1.55;}.c-coach .u-more>summary{font-size:12.5px;}.c-coach .u-more>div{font-size:13px;}.cl-line.practice{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:9px 0 0;padding:0;border:none;background:none;}.cl-line.practice a{background:#e27930;color:#1a1108;text-decoration:none;border-radius:7px;padding:8px 12px;font-size:12px;font-weight:800;}.cl-line.practice .savepos{padding:7px 8px;border:1px solid var(--line);border-radius:7px;font-size:12px;color:var(--muted);opacity:.65;cursor:not-allowed;}.eline{padding:8px 10px;font-size:12.5px;background:#191918;}.eline b{display:block;line-height:1.5;overflow-wrap:anywhere;}.eline small{font-size:11px;}.c-engine>.cl-line{font-size:12px;}
+.move-rail{grid-area:moves;position:sticky;top:12px;align-self:start;}.move-rail>summary{font-size:13.5px;}.move-rail>div{padding:0 9px 8px;}.move-col-head{display:grid;grid-template-columns:29px 1fr 1fr;color:var(--muted);font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;padding:4px 3px 8px;border-bottom:1px solid var(--line);}.movelist{position:relative;grid-template-columns:29px 1fr 1fr;gap:2px;max-height:max(250px,calc(100svh - 345px))!important;overflow-y:auto;scrollbar-width:thin;}.movelist .no{font-size:11px;padding:5px 3px;}.movelist button{font-size:12px;min-height:29px;padding:4px 5px;gap:4px;}.movelist button.cur{color:#f6d1aa;background:#47301f;box-shadow:inset 0 0 0 1px #c37e42;}.movelist button .tbadge{width:15px;height:15px;margin:0;font-size:10px;}.railhint{margin:0;padding:8px 12px 12px;font-size:11px;color:var(--muted);border-top:1px solid var(--line);}
+.report,.deep{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;background:var(--sec);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin:20px 0;scroll-margin-top:15px;align-items:start;}.report>h2,.deep>h2,.report>.sectiondesc,.deep>.sectiondesc,.deep>details.rs:first-of-type{grid-column:1/-1;}.report>h2,.deep>h2{margin:0;font-size:23px;letter-spacing:-.025em;}.sectiondesc{margin:-7px 0 4px;color:var(--fg2);font-size:13px;}.report details.rs,.deep details.rs{margin:0;}.practice:not(.cl-line){margin-top:20px;}
+@media(min-width:1480px){.ctxcol>details.ctx{grid-column:auto;grid-row:auto;}.ctxcol>.ctxhead{grid-column:auto;}}
+@media(max-width:1240px){.ws{grid-template-columns:minmax(0,43%) minmax(0,1fr);grid-template-areas:"board context" "moves context";}.boardcol,.move-rail{position:static;}.jumpmoves{display:block;}.movelist{max-height:330px!important;}.review{padding:18px 20px 40px;}}
+@media(max-width:860px){.review{padding:14px 12px 32px;}header.top{align-items:start;flex-direction:column;gap:10px;}.headeractions{width:100%;justify-content:space-between;flex-wrap:wrap;}.gamemeta{gap:5px 10px;}.gamemeta span+span:before{margin-right:7px;}.reviewnav{gap:18px;overflow-x:auto;white-space:nowrap;}.reviewnav a{font-size:13px;}.navnote{display:none;}.takeaway-panel{grid-template-columns:1fr;padding:13px 14px;gap:10px;}.game-metrics>div{padding:4px 8px;border-left:0;border-top:1px solid var(--line);}.game-metrics b{font-size:22px;}.game-metrics span{font-size:11px;}.reviewtools{gap:8px;}.reviewtools .dec,.reviewtools .tsr{gap:5px;}.reviewtools .tsb span{display:inline-grid;}.reviewtools .tsb span:not(.tbadge){display:inline;font-size:11px;}.ws{grid-template-columns:minmax(0,1fr);grid-template-areas:"board" "context" "moves";gap:10px;}.board-panel{width:100%;max-width:620px;justify-self:center;padding:9px;}.board{max-width:none;margin:0;}.nav button{flex:0 0 36px;height:42px;}.nav .mv{display:block;}.cats{padding-bottom:0;}.cat{min-height:32px;}.report,.deep{grid-template-columns:1fr;padding:13px;}.move-rail{width:100%;}.movelist button{min-height:44px;font-size:14px;}.move-col-head{font-size:12px;}.railhint{font-size:12px;}.move-rail>summary{min-height:44px;}}
+@media(max-width:360px){.nav button{flex-basis:30px;min-width:0;}.nav .mv{font-size:11px;}.reviewnav{gap:12px;}.reviewnav a{font-size:12px;}}
+
+
+.review{padding-top:17px;}
+header.top{margin-bottom:9px;}.gameheading .homelink{font-size:12px;margin-bottom:2px;}header.top h1{font-size:clamp(22px,1.7vw,29px);}.gamemeta{margin-top:5px;}.reviewnav{margin-bottom:10px;}.reviewnav a{min-height:34px;padding-bottom:6px;}.navnote{padding-bottom:6px;}
+.reviewtools{padding-bottom:9px;}.takeaway-link{font-size:12px;color:var(--accent);font-weight:650;text-decoration:none;}.takeaway-link:hover{text-decoration:underline;}
+.ws{grid-template-columns:minmax(0,min(37vw,650px,max(400px,calc(100svh - 295px)))) minmax(0,1fr) 229px;gap:12px;}
+.boardcol{gap:5px;padding:10px;}.panelheading{font-size:10px;}.pl{font-size:12px;}.boardwrap{gap:5px;}.nav button{height:36px;}.cats summary{min-height:26px;}.legend{gap:0 8px;}.cat{min-height:25px;}.overlay-presets{margin:2px 0 3px;}.hint{margin:3px 0 0;}
+.ctxhead{padding:13px 15px;}.ctxhead h2{font-size:26px;}.ctxhead .cb{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px;padding-top:8px;}.ctxhead .cbr{background:var(--card);border:1px solid var(--line);padding:4px 7px;border-radius:6px;align-items:center;font-size:11.5px;}.ctxhead .cbr span:last-child{display:none;}.ctxhead .cbr .tbadge{width:16px;height:16px;}
+.ctx>summary{padding:10px 14px;min-height:38px;}.ctx>div{padding:0 14px 10px;}.c-think .quote{font-size:13.5px;padding:9px 11px;margin-bottom:8px;}.c-think p{margin:4px 0;}.tag{padding:2px 6px;}.c-coach .cl-line.why{font-size:14px;}.c-engine>.cl-line{margin-bottom:4px;}
+.railfilters{display:grid;gap:5px;margin:0 0 10px;}.railfilters .tsb{display:flex;justify-content:flex-start;min-height:30px;padding:4px 7px;font-size:11px;gap:5px;}.railfilters .tsb b{font-size:12px;}.railfilters .tsb .tbadge{width:15px;height:15px;font-size:9px;}.move-rail>div{padding:0 9px 7px;}.movelist{max-height:max(260px,calc(100svh - 400px))!important;}
+.takeaway-panel{scroll-margin-top:15px;margin:0 0 20px;}
+@media(max-width:1240px){.ws{grid-template-columns:minmax(0,43%) minmax(0,1fr);}.movelist{max-height:330px!important;}}
+@media(max-width:860px){.review{padding-top:10px;}header.top{gap:7px;margin-bottom:6px;}.gameheading .homelink{min-height:24px;}.headeractions .storycta{min-height:37px;font-size:12px;padding:0 11px;}.reviewnav{margin-bottom:7px;gap:17px;}.reviewnav a{min-height:33px;font-size:12px;}.reviewtools{gap:5px;}.reviewtools .dec{gap:5px;}.reviewtools .dec .k{width:100%;font-size:10px;}.takeaway-link{font-size:11px;}.ws{grid-template-columns:minmax(0,1fr);}.boardcol{padding:9px;}.boardcol .nav button{height:40px;}.cat{min-height:32px;}.railfilters{display:flex;flex-wrap:wrap;}.railfilters .tsb span:not(.tbadge){display:inline;}.move-rail>summary{min-height:44px;}.takeaway-panel{margin-bottom:13px;}.game-metrics>div{padding-top:7px;}}
+
+
+ .ctxcol{align-items:stretch!important;} .ctxcol > *{width:100%;min-width:0;}.c-coach .cl-line,.c-think .quote{max-width:72ch;}.overlay-presets{display:flex;margin:0;}.cats{padding-top:0;}.cats summary{min-height:30px;} .cats:not([open]){border-top:0;}.board-panel .overlay-presets:before{content:"Overlays";color:var(--muted);align-self:center;font-size:11px;font-weight:650;margin-right:4px;}.board-panel .overlay-presets button{min-height:33px;}.railfilters .tsb span:not(.tbadge){display:inline;}
+@media(max-width:860px){.board-panel .overlay-presets button{min-height:40px;}.cats summary{min-height:40px;}.board-panel .overlay-presets:before{font-size:10px;}}
+
+.result.loss{color:#f08f86;}.result.draw,.result.unfinished{color:var(--fg2);}
+.headeractions .sharebtn,.headeractions button{min-height:44px;}
+.takeaway-copy .habit{margin:8px 0;}.review .note{margin:0 0 12px;}
+@media(min-width:3000px){.review{zoom:1.3;max-width:min(calc(96vw / 1.3),1900px);}}
 """
 
 JS = """
@@ -663,7 +724,7 @@ JS = """
   function go(p, cats) {
     st.v = null; st.pos = Math.max(0, Math.min(D.fens.length - 1, p));
     if (cats) { const on = cats.split(','); D.cats.forEach(c => st.cats[c.key] = on.includes(c.key));
-      document.querySelectorAll('[data-cat]').forEach(i => i.checked = st.cats[i.dataset.cat]); }
+      document.querySelectorAll('[data-cat]').forEach(i => i.checked = st.cats[i.dataset.cat]); presets(); }
     history.replaceState(null, '', '#pos-' + st.pos); render();
   }
   function step(k) {
@@ -675,7 +736,15 @@ JS = """
     const g = b.dataset.go;
     if (g === 'flip') { st.flip = !st.flip; render(); } else if (g === 'prev') step(-1); else if (g === 'next') step(1);
     else if (g === 'first') go(0); else go(D.fens.length - 1); });
-  document.querySelectorAll('[data-cat]').forEach(i => i.onchange = () => { st.cats[i.dataset.cat] = i.checked; render(); });
+  const PRE = { recorded: ['cand', 'idea'], compare: ['cand', 'idea', 'best', 'reply'], engine: ['best', 'reply', 'threat'] };
+  function presets() { const on = D.cats.filter(c => st.cats[c.key]).map(c => c.key).sort().join();
+    document.querySelectorAll('[data-preset]').forEach(b => { const hit = PRE[b.dataset.preset].slice().sort().join() === on;
+      b.classList.toggle('on', hit); b.setAttribute('aria-pressed', hit); }); }
+  document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => { D.cats.forEach(c => st.cats[c.key] = PRE[b.dataset.preset].includes(c.key));
+    document.querySelectorAll('[data-cat]').forEach(i => i.checked = st.cats[i.dataset.cat]); presets(); render(); });
+  presets();
+  document.querySelectorAll('.reviewnav a').forEach(a => a.addEventListener('click', () => document.querySelectorAll('.reviewnav a').forEach(x => x.classList.toggle('active', x === a))));
+  document.querySelectorAll('[data-cat]').forEach(i => i.onchange = () => { st.cats[i.dataset.cat] = i.checked; presets(); render(); });
   document.querySelector('[data-all]').onchange = (e) => { st.all = e.target.checked; render(); };
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-pos]'); if (!b) return;
     go(+b.dataset.pos, b.dataset.cats);

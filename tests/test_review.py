@@ -98,5 +98,5 @@ def test_someone_elses_game_is_in_the_third_person():
         "He drew Nf3, and the move he chose didn't answer it. His moves held; he was right."
     report, analysis, game = _report()
     page = review.render(report, analysis, None, game=game, player="IM Some Player")
-    assert "His Game Story" in page and "he played white" in page and "Your focus" not in page
+    assert "Watch Game Story" in page and "Review the patterns in his decisions" in page and "Your focus" not in page
     assert '"third":true' in page
