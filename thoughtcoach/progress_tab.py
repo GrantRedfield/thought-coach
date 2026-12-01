@@ -208,8 +208,9 @@ def style_trail(games: list[dict], rows: list[dict] | None = None) -> str:
     band = (f"<i class='pmband' style='left:{mx0:.1f}%;top:{my0:.1f}%;width:{mx1 - mx0:.1f}%;height:{my1 - my0:.1f}%' "
             f"title='Where masters sit, pooled'><span>Masters</span></i>")
     pts = [_xy(t["breadth"], t["their_first"]) for t in trail]
-    line = (f"<svg viewBox='0 0 100 100' preserveAspectRatio='none' aria-hidden='true'><polyline points='"
-            + " ".join(f"{x:.1f},{y:.1f}" for x, y in pts) + "'/></svg>")
+    line = ("<svg viewBox='0 0 100 100' preserveAspectRatio='none' aria-hidden='true'>"
+            + "".join(f"<line x1='{a[0]:.1f}' y1='{a[1]:.1f}' x2='{b[0]:.1f}' y2='{b[1]:.1f}' style='stroke-opacity:{0.25 + 0.65 * (i + 1) / max(1, len(pts) - 1):.2f}'/>"
+                      for i, (a, b) in enumerate(zip(pts, pts[1:]))) + "</svg>")
     dots = []
     for i, (t, (x, y)) in enumerate(zip(trail, pts)):
         r = by_row.get(t["id"]) or {}
@@ -237,7 +238,7 @@ def style_trail(games: list[dict], rows: list[dict] | None = None) -> str:
     n = sum(style.counts(g["report"])["breadth"][1] for g in games if g["id"] in {t["id"] for t in trail})
     usual_key = "<span><i class='k usual'></i>your usual</span>" if usual else ""
     return (f"<section class='pmapw'><h2>Your style map over time <small>beta</small></h2>"
-            f"<div class='pmap' role='img' aria-label='Your last {len(trail)} games on the thinking-style map'>"
+            f"<div class='pmap' style='--cx:{cx:.1f}%;--cy:{cy:.1f}%' role='img' aria-label='Your last {len(trail)} games on the thinking-style map'>"
             f"{quads}<i class='pml v' style='left:{cx:.1f}%'></i><i class='pml h' style='top:{cy:.1f}%'></i>{band}{line}{usual}{''.join(dots)}</div>"
             f"<p class='pmaxis'><span>Focused</span><span>how wide you look</span><span>Explorer</span></p>"
             f"<p class='pmkey'><span><i class='k latest'></i>latest game</span><span><i class='k'></i>earlier games, oldest faintest</span>"
@@ -424,19 +425,29 @@ CSS = """
 .pcols { display:grid; grid-template-columns:minmax(0, 1.2fr) minmax(0, 1fr); gap:0 28px; align-items:start; }
 .pcols.one { grid-template-columns:minmax(0, 1fr); } @media (max-width:860px) { .pcols { grid-template-columns:minmax(0, 1fr); } }
 .pmapw h2 small { font-size:12px; font-weight:600; color:var(--muted); letter-spacing:.04em; }
-.pmap { position:relative; aspect-ratio:5 / 3; max-width:620px; border-radius:14px; overflow:hidden; background:var(--card); border:1px solid var(--line); }
-.pmap .pmq { position:absolute; font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--qc); padding:8px 10px; }
+.pmap { position:relative; aspect-ratio:5 / 3; max-width:620px; border-radius:18px; overflow:hidden; border:1.5px solid color-mix(in srgb, var(--fg) 22%, transparent);
+  box-shadow:0 20px 50px #0009, inset 0 0 60px #0006;
+  background:linear-gradient(to right, color-mix(in srgb, #339af0 24%, #141413) 0 var(--cx, 50%), color-mix(in srgb, #20c997 22%, #141413) var(--cx, 50%) 100%) top / 100% var(--cy, 50%) no-repeat,
+    linear-gradient(to right, color-mix(in srgb, #e64980 22%, #141413) 0 var(--cx, 50%), color-mix(in srgb, #fd7e14 26%, #141413) var(--cx, 50%) 100%) bottom / 100% calc(100% - var(--cy, 50%)) no-repeat; }
+.pmap::before, .pmap::after { position:absolute; left:var(--cx, 50%); transform:translateX(-50%); z-index:1; padding:2px 8px; border-radius:999px; background:#0009;
+  font-size:11.5px; font-weight:600; color:#f0efecd0; white-space:nowrap; pointer-events:none; }
+.pmap::before { content:"\\2191  their idea first"; top:8px; } .pmap::after { content:"\\2193  your move first"; bottom:8px; }
+.pmap .pmq { position:absolute; z-index:2; font-size:13px; font-weight:900; letter-spacing:.07em; text-transform:uppercase; color:color-mix(in srgb, var(--qc) 70%, #fff); padding:10px 12px; text-shadow:0 1px 2px #000a; }
 .pmap .pmq.gu { left:0; top:0; } .pmap .pmq.sv { right:0; top:0; } .pmap .pmq.hu { left:0; bottom:0; } .pmap .pmq.cr { right:0; bottom:0; }
-.pmap .pml { position:absolute; border:0 dashed var(--line); } .pmap .pml.v { top:0; bottom:0; border-left-width:2px; }
-.pmap .pml.h { left:0; right:0; border-top-width:2px; }
-.pmap .pmband { position:absolute; border-radius:10px; border:1px dashed var(--muted); background:color-mix(in srgb, var(--fg) 5%, transparent);
-  display:grid; place-items:center; } .pmap .pmband span { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
-.pmap svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
-.pmap polyline { fill:none; stroke:var(--fg2); stroke-width:1.5; stroke-opacity:.45; vector-effect:non-scaling-stroke; stroke-linejoin:round; }
-.pmap .pmd { position:absolute; width:10px; height:10px; border-radius:50%; background:var(--fg2); transform:translate(-50%, -50%); }
-.pmap .pmd:hover, .pmap .pmd:focus-visible { outline:2px solid var(--fg); outline-offset:2px; opacity:1 !important; }
-.pmap .pmd.latest { width:16px; height:16px; background:var(--c-action); box-shadow:0 0 0 3px var(--card); }
-.pmap .pmu { position:absolute; width:30px; height:30px; border-radius:50%; border:2px solid var(--fg); transform:translate(-50%, -50%); pointer-events:none; }
+.pmap .pml { position:absolute; border:0 dashed #ffffff73; } .pmap .pml.v { top:0; bottom:0; border-left-width:1.5px; }
+.pmap .pml.h { left:0; right:0; border-top-width:1.5px; }
+.pmap .pmband { position:absolute; border-radius:10px; border:1.5px solid #ffffffb0; background:#3a3a40b8; display:grid; place-items:center; }
+.pmap .pmband span, .pmap .pmu::after, .pmap .pmd::after { font-style:normal; } .pmap .pmband span { font-size:11.5px; font-weight:800; color:#fff; text-transform:uppercase; letter-spacing:.07em; }
+.pmap svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:2; }
+.pmap line { stroke:#fff; stroke-width:2.5; vector-effect:non-scaling-stroke; stroke-linecap:round; }
+.pmap .pmd { position:absolute; z-index:3; width:13px; height:13px; border-radius:50%; background:#fff; box-shadow:0 0 0 3px #141413; transform:translate(-50%, -50%); transition:transform .12s; }
+.pmap .pmd:hover, .pmap .pmd:focus-visible { outline:2px solid #fff; outline-offset:3px; opacity:1 !important; transform:translate(-50%, -50%) scale(1.35); }
+.pmap .pmd.latest { width:22px; height:22px; background:var(--c-action); box-shadow:0 0 0 4px #141413, 0 0 22px 6px color-mix(in srgb, var(--c-action) 70%, transparent); }
+.pmap .pmd.latest::after { content:"latest"; position:absolute; left:50%; top:calc(100% + 6px); transform:translateX(-50%); padding:1px 8px; border-radius:999px; background:var(--c-action);
+  color:#fff; font-size:11.5px; font-weight:800; white-space:nowrap; }
+.pmap .pmu { position:absolute; z-index:3; width:38px; height:38px; border-radius:50%; border:3px solid #fff; background:#ffffff26; box-shadow:0 0 0 2px #141413; transform:translate(-50%, -50%); pointer-events:none; }
+.pmap .pmu::after { content:"your usual"; position:absolute; left:50%; bottom:calc(100% + 6px); transform:translateX(-50%); padding:1px 8px; border-radius:999px; background:#fff; color:#141413;
+  font-size:11.5px; font-weight:800; white-space:nowrap; }
 .pmaxis { display:flex; justify-content:space-between; max-width:620px; margin:6px 0 0; font-size:12px; color:var(--muted); }
 .pmkey { display:flex; flex-wrap:wrap; gap:4px 16px; margin:8px 0 0; font-size:12.5px; color:var(--fg2); }
 .pmkey .k { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--fg2); opacity:.6; margin-right:6px; }
