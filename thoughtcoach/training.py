@@ -35,7 +35,7 @@ VERSION = 1
 MIN_LOSS = 0.05  # the move cost at least this much win chance
 PER_GAME = 6  # positions kept per game (story moments first, then by kind)
 SCORE_NODES = 300_000
-THREAT = 0.15  # a threat this big is worth asking about in any exercise (as the master puzzles)
+THREAT = 0.15  # a threat this big is worth asking about in any exercise (as the master moments)
 
 # kind -> (the puzzle mode that trains it, the skill it belongs to (habits.MEASURE key), the question asked)
 KINDS = {
@@ -175,7 +175,7 @@ def _shown(score: chess.engine.PovScore, color: chess.Color) -> str:
 
 
 def score(positions: list[dict], engine_path: str, nodes: int = SCORE_NODES) -> list[dict]:
-    """Every legal move scored, best first, with its line (as the master puzzles), and the opponent's moves
+    """Every legal move scored, best first, with its line (as the master moments), and the opponent's moves
     (for reading the solver's arrows), so any answer can be judged without an engine."""
     import chess.engine
 

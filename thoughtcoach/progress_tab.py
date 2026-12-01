@@ -15,7 +15,7 @@ import calendar
 import html
 import re
 
-from . import bayes, habits, style, ui
+from . import bayes, depth, habits, style, ui
 from .fmt import game_url
 
 RECENT = 5  # the last few games, against the ones before
@@ -110,17 +110,46 @@ def _question_card(t: dict) -> str:
         need = ui.MIN_LIMITED
         meter = (f"<div class='pqm' role='img' aria-label='{min(na, need)} of the {need} positions a trend needs'>"
                  f"<i style='width:{min(1.0, na / need):.0%}'></i></div><p class='pqd'>{min(na, need)} of {need} positions for a trend</p>")
-        return (f"<div class='pq wait'><p class='pqt'><span>{_e(t['title'])}</span><span class='u-trend neutral'>{badge}</span></p>"
+        body = body.replace("</p>", f"<span class='u-trend neutral'>{badge}</span></p>", 1).replace("<p class='pqv off'>", "<p class='pqv off'><b>").replace("<span class='u-trend", "</b><span class='u-trend", 1)
+        return (f"<div class='pq wait'><p class='pqt'><span>{_e(t['title'])}</span></p>"
                 f"{body}{meter}<p class='pqs'>{_e(t['label'].capitalize())}: {have}; {why}.</p></div>")
     spark = ui.spark(t["rolling"], tone, w=280, h=72, label=f"{t['label']}, rate over a rolling {RECENT} games")
     diff = round(ka / na * 100) - round(kb / nb * 100)  # the two figures as shown, so the sum on the card adds up
     moved = "no change" if diff == 0 else f"{'+' if diff > 0 else '−'}{abs(diff)} point{'s' * (abs(diff) != 1)}"
-    more = ui.disclose("View evidence", f"<p>{_e(t['label'].capitalize())}: {ka} of {na} in {last}, {kb} of {nb} in the games before. "
+    more = ui.disclose(f"{ka} of {na} positions in {last} · view evidence", f"<p>{_e(t['label'].capitalize())}: {ka} of {na} in {last}, {kb} of {nb} in the games before. "
                                          f"The line is the rate over a rolling {RECENT} games.</p>"
                        + ui.evidence(min(na, nb), f'positions in {last}' if na <= nb else 'positions in the games before'))
-    return (f"<div class='pq'><p class='pqt'><span>{_e(t['title'])}</span><span class='u-trend {tone}'>{badge}</span></p>"
-            f"<p class='pqv'>{ka / na:.0%}</p><p class='pqd'>Previously {kb / nb:.0%} · {moved}</p>{spark}"
-            f"<p class='pqs'>{_e(words)}</p><p class='pqn'>{ka} of {na} positions in {last}</p>{more}</div>")
+    return (f"<div class='pq'><p class='pqt'><span>{_e(t['title'])}</span></p>"
+            f"<p class='pqv'><b>{ka / na:.0%}</b><span class='u-trend {tone}'>{badge}</span></p><p class='pqd'>Previously {kb / nb:.0%} · {moved}</p>{spark}"
+            f"<p class='pqs'>{_e(words)}</p>{more}</div>")
+
+
+def depth_trend(games: list[dict]) -> str:
+    """Depth of your lines over your games: the share of your candidates you took a move further, as the four questions are shown."""
+    if len(games) < 2:
+        return ""
+    per = [depth.counts(g["report"]) for g in games]
+    if not sum(n for _, n in per):
+        return ""
+    (ka, na), (kb, nb) = _sum(per[-RECENT:]), _sum(per[:-RECENT])
+    rolling = []
+    for i in range(len(per)):
+        k, n = _sum(per[max(0, i - RECENT + 1): i + 1])
+        rolling.append(k / n if n >= 4 else None)
+    enough = min(na, nb) >= ui.MIN_LIMITED
+    p = bayes.prob_greater_prior(ka, na, kb, nb, bayes.sceptic((ka + kb) / (na + nb))) if enough else None
+    if p is not None and (ka * nb == kb * na or (p > 0.5) != (ka * nb > kb * na)):
+        p = 0.5
+    t = {"key": "follow", "title": "How far do I take my lines?", "label": "candidates you took a move further", "recent": (ka, na),
+         "before": (kb, nb), "p": p, "limited": min(na, nb) < ui.MIN_STRONG, "games": len(per[-RECENT:]), "rolling": rolling}
+    card = _question_card(t).replace("u-trend good", "u-trend neutral").replace("u-trend bad", "u-trend neutral").replace("u-trend caution", "u-trend neutral")
+    card = card.replace("▲ Improving", "▲ Deeper lately").replace("▲ Promising trend", "▲ Deeper lately").replace("▼ Recent decline", "▼ Shorter lately")
+    return ("<section class='pdepth'><h2>Depth of your lines</h2><p class='cap'>Of the candidates you record, the share you take a move "
+            "further: their reply, or your next move. Only legal lines count. This describes how you search; in the masters' games "
+            f"deeper lines did not go wrong less often, so more is not better by itself.</p><div class='pqgrid one'>{card}"
+            f"<div class='pq note'><p class='pqt'><span>Next to strong players</span></p><p class='pqd'>Their average is {depth.CENTRE:.0%}; "
+            f"most sit between {depth.MASTER_RANGE[0]:.0%} and {depth.MASTER_RANGE[1]:.0%}.</p><p class='pqs'>Everyone goes deeper on a long "
+            "think than a quick move, so a game of hard positions reads deeper. Your review shows the longest line at each decision.</p></div></div></section>")
 
 
 def questions(games: list[dict]) -> str:
@@ -264,6 +293,10 @@ def style_trail(games: list[dict], rows: list[dict] | None = None) -> str:
 # two poles, where most masters sit, and you with the likely range. (key, title, what is counted, low pole, high
 # pole, what the low pole means, what the high pole means.) Behaviour, not ability: neither end is better.
 FINGERPRINT = [
+    ("follow", "How far you take a line", "the share of your recorded candidates that you took a move further: their reply, or your next move",
+     "Intuitive", "Calculating",
+     "You mostly judge a candidate by its first move: the line isn't taken further in your recorded thinking. Fast and natural; the reply that refutes it can go unseen.",
+     "You take your candidates further: their reply, then your next move. Players who record more candidates tend to do this more, so it goes with how wide you look."),
     ("breadth", "How wide you look", "the share of your decisions with 3 or more candidate moves drawn",
      "Focused", "Explorer",
      "On most decisions you draw one or two candidate moves and choose. It saves time; the cost can be a better move you never drew.",
@@ -272,8 +305,12 @@ FINGERPRINT = [
      "Your move first", "Their idea first",
      "Your first arrows are usually your own ideas. Their reply gets checked afterwards, or not at all.",
      "You usually draw what your opponent wants before any move of your own."),
+    ("tempo", "How fast you decide", "the share of your decisions made in under 10 seconds, outside time trouble",
+     "Deliberate", "Quick",
+     "Few of your moves are played quickly: you take time over most decisions. More gets checked; the clock pays for it.",
+     "Many of your moves are played within a few seconds. It keeps your clock healthy; a hard position can go by without a real look."),
     ("talk", "How you talk it through", "the share of your spoken sentences that are lines, of lines and verdicts together",
-     "Judge", "Calculator",
+     "Verdicts", "Lines",
      "When you talk, it is mostly verdicts: “this looks better for me”. Quick to say; it can skip the concrete line.",
      "When you talk, it is mostly lines: “if he takes, I take, then…”. Concrete; it can lose the bigger picture."),
 ]
@@ -302,9 +339,9 @@ def fingerprint(games: list[dict]) -> str:
         need = style.MIN_SENTENCES if key == "talk" else style.MIN_MOVES
         if not p or p["n"] < need or p["games"] < style.MIN_GAMES:
             continue
-        c = style.TALK_CENTRE if key == "talk" else style.CENTRE[key]
-        top = 0.8 if key == "breadth" else 1.0
-        band = style.MASTER_RANGE.get(key)
+        c = style.TALK_CENTRE if key == "talk" else depth.CENTRE if key == "follow" else style.TEMPO_CENTRE if key == "tempo" else style.CENTRE[key]
+        top = 0.8 if key in ("breadth", "follow", "tempo") else 1.0
+        band = depth.MASTER_RANGE if key == "follow" else style.TEMPO_RANGE if key == "tempo" else style.MASTER_RANGE.get(key)
         names[key] = p.get("label")
         mine_pct, c_pct = round(p["mean"] * 100), round(c * 100)
         band_html = ""
@@ -320,7 +357,7 @@ def fingerprint(games: list[dict]) -> str:
             f"<i class='fpi' style='left:{i0:.1f}%;width:{max(1.0, i1 - i0):.1f}%'></i>"
             f"<i class='fpd' style='left:{_fp_x(p['mean'], c, top):.1f}%'><span>You {mine_pct}%</span></i></div></div>")
         for side, word, text in (("lo", lo_w, lo_t), ("hi", hi_w, hi_t)):
-            you = " · you" if p.get("label") == word else ""
+            you = " · you" if {"Calculator": "Lines", "Judge": "Verdicts"}.get(p.get("label"), p.get("label")) == word else ""  # the talk strip's own words
             info.append(f"<p class='fpx' data-k='{key}-{side}' hidden><b>{_e(word)}{you}</b>{_e(text)} "
                         f"<small>Measured as {_e(counted)}: yours is {mine_pct}% over {p['games']} games; "
                         f"the masters' average is {c_pct}%.</small></p>")
@@ -423,15 +460,15 @@ CSS = """
 .pfocus .peyebrow { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--fg2); font-weight:600; }
 .pfocus .fbadge { font-size:12.5px; padding:3px 11px; } .pfocus .fbar { font-size:13.5px; max-width:640px; }
 .pfocus .ftext { margin:10px 0 0; font-size:14.5px; color:var(--fg2); }
-.pqgrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap:14px; }
-.pq { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px 20px 16px; display:flex; flex-direction:column; gap:4px; min-width:0; transition:border-color .15s; }
+.pqgrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap:14px; }\n.pqgrid.one { grid-template-columns:minmax(0, 340px) minmax(0, 1fr); } .pq.note { background:none; } @media (max-width:700px) { .pqgrid.one { grid-template-columns:1fr; } }
+.pq { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 18px 12px; display:flex; flex-direction:column; gap:3px; min-width:0; transition:border-color .15s; }
 .pq:hover { border-color:var(--line2, #505050); }
-.pq .pqt { display:flex; flex-direction:column-reverse; gap:10px; align-items:flex-start; margin:0 0 10px; font-size:16px; line-height:1.3; color:var(--fg); font-weight:600; }
-.pq .u-trend { white-space:nowrap; flex:none; } .pq .pqv { margin:0; font-size:36px; font-weight:800; line-height:1; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+.pq .pqt { margin:0 0 6px; font-size:15.5px; line-height:1.3; color:var(--fg); font-weight:600; }
+.pq .u-trend { white-space:nowrap; flex:none; } .pq .pqv { margin:0; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }\n.pq .pqv b { font-size:34px; font-weight:800; line-height:1; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
 .pq .pqv.off { color:var(--fg2); } .pq .pqd { margin:2px 0 0; font-size:13.5px; color:var(--fg2); font-variant-numeric:tabular-nums; }
-.pq .u-spark { height:72px; margin:10px 0 8px; } .pq .pqs { margin:0; font-size:14px; color:var(--fg); line-height:1.4; }
-.pq .pqn { margin:2px 0 0; font-size:12.5px; color:var(--muted); } .pq .u-more { margin-top:auto; padding-top:8px; } .pq .u-more p { font-size:13px; color:var(--fg2); margin:4px 0; }
-.pq .pqm { height:8px; border-radius:4px; background:color-mix(in srgb, var(--fg) 10%, transparent); margin:14px 0 2px; overflow:hidden; }
+.pq .u-spark { height:52px; margin:6px 0 6px; } .pq .pqs { margin:0; font-size:14px; color:var(--fg); line-height:1.4; }
+.pq .u-more { margin-top:auto; padding-top:2px; } .pq .u-more > summary { font-size:12.5px; font-weight:500; color:var(--fg2); } .pq .u-more p { font-size:13px; color:var(--fg2); margin:4px 0; }
+.pq .pqm { height:8px; border-radius:4px; background:color-mix(in srgb, var(--fg) 10%, transparent); margin:10px 0 2px; overflow:hidden; }
 .pq .pqm i { display:block; height:100%; border-radius:4px; background:var(--c-neutral, #868e96); } .pq.wait .pqs { margin-top:10px; font-size:13.5px; color:var(--fg2); }
 .pcols { display:grid; grid-template-columns:minmax(0, 1.2fr) minmax(0, 1fr); gap:0 28px; align-items:start; }
 .pcols.one { grid-template-columns:minmax(0, 1fr); } @media (max-width:860px) { .pcols { grid-template-columns:minmax(0, 1fr); } }
@@ -459,7 +496,7 @@ CSS = """
 .pmap .pmu { position:absolute; z-index:3; width:38px; height:38px; border-radius:50%; border:3px solid #fff; background:#ffffff26; box-shadow:0 0 0 2px #141413; transform:translate(-50%, -50%); pointer-events:none; }
 .pmap .pmu::after { content:"your usual"; position:absolute; left:50%; bottom:calc(100% + 6px); transform:translateX(-50%); padding:1px 8px; border-radius:999px; background:#fff; color:#141413;
   font-size:11.5px; font-weight:800; white-space:nowrap; }
-.pmaxis { display:flex; justify-content:space-between; max-width:620px; margin:6px 0 0; font-size:12px; color:var(--muted); }
+.pmaxis { display:flex; justify-content:space-between; max-width:620px; margin:6px 0 0; font-size:12px; color:var(--muted); } .pmap { box-shadow:none; }
 .pmkey { display:flex; flex-wrap:wrap; gap:4px 16px; margin:8px 0 0; font-size:12.5px; color:var(--fg2); }
 .pmkey .k { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--fg2); opacity:.6; margin-right:6px; }
 .pmkey .k.latest { background:var(--c-action); opacity:1; } .pmkey .k.usual { background:none; border:2px solid var(--fg); opacity:1; }

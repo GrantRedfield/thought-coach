@@ -100,3 +100,16 @@ def test_someone_elses_game_is_in_the_third_person():
     page = review.render(report, analysis, None, game=game, player="IM Some Player")
     assert "Watch Game Story" in page and "Review the patterns in his decisions" in page and "Your focus" not in page
     assert '"third":true' in page
+
+
+def test_a_game_with_little_recorded_thinking_says_so_at_the_top():
+    report, analysis, game = _report()
+    report["summary"]["moves_reviewed"], report["summary"]["moves_with_thoughts"] = 24, 3
+    page = review.render(report, analysis, None, game=game)
+    assert "Only 3 of your 24 reviewed moves had an arrow or words behind them" in page and "How to show your thinking" in page
+    report["summary"]["moves_with_thoughts"] = 0
+    assert "No arrows or words came through this game" in review.render(report, analysis, None, game=game)
+    report["summary"]["moves_with_thoughts"] = 20
+    assert "note thin'" not in review.render(report, analysis, None, game=game)   # enough was recorded: no notice
+    report["summary"]["moves_with_thoughts"] = 0
+    assert "note thin'" not in review.render(report, analysis, None, game=game, player="IM Some Player")   # never on someone else's shared review

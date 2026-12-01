@@ -1620,7 +1620,7 @@ def render(story: dict, player: str | None = None) -> str:
     tries = [p for p in (story.get("tries") or [])]
     back = urllib.parse.quote(game_url(story["id"], story=True), safe="/")
     cat = PUZZLES_FOR.get(f.get("key"))
-    more = (f"<a class='u-btn' href='/puzzles/#{cat[0]}/1'>Master puzzles: {cat[1]}</a>" if cat else "")
+    more = (f"<a class='u-btn' href='/puzzles/#{cat[0]}/1'>Master moments: {cat[1]}</a>" if cat else "")
     if player:
         practice = ""
     elif tries:

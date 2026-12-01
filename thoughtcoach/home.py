@@ -133,6 +133,23 @@ def _games_chart(rows: list[dict]) -> str:
             "<span class='muted'>taller bars are better · click a bar to open that game</span></p>")
 
 
+def recent_row(rows: list[dict]) -> str:
+    """Home, under the three cards: your last few games, each a tap from its story, beside your accuracy game by game.
+    Both are things the other tabs hold in full; here they are a glance, and the way in."""
+    if len(rows) < 2:
+        return ""
+    letter = {"won": "W", "lost": "L", "draw": "D"}
+    games = "".join(
+        f"<a class='hgm {r['outcome']}' href='{_e(game_url(r['id'], story=True))}'><span class='res'>{letter[r['outcome']]}</span>"
+        f"<span class='who'><b>{_e(r['opp'])}</b><small>{_e(r['date'] or '')} · {_e(human_tc(r['tc']))}</small></span>"
+        f"<span class='num'>{acc(r['acc']) if r.get('acc') is not None else '–'}</span><span class='go'>&#9654; Story</span></a>"
+        for r in reversed(rows[-4:]))
+    return ("<div class='hrow'><section class='card hgames'><p class='k'>Recent games</p>"
+            f"<div class='rgs'>{games}</div><span class='links'><a href='#games' data-open-tab='games'>All {len(rows)} games</a></span></section>"
+            "<section class='card hchart'><p class='k'>Your accuracy, game by game</p>"
+            f"{_games_chart(rows)}<span class='links'><a href='#form' data-open-tab='form'>See your progress</a></span></section></div>")
+
+
 # ---------------------------------------------------------------- the latest game
 
 
@@ -432,7 +449,7 @@ def focus_lead(items: list[dict], story: dict | None) -> str:
         return ""
     cat = story_mod.PUZZLES_FOR.get(cur.get("key"))
     go = ("<p class='pfgo'><a class='u-btn go' href='/training/'>Practice this focus</a>"
-          + (f"<a class='u-btn' href='/puzzles/#{cat[0]}/1'>Master puzzles: {cat[1]}</a>" if cat else "") + ""
+          + (f"<a class='u-btn' href='/puzzles/#{cat[0]}/1'>Master moments: {cat[1]}</a>" if cat else "") + ""
           "<a class='u-btn' href='#games' data-open-tab='games' data-game-speed='slow'>The games behind it</a></p>")
     return f"<section class='pfocus'><h2>Is your focus working?</h2>{body}{go}</section>"
 
@@ -561,7 +578,7 @@ def progress_tab(rows: list[dict], srows: list[dict], slow: list[dict], sprof: d
     # what you see first is the pictures: the four questions' trends, then every game as a column; the focus and the
     # small print about which games count come after them
     glance = chart.replace("<section class='chart'>", "<section class='chart pglance'><h2>Game by game</h2>", 1)
-    return (head + progress.questions(slow) + glance + note + focus_lead(items, latest_story) + benchmarks.section(slow)[0]
+    return (head + progress.questions(slow) + glance + note + focus_lead(items, latest_story) + progress.depth_trend(slow) + benchmarks.section(slow)[0]
             + clock_use(slow) + miles
             + fold("Rating, accuracy and results", form(srows, sprof))
             + fold("Your best game as a template", noticed.best_game(slow, srows))
@@ -749,7 +766,7 @@ def library(rows: list[dict], loaded: list[dict], stories: dict[str, dict], stat
     insight = f"It came down to one move: {s['decided_by']}" if s.get("decided_by") else (beats[0]["title"] if beats else "")
     # the shape of your recent games at a glance: one bar a game, as tall as its accuracy, coloured by result
     recent = rows[-24:]
-    W_, H_ = 14, 120
+    W_, H_ = 14, 84
     bars = ""
     for i, r in enumerate(recent):
         hgt = max(6, (r.get("acc") or 0.5) * H_)
@@ -814,14 +831,14 @@ def training_panel(slow: list[dict], latest_story: dict | None, syn: dict | None
     lib = ("<div class='cards'>"
            + tile("/training/", "Due for review", "<span data-train-due>Your review queue</span>", "Positions you have tried before, back when they are due.")
            + tile("/puzzles/#mine/1", "My Mistakes", "Positions from your own games", "Where your thinking slipped, on the board again.")
-           + (tile(f"/puzzles/#{fcat[0]}/1", "Master puzzles for your focus", fcat[1], "Positions from master games that train this one habit.") if fcat else
-              tile("/puzzles/", "Master Puzzles", "Think first, then compare", "Draw their idea and your candidates, then see what a master considered."))
+           + (tile(f"/puzzles/#{fcat[0]}/1", "Master moments for your focus", fcat[1], "Positions from master games that train this one habit.") if fcat else
+              tile("/puzzles/", "Master Moments", "Think first, then compare", "Draw their idea and your candidates, then see what a master considered."))
            + "</div>")
     flex = ""
     if syn and syn.get("best"):
         flex = (f"<section class='card tr-flex' style='border-left:5px solid {STYLE_COLOR[syn['best']]}'><p class='k'>A different approach to practice</p>"
                 f"<h3>{_e(syn['try'])}</h3><p class='b'>{_e(syn['text'])} An early pattern, worth trying on a few positions.</p>"
-                "<span class='links'><a href='/puzzles/'>Try it on a master puzzle</a><a href='#profile' data-open-tab='profile'>Why this?</a></span></section>")
+                "<span class='links'><a href='/puzzles/'>Try it on a master moment</a><a href='#profile' data-open-tab='profile'>Why this?</a></span></section>")
     own = practice.section(slow, focus.get("key")) if slow else ""
     own = (f"<section class='profile'><details class='fold big'><summary>Positions from your own games, as questions</summary>{own}</details></section>" if own else "")
     return ("<h1 class='ph'>Training</h1><p class='ps'>Practice what your own games say you need. Finishing exercises is not the "
@@ -841,7 +858,7 @@ def discoveries_panel(found: list[dict], slow: list[dict], parts: dict, note: st
     if focus.get("title"):
         practice = (f"<div class='card'><p class='k'>Your current focus</p><h3>{_e(focus['title'])}</h3><p class='b'>{_e(focus.get('habit') or '')}</p>"
                     "<span class='links'><a href='/training/'>Today's session</a>"
-                    + (f"<a href='/puzzles/#{cat[0]}/1'>Master puzzles: {cat[1]}</a>" if cat else "")
+                    + (f"<a href='/puzzles/#{cat[0]}/1'>Master moments: {cat[1]}</a>" if cat else "")
                     + "<a href='#form' data-open-tab='form'>Is it changing?</a></span></div>")
     top = (sec("What may be costing you?", "patterns where your decisions go wrong more often", "".join(observation(f, evidence=True) for f in cost))
            + sec("How do you work?", "habits in how you record and decide: neither good nor bad by themselves", "".join(observation(f, evidence=True) for f in how))
@@ -870,7 +887,7 @@ def discoveries_panel(found: list[dict], slow: list[dict], parts: dict, note: st
 EMPTY = {"form": ("Your progress starts with your first rapid game", "It is measured on rapid and classical games (10+0 or slower)."),
          "profile": ("Your Thinking Profile starts with your first rapid game", "It is built from the arrows you draw and the order you draw them in."),
          "games": ("No games yet", "Play on lichess with the extension on: the review arrives about five minutes after the game."),
-         "training": ("Training starts with your first review", "Until then, master puzzles are ready."),
+         "training": ("Training starts with your first review", "Until then, master moments are ready."),
          "discoveries": ("Nothing to discover yet", "Patterns appear after a handful of recorded rapid games.")}
 
 
@@ -886,7 +903,7 @@ def render(loaded: list[dict], prof: dict | None, stories: dict[str, dict], stat
 <h1>Discover how you think</h1><p class="headline">Play a game on lichess with the extension on: about five
 minutes after it ends, its story shows up here. Draw an arrow for each move you consider and think out
 loud: the more the review sees, the more it can tell you.</p><div class="cta"><a class="btn play" href="https://lichess.org/">Record your first game</a>
-<a class="btn ghost" href="/puzzles/">Try a Master Puzzle</a>
+<a class="btn ghost" href="/puzzles/">Try a Master Moment</a>
 <a class="btn ghost" href="/sample/">Explore a sample review</a></div></div></section>{f"<div class='grid'>{waiting}</div>" if waiting else ''}"""
         return _panels([("home", first)] + [(k, f"<div class='pempty'><b>{t}</b>{b}</div>") for k, (t, b) in EMPTY.items()])
     last = rows[-1]
@@ -915,7 +932,7 @@ loud: the more the review sees, the more it can tell you.</p><div class="cta"><a
     home_panel = (f"<div class='adapt' data-latest='{_e(last['id'])}'>"
                   f"<div data-state='unread'>{hero(last, latest_story, avg, rows[:-1])}</div>"
                   f"<div data-state='reviewed' hidden>{train_hero(last, latest_story)}</div></div>"
-                  + (f"<div class='cards lead3'>{trio}</div>" if trio else "")
+                  + (f"<div class='cards lead3'>{trio}</div>" if trio else "") + recent_row(rows)
                   + (since_visit(slow, srows, items, latest_story) if slow else "") + donate.card(len(rows)))
     tabs = [("home", home_panel),
             ("form", progress_tab(rows, srows, slow, sprof, latest_story, items, note)),
@@ -926,25 +943,38 @@ loud: the more the review sees, the more it can tell you.</p><div class="cta"><a
     return _panels([(k, body) for k, body in tabs if body])
 
 
-CSS = """/* A module: one analytical section on a slightly raised surface, its cards one step above that. */
+CSS = """/* Home's second row: recent games beside the accuracy chart. */
+.hrow { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.5fr); gap:16px; margin-top:16px; align-items:stretch; }
+.hrow .card { display:flex; flex-direction:column; gap:8px; margin:0 !important; } .hrow .links { margin-top:auto; }
+.rgs { display:grid; gap:2px; } .hgm { display:grid; grid-template-columns:30px minmax(0, 1fr) auto auto; gap:12px; align-items:center; padding:3px 10px; border-radius:10px;
+  border:1px solid transparent; color:var(--fg); text-decoration:none; min-height:40px; }
+.hgm:hover, .hgm:focus-visible { border-color:var(--line2, #505050); background:color-mix(in srgb, var(--fg) 4%, transparent); outline:none; }
+.hgm .res { width:28px; height:28px; border-radius:8px; display:grid; place-items:center; font-weight:800; font-size:13.5px; background:color-mix(in srgb, var(--c-neutral) 26%, transparent); }
+.hgm.won .res { background:color-mix(in srgb, #2f9e44 34%, transparent); color:#8ce99a; } .hgm.lost .res { background:color-mix(in srgb, #e5534b 30%, transparent); color:#ffa8a8; }
+.hgm .who b { display:block; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .hgm .who small { color:var(--muted); font-size:12.5px; }
+.hgm .num { font-weight:700; font-variant-numeric:tabular-nums; font-size:15px; } .hgm .go { color:var(--c-action); font-weight:700; font-size:13.5px; white-space:nowrap; }
+.hchart .chartwrap { border:0; padding:6px 0 0 46px; background:none; } .hchart svg.games { height:clamp(120px, 16vh, 150px); } .hchart .legend, .hchart .xl { display:none; }
+.hgm .who small { display:inline; margin-left:8px; } .hgm .who b { display:inline; }
+@media (max-width:900px) { .hrow { grid-template-columns:1fr; } .hgm .go { display:none; } }
+/* A module: one analytical section on a slightly raised surface, its cards one step above that. */
 .panel[data-panel='form'] > section:not(.profile), .panel[data-panel='discoveries'] > .dmod {
-  background:var(--sec, #191918); border:1px solid var(--line); border-radius:20px; padding:22px 24px 24px; margin:0 0 20px; }
+  background:var(--sec, #191918); border:1px solid var(--line); border-radius:16px; padding:16px 20px 18px; margin:0 0 16px; }
 .panel[data-panel='form'] > section:not(.profile) > h2, .dmod > h2 { margin:0 0 4px !important; font-size:22px; line-height:1.2; letter-spacing:-.01em; }
-.panel[data-panel='form'] > section:not(.profile) > .cap { margin:0 0 16px; font-size:14.5px; color:var(--fg2); max-width:80ch; }
+.panel[data-panel='form'] > section:not(.profile) > .cap { margin:0 0 12px; font-size:14px; color:var(--fg2); max-width:none; }
 .panel[data-panel='form'] > .ps, .panel[data-panel='form'] > .pquestions, .panel[data-panel='form'] > .pglance { grid-column:1 / -1; }
 .panel[data-panel='form'] > section.profile { margin:0 0 12px; }
 @media (max-width:640px) { .panel[data-panel='form'] > section:not(.profile), .panel[data-panel='discoveries'] > .dmod { padding:16px 14px 18px; border-radius:16px; margin-bottom:14px; } }
 a.card { transition:border-color .15s, transform .15s; } a.card:hover { border-color:var(--line2, #505050); }
 .dsum { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap:12px; margin:6px 0 4px; }
-.dsum-t { padding:16px 18px; border-radius:16px; border:1px solid var(--line); border-top:4px solid var(--tc);
+.dsum-t { padding:11px 16px; border-radius:14px; border:1px solid var(--line); border-top:4px solid var(--tc);
   background:linear-gradient(180deg, color-mix(in srgb, var(--tc) 16%, transparent), transparent 70%), var(--card); display:grid; gap:2px; }
-.dsum-t b { font-size:clamp(30px, 3vw, 44px); line-height:1; color:var(--tc); font-variant-numeric:tabular-nums; } .dsum-t span { font-size:14px; color:var(--fg2); }
+.dsum-t b { font-size:30px; line-height:1; color:var(--tc); font-variant-numeric:tabular-nums; } .dsum-t span { font-size:14px; color:var(--fg2); }
 @media (max-width:640px) { .dsum { grid-template-columns:1fr 1fr; } }
 [data-panel='discoveries'] .cards > :only-child { grid-column:1 / -1; max-width:none; }
 section.card.lib-top { display:grid !important; grid-template-columns:minmax(0, 1fr) minmax(280px, 520px); gap:28px; align-items:center;
   background:radial-gradient(100% 160% at 0% 0%, color-mix(in srgb, var(--c-action) 22%, transparent), transparent 60%), var(--card) !important; }
-.lib-vis svg { display:block; width:100%; height:120px; } .lib-vis rect.won { fill:#2f9e44; } .lib-vis rect.lost { fill:#e5534b; } .lib-vis rect.draw { fill:#868e96; }
-.lib-vis a:hover rect { filter:brightness(1.3); } .lv-t { display:flex; gap:28px; margin:0 0 10px; } .lv-t b { display:block; font-size:28px; line-height:1.1; font-variant-numeric:tabular-nums; }
+.lib-vis svg { display:block; width:100%; height:84px; } .lib-vis rect.won { fill:#2f9e44; } .lib-vis rect.lost { fill:#e5534b; } .lib-vis rect.draw { fill:#868e96; }
+.lib-vis a:hover rect { filter:brightness(1.3); } .lv-t { display:flex; gap:24px; margin:0 0 8px; } .lv-t b { display:block; font-size:24px; line-height:1.1; font-variant-numeric:tabular-nums; }
 .lv-t b i { font-style:normal; font-size:14px; color:var(--muted); margin:0 6px 0 2px; } .lv-t small, .lv-c { font-size:13px; color:var(--muted); } .lv-c { margin:8px 0 0; }
 @media (max-width:900px) { section.card.lib-top { grid-template-columns:1fr; } }
 """ + ".pglance { margin-bottom:14px; } .pglance h2 { margin:0 0 4px; } " + bayes.RANGE_CSS + metrics.CSS + benchmarks.CSS + mental.CSS + practice.CSS + splits.CSS + donate.CSS + order.CSS + progress.CSS + noticed.CSS + thinking.CSS + """
@@ -1051,15 +1081,15 @@ section h2 { font-size:19px; color:var(--fg); margin:30px 0 8px; font-weight:700
 
 /* the latest game */
 .hero { --glow:#f59331; position:relative; overflow:hidden; display:grid; grid-template-columns:minmax(0, 1.35fr) minmax(0, 1fr);
-  gap:28px; padding:30px 32px; border-radius:22px; border:1px solid var(--line);
+  gap:24px; padding:14px 20px; border-radius:18px; border:1px solid var(--line); align-items:center;
   background:radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--glow) 34%, transparent) 0%, transparent 55%),
              radial-gradient(90% 120% at 100% 100%, color-mix(in srgb, var(--glow) 16%, transparent) 0%, transparent 60%), var(--card); }
 .hero.won { --glow:#3fa95c; } .hero.lost { --glow:#e0703a; } .hero.draw { --glow:#8a8fa0; }
 .hero.empty { grid-template-columns:1fr; }
 .hero .eyebrow { margin:0 0 10px; color:var(--fg2); font-size:12.5px; text-transform:uppercase; letter-spacing:.08em; }
-.hero h1 { font-size:clamp(30px, 4.4vw, 50px); line-height:1.05; margin:0 0 12px; letter-spacing:-.02em; }
+.hero h1 { font-size:clamp(26px, 2.3vw, 36px); line-height:1.08; margin:0 0 8px; letter-spacing:-.02em; }
 .hero h1 .verdict { color:var(--glow); }
-.hero .headline { font-size:clamp(19px, 2vw, 24px); font-weight:650; margin:0 0 6px; color:var(--fg); max-width:38ch; }
+.hero .headline { font-size:clamp(17px, 1.3vw, 20px); font-weight:650; margin:0 0 6px; color:var(--fg); max-width:60ch; }
 .hero .detail { margin:0 0 12px; color:var(--fg2); font-size:15px; max-width:56ch; }
 .hcurve { margin:6px 0 14px; } .hcurve span { display:block; font-size:12px; color:var(--muted); margin-top:2px; }
 .spark { width:100%; height:56px; display:block; } .spark.big { height:90px; }
@@ -1097,9 +1127,9 @@ figure.hfig { margin:0; } .hfig .brd svg { width:100%; max-width:360px; height:a
 .spark.big .ln { stroke-dasharray:1; animation:draw 1.6s ease-out .4s both; }
 
 /* the latest game, story first: the board plays the story; the numbers are a small strip at the side */
-.hero.story-first { grid-template-columns:minmax(0, 1fr) minmax(0, 1.05fr); align-items:center; gap:34px; padding:28px 32px; }
+.hero.story-first { grid-template-columns:minmax(0, 1fr) minmax(0, 1.05fr); align-items:center; gap:26px; padding:14px 20px; }
 .hstage { display:flex; justify-content:center; }
-.hplay { position:relative; display:block; width:100%; max-width:440px; border-radius:14px; }
+.hplay { position:relative; display:block; width:100%; max-width:min(320px, 36vh); border-radius:12px; }
 .hplay .brd svg { width:100%; height:auto; display:block; border-radius:12px; box-shadow:0 22px 50px -20px rgba(0,0,0,.7);
   transition:filter .2s, transform .2s; }
 .hplay:hover .brd svg { filter:brightness(.8); transform:scale(1.01); }
@@ -1108,7 +1138,7 @@ figure.hfig { margin:0; } .hfig .brd svg { width:100%; max-width:360px; height:a
   box-shadow:0 10px 40px -6px var(--glow); animation:pulse 2.6s ease-in-out 1.4s infinite; transition:transform .2s; }
 .hplay:hover .pbtn { transform:scale(1.08); }
 .story-first h1 { margin-bottom:10px; } .story-first .headline { margin-bottom:22px; }
-.btn.play.big { font-size:19px; padding:16px 30px; border-radius:14px; margin:0 0 14px; }
+.btn.play.big { font-size:17px; padding:12px 24px; border-radius:12px; margin:0 0 10px; }
 .story-first .cta .btn { font-size:14px; padding:9px 16px; font-weight:600; }
 .hfocus { margin:16px 0 0; font-size:15px; font-weight:650; }
 .hfocus span { display:inline-block; margin-right:10px; padding:2px 9px; border-radius:20px; font-size:11.5px; font-weight:700;
@@ -1158,7 +1188,8 @@ svg.trend { width:100%; height:30px; margin-top:4px; } .trend polyline { fill:no
 
 /* every game */
 .chart { } .chartwrap { position:relative; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 16px 6px 54px; }
-svg.games { width:100%; height:clamp(180px, 30vh, 300px); display:block; }
+svg.games { width:100%; height:clamp(140px, 20vh, 210px); display:block; }
+@media (max-height:840px) { .panel[data-panel='form'] > .ps { margin-bottom:10px; } .panel[data-panel='form'] > section:not(.profile) { padding-top:12px; padding-bottom:14px; margin-bottom:12px; } }
 .chartwrap .plot { position:relative; } .chartwrap .yl { position:absolute; left:-46px; width:40px; text-align:right; transform:translateY(-50%); font-size:12.5px; color:var(--fg2); font-variant-numeric:tabular-nums; pointer-events:none; }
 .chartwrap .xl { display:flex; justify-content:space-between; margin:6px 0 4px; font-size:12px; color:var(--muted); }
 svg.games line, svg.games polyline { vector-effect:non-scaling-stroke; } .games .ax { fill:var(--muted); font-size:11px; }
@@ -1268,6 +1299,13 @@ JS = """
   // Since your last visit: this browser remembers when you were last here; the page lists when each rapid game was
   // played. New games since then show the summary; a week or more away without one gets one nudge, then silence.
   // A first visit gets the last 7 days. The summary stays for the rest of this browser session.
+  // a Home card is one target: anywhere on it goes where its link goes (its own links and buttons still do their own thing)
+  document.querySelectorAll('.cards.lead3 > .card:not(a), .hrow > .card').forEach((c) => {
+    const go = c.querySelector('a[data-open-tab]'); if (!go) return;
+    c.dataset.cardGo = go.dataset.openTab; c.tabIndex = 0; c.setAttribute('role', 'link'); c.setAttribute('aria-label', go.textContent.trim());
+    c.addEventListener('click', (e) => { if (e.target.closest('a, button, summary, details, input, svg.games')) return; go.click(); });
+    c.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === c) go.click(); });
+  });
   document.querySelectorAll('[data-open-tab]').forEach(a => a.addEventListener('click', (e) => {
     e.preventDefault(); open(a.dataset.openTab, true); scrollTo(0, 0);
     const want = {}; if (a.dataset.gameStyle) want.style = a.dataset.gameStyle; if (a.dataset.gameRes) want.res = a.dataset.gameRes;
@@ -1355,7 +1393,7 @@ JS = """
       banner.innerHTML = `<div class="rv"><span class="dot"></span><div><b>Your game${f.opp ? ' vs ' + esc(f.opp) : ''} is being reviewed.</b>`
         + `<small>${st} Your Game Story opens here when it's ready.</small>${ask}</div>`
         + `<a class="u-btn go" href="/live?u=${u}&g=${a.game_id}">Watch it come together</a>`
-        + `<a class="u-btn" href="/puzzles/">A master puzzle while you wait</a></div>`;
+        + `<a class="u-btn" href="/puzzles/">A master moment while you wait</a></div>`;
       banner.hidden = false;
     }).catch(() => {});
   }
@@ -1383,23 +1421,23 @@ CSS += """
 .hero .btn.big { max-width:100%; box-sizing:border-box; white-space:normal; text-align:center; justify-content:center; }
 details.fold.big > summary { text-transform:none !important; letter-spacing:0 !important; font-size:15px !important; font-weight:600; color:var(--fg) !important; min-height:36px; }
 .dq { margin:30px 0 0 !important; font-size:clamp(22px, 1.8vw, 28px) !important; } .dmod > .dq { margin:0 0 14px !important; font-size:22px !important; } .dq small { display:block; font-size:15px; font-weight:500; color:var(--fg2); }
-.dq + .cards { margin-top:12px; } .dq + .cards > .card:only-child { max-width:920px; }
+.dq + .cards { margin-top:12px; }
 .ckgrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap:12px; }
 .ck { display:grid; gap:3px; align-content:start; padding:14px 16px; border-radius:14px; background:var(--card); border:1px solid var(--line); }
 .ck .l { font-size:13.5px; color:var(--fg2); } .ck b { font-size:26px; font-variant-numeric:tabular-nums; line-height:1.1; } .ck small { font-size:12.5px; color:var(--muted); }
 .ckread { margin:12px 0 0; font-size:15.5px; }
 .pfgo { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 0; }
 /* big screens: wider rows, larger numbers, and the map and charts allowed to use the room */
-@media (min-width:1500px) { .hplay { max-width:min(560px, calc(46vh / var(--z, 1))); } .hero { gap:40px; padding:32px 40px; } }
+@media (min-width:861px) { .hero.story-first { grid-template-columns:minmax(200px, min(300px, 34vh)) minmax(0, 1fr); } .hplay { max-width:none; } }
 @media (min-width:1200px) {
-  .gmain { grid-template-columns:42px minmax(0, 1fr) 130px 110px 90px; gap:18px; padding:14px 20px; min-height:68px; } .gmain .who b { font-size:17px; } .gmain small { font-size:13.5px; }
-  .gmain .num b { font-size:18px; } .gmain .res { width:36px; height:36px; font-size:16px; } .gst { font-size:13px; padding:4px 12px; } .gstory { font-size:15.5px; padding:0 22px; }
+  .gmain { grid-template-columns:38px minmax(0, 1fr) 130px 110px 90px; gap:16px; padding:8px 18px; min-height:58px; } .gmain .who b { font-size:16px; } .gmain small { font-size:13px; }
+  .gmain .num b { font-size:17px; } .gmain .res { width:32px; height:32px; font-size:15px; } .gst { font-size:13px; padding:4px 12px; } .gstory { font-size:15.5px; padding:0 22px; }
   .lib-top h3 { font-size:clamp(24px, 1.9vw, 30px); } .lib-bar input[type=search], .lib-f > summary { font-size:16px; }
-  .card.tr-lead { gap:32px; padding:30px 32px; } .card.tr-lead h3 { font-size:clamp(28px, 2.2vw, 38px); } .card.tr-lead .u-ring { --s:168px !important; }
+  .card.tr-lead { gap:24px; padding:20px 24px; } .card.tr-lead h3 { font-size:clamp(22px, 1.6vw, 28px); } .card.tr-lead .u-ring { --s:120px !important; }
   .pmap { max-width:none !important; } .pmap .pmq { font-size:14px !important; } .pmaxis, .pmkey, .pms { font-size:15px !important; }
   .pfp .fpt { font-size:14.5px !important; } .pfp .fpw { font-size:18px !important; } .pfp .fpd span { font-size:14px !important; } .fpinfo p { font-size:15.5px !important; } .fpinfo small { font-size:13.5px !important; }
-  .pfocus .fcard { padding:26px 28px; } .pfocus .fbar { font-size:15.5px !important; max-width:980px !important; } .pfocus .ftext { font-size:16.5px !important; } .pfocus .peyebrow { font-size:14px !important; }
-  .pfocus .ftop b { font-size:clamp(24px, 1.9vw, 30px) !important; } .pfocus .fbadge { font-size:14px !important; }
+  .pfocus .fcard { padding:16px 20px; } .pfocus .fbar { font-size:15.5px !important; max-width:980px !important; } .pfocus .ftext { font-size:16.5px !important; } .pfocus .peyebrow { font-size:14px !important; }
+  .pfocus .ftop b { font-size:clamp(20px, 1.4vw, 24px) !important; } .pfocus .fbadge { font-size:14px !important; }
   .pqgrid { gap:16px; } .hero .headline { font-size:clamp(20px, 1.5vw, 25px); } .tprog { font-size:17px; } .lateststory b { font-size:21px; } .lateststory small { font-size:15px; }
   .since .sr b { font-size:17px; } .since .sr .s, .since .sr .l { font-size:14px; }
   section h2 { font-size:22px; } .cap { font-size:14.5px; }

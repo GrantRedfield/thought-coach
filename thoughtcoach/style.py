@@ -70,6 +70,41 @@ def place(prof: dict | None, report: dict) -> dict | None:
             "games": max(prof[ax]["games"] for ax in AXES)}
 
 
+# Tempo: the share of your decisions made in under QUICK_S seconds. Among seven strong players (6,300 decisions with
+# recorded candidates, December 2026) it is a steady habit: one half of a player's games predicts the other at r = 0.90,
+# and 0.73 with ten games a side. It goes against breadth across players (r = -0.70: those who decide fast record fewer
+# candidates), so it is a strip beside your style, not a third axis of the map. It measures speed and says nothing more.
+QUICK_S = 10
+TEMPO_CENTRE = 0.34            # the masters' average, each counted once
+TEMPO_RANGE = (0.27, 0.42)     # where the middle five of seven sit
+TEMPO = ("Quick", "Deliberate")
+# The two ends of the depth strip (depth.py): "Calculating" when you take your candidates further than strong players
+# typically do (their reply, your next move), "Intuitive" when you mostly judge a candidate by its first move. A strip
+# on the fingerprint, never part of the style's name: across players it goes with breadth (r = 0.92), so in the name it
+# would repeat what the style already says.
+DEPTH_WORDS = ("Calculating", "Intuitive")
+
+
+def tempo_counts(report: dict) -> tuple[int, int]:
+    """(decisions made in under QUICK_S seconds, decisions timed) for one game: recorded decisions outside time trouble."""
+    tt = (report.get("thresholds") or {}).get("time_trouble", 30)
+    k = n = 0
+    for m in report.get("moves", []):
+        if not m.get("order") or m.get("skipped") or (m.get("clock_before") is not None and m["clock_before"] < tt):
+            continue
+        t = m.get("own_time_s") if m.get("own_time_s") is not None else m.get("time_spent_pgn")
+        if t is None:
+            continue
+        k, n = k + (t < QUICK_S), n + 1
+    return k, n
+
+
+def modifier(prof: dict | None) -> str | None:
+    """Your end of the depth strip, 'Calculating' or 'Intuitive', once it has clearly settled on one side of the
+    masters' average, else None (also None for games reviewed before depth was recorded). Not used in the style's name."""
+    return ((prof or {}).get("follow") or {}).get("label")
+
+
 def counts(report: dict) -> dict[str, tuple[int, int]]:
     """(k, n) per axis for one game."""
     tt = (report.get("thresholds") or {}).get("time_trouble", 30)
@@ -99,6 +134,28 @@ def profile(games: list[dict]) -> dict[str, dict]:
         if n >= MIN_MOVES and used >= MIN_GAMES:
             label = hi_name if lo > CENTRE[ax] else lo_name if hi < CENTRE[ax] else None
         out[ax] = {"mean": round(mean, 3), "lo": round(lo, 3), "hi": round(hi, 3), "n": n, "games": used, "label": label}
+    # tempo: how often you decide quickly (a strip of its own; the word in front of your style comes from depth, below)
+    per = [tempo_counts(g["report"]) for g in games]
+    k, n = sum(x[0] for x in per), sum(x[1] for x in per)
+    used = sum(1 for x in per if x[1])
+    if n:
+        mean, lo, hi = _posterior(k, n, TEMPO_CENTRE)
+        label = None
+        if n >= MIN_MOVES and used >= MIN_GAMES:
+            label = TEMPO[0] if lo > TEMPO_CENTRE else TEMPO[1] if hi < TEMPO_CENTRE else None
+        out["tempo"] = {"mean": round(mean, 3), "lo": round(lo, 3), "hi": round(hi, 3), "n": n, "games": used, "label": label}
+    # follow-through: not an axis of the map (it goes with breadth across players), but a tendency of its own (depth.py)
+    from . import depth
+
+    per = [depth.counts(g["report"]) for g in games]
+    k, n = sum(x[0] for x in per), sum(x[1] for x in per)
+    used = sum(1 for x in per if x[1])
+    if n:
+        mean, lo, hi = _posterior(k, n, depth.CENTRE)
+        label = None
+        if n >= MIN_MOVES and used >= MIN_GAMES:
+            label = DEPTH_WORDS[0] if lo > depth.CENTRE else DEPTH_WORDS[1] if hi < depth.CENTRE else None
+        out["follow"] = {"mean": round(mean, 3), "lo": round(lo, 3), "hi": round(hi, 3), "n": n, "games": used, "label": label}
     return out
 
 

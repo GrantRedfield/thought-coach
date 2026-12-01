@@ -2,7 +2,7 @@
 
 Five destinations, each answering one question: Home (what next?), Progress (am I deciding better?), Thinking Profile
 (how do I think, and when does it work?), Games (what happened?), Training (what do I practice?). Everything else
-(master puzzles, discoveries, learning, research, the account) is secondary and stays out of their way.
+(master moments, discoveries, learning, research, the account) is secondary and stays out of their way.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ def _link(href: str, icon: str, label: str, attrs: str = "") -> str:
 def frame(main: str, owner: str | None, share_button: str = "", guide: str = "/questions") -> str:
     """The page body around `main` (the destinations' panels)."""
     primary = "".join(_tab(k, label) for k, label, _ in PRIMARY)
-    second = (_link("/puzzles/", "puzzles", "Master Puzzles") + _tab("discoveries", "Discoveries", "sub")
+    second = (_link("/puzzles/", "puzzles", "Master Moments") + _tab("discoveries", "Discoveries", "sub")
               + _link("/learn", "learn", "Learn") + _link("/research", "research", "Research"))
     account = ((f"<p class='swho' title='Signed in'>{_e(owner)}</p>" + _link("/start", "settings", "Settings")
                 + (f"<span class='sshare'>{share_button}</span>" if share_button else "")
@@ -62,7 +62,7 @@ def frame(main: str, owner: str | None, share_button: str = "", guide: str = "/q
             f"<nav class='snav second' aria-label='More'>{second}</nav><div class='sfoot'>{account}</div></aside>")
     bottom = ("<nav class='bbar' role='tablist' aria-label='Main'>" + "".join(_tab(k, short) for k, _, short in PRIMARY) + "</nav>")
     menu = (f"<details class='mmenu'><summary aria-label='More'>{ICON['more']}</summary><div class='mm'>"
-            f"<a href='https://lichess.org/'>Play on Lichess</a><a href='/puzzles/'>Master Puzzles</a>"
+            f"<a href='https://lichess.org/'>Play on Lichess</a><a href='/puzzles/'>Master Moments</a>"
             f"<button type='button' data-open-tab='discoveries'>Discoveries</button><a href='{_e(guide)}'>Learn</a><a href='/research'>Research</a>"
             + ("<button type='button' data-share-proxy>Sharing</button>" if owner and share_button else "")
             + (f"<a href='/start'>Settings</a><a href='/feedback'>Help and feedback</a><a href='/api/logout'>Sign out ({_e(owner)})</a>" if owner else "")
@@ -77,7 +77,7 @@ CSS = """
 body { padding:0 !important; } .app { display:grid; grid-template-columns:232px minmax(0, 1fr); min-height:100vh; }
 .app.narrow { grid-template-columns:68px minmax(0, 1fr); }
 /* the content area is fluid: it grows with the window (and when the sidebar folds) up to 1560px, with 24-48px margins */
-.main { padding:28px clamp(24px, 2.6vw, 48px) 64px; min-width:0; } .main > .wrap, .main .panel { max-width:min(1560px, 100%); margin:0 auto; }
+.main { padding:22px clamp(20px, 2.2vw, 40px) 56px; min-width:0; } .main > .wrap, .main .panel { max-width:min(1720px, 100%); margin:0 auto; }
 :root[data-theme='dark'] { --muted:#a3a299; }
 .side { background:var(--side, #171716); position:sticky; top:0; align-self:start; height:100vh; display:flex; flex-direction:column; gap:6px; padding:16px 12px;
   border-right:1px solid var(--line); background:color-mix(in srgb, var(--card) 70%, var(--bg)); overflow-y:auto; box-sizing:border-box; }
@@ -119,7 +119,8 @@ body { padding:0 !important; } .app { display:grid; grid-template-columns:232px 
 /* ---- the shared look: headings that lead, cards that group, labels you can read */
 .ph { margin:0 0 4px; font-size:clamp(26px, 3.4vw, 36px); line-height:1.1; letter-spacing:-.015em; } .ps { margin:0 0 20px; color:var(--fg2); font-size:16px; max-width:68ch; }
 /* cards keep their own height and line up along the top: no card is padded out to match its neighbour */
-.cards { display:grid; gap:16px; grid-template-columns:repeat(auto-fit, minmax(min(100%, 340px), 1fr)); margin:18px 0 0; align-items:start; }
+.cards { display:grid; gap:16px; grid-template-columns:repeat(auto-fit, minmax(min(100%, 340px), 1fr)); margin:18px 0 0; align-items:stretch; }
+.card[data-card-go] { cursor:pointer; transition:border-color .15s; } .card[data-card-go]:hover, .card[data-card-go]:focus-visible { border-color:var(--line2, #505050); outline:none; }
 .card { display:block; background:var(--card); border:1px solid var(--line); border-radius:18px; padding:18px 20px; color:var(--fg); text-decoration:none; min-width:0; }
 a.card:hover { border-color:var(--fg2); } .card .k { margin:0 0 6px; font-size:13px; font-weight:600; color:var(--fg2); }
 .card h3 { margin:0 0 6px; font-size:clamp(19px, 2vw, 22px); line-height:1.25; } .card .b { margin:0 0 10px; color:var(--fg2); font-size:15px; line-height:1.45; }
@@ -134,18 +135,15 @@ a.card:hover { border-color:var(--fg2); } .card .k { margin:0 0 6px; font-size:1
 /* ---- big screens: the same content, given room and a size you can read from a desk chair */
 @media (min-width:1200px) {
   .cards.lead3 { grid-template-columns:minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr); align-items:stretch; }
-  .card { padding:24px 26px; border-radius:20px; } .card .k { font-size:14px; margin-bottom:8px; } .card h3 { font-size:clamp(22px, 1.6vw, 27px); margin-bottom:8px; }
-  .card .b { font-size:16px; } .card .act { font-size:16.5px; } .card .links { font-size:15.5px; } .card .fine { font-size:14px !important; } .card span.go { font-size:16px; }
-  .vs { gap:12px; margin:14px 0 10px; } .vs .l { font-size:15px; } .vs .v { font-size:21px; } .vs .v small { font-size:13.5px; } .vs .t { height:13px; border-radius:7px; }
-  .u-ev { font-size:13.5px; } .ps { font-size:17px; } .ph { font-size:clamp(32px, 2.4vw, 42px); }
+  .card { padding:18px 20px; border-radius:16px; } .card .k { font-size:13px; margin-bottom:6px; } .card h3 { font-size:clamp(19px, 1.25vw, 22px); margin-bottom:6px; }
+  .card .b { font-size:15px; } .card .act { font-size:15.5px; } .card .links { font-size:15px; } .card .fine { font-size:13.5px !important; } .card span.go { font-size:15px; }
+  .vs { gap:8px; margin:10px 0 8px; } .vs .l { font-size:14.5px; } .vs .v { font-size:20px; } .vs .v small { font-size:13px; } .vs .t { height:10px; border-radius:5px; }
+  .u-ev { font-size:13px; } .ps { font-size:16px; margin-bottom:14px; } .ph { font-size:clamp(30px, 2vw, 36px); }
   .u-btn { font-size:15.5px; } .side .tab, .slink { font-size:15.5px; }
 }
-@media (min-width:1700px) { .main { padding-top:36px; } .cards { gap:20px; } }
-/* Bigger monitors: past the width the layout is designed for, the whole app scales up instead of sitting in a
-   narrow band with empty space either side. --z is the scale; the sidebar's full-height box is divided by it. */
-:root { --z:1; } .app { zoom:var(--z); min-height:calc(100vh / var(--z)); } .side { height:calc(100vh / var(--z)); }
-@media (min-width:2000px) { :root { --z:1.1; } } @media (min-width:2300px) { :root { --z:1.26; } } @media (min-width:2700px) { :root { --z:1.48; } }
-@media (min-width:3200px) { :root { --z:1.75; } } @media (min-width:3800px) { :root { --z:2.05; } }
+@media (min-width:1700px) { .main { padding-top:26px; } .cards { gap:16px; } }
+/* Bigger monitors show more, at the same size: no automatic zoom (the browser's own zoom is the reader's to set). */
+.app { min-height:100vh; }
 """
 
 JS = """

@@ -21,7 +21,7 @@ import re
 import chess
 import chess.svg
 
-from . import coach, questions, sharing, timing
+from . import coach, depth as depth_mod, questions, sharing, timing
 from .critical import pick
 from .dashboard import CSS as DASH_CSS, JS as DASH_JS, SHORT, game_chart, time_card
 from .fmt import THEME_BUTTON, THEME_HEAD, game_url, home_url, pct
@@ -133,7 +133,7 @@ def decision(m: dict, rec: dict, window: dict | None, tone: dict | None, white: 
         res_txt = "your move dealt with it" if (q3["status"] == "handled" or not m.get("mistake")) else "your move didn't hold against it"
         lines.append(("threat", f"Their threat before your move, {q3['threat_san']}, {rec_txt}; {res_txt}."))
     return {
-        "ply": m["ply"], "label": label, "played": played, "best": best_uci, "cands": cands,
+        "ply": m["ply"], "label": label, "played": played, "best": best_uci, "cands": cands, "depth": depth_mod.words(m.get("depth")),
         "ideas": _shapes(window, "opponent_idea"), "circles": _circles(window),
         "threat": threat.get("move_uci") if q3.get("status") in ("spotted", "handled", "not_drawn") else None,
         "threat_san": q3.get("threat_san"), "reply": reply or None, "said": _said(window, tone),
@@ -322,8 +322,17 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
         f"<label class='cat'><input type='checkbox' data-cat='{k}'{' checked' if on else ''}><svg viewBox='0 0 28 10' aria-hidden='true'>"
         f"<line x1='1' y1='5' x2='27' y2='5' stroke='{c}' stroke-width='3' stroke-dasharray='{d}'/></svg>{_e(lb)}</label>"
         for k, lb, c, d, on in CATS)
-    sample = f"<p class='note'><b>This is {_e(player)}'s game</b>, shared with his permission.</p>" if player else ""
-    voice_off = sample + ("<p class='note'>Voice was off this game: the thinking here comes from your arrows and circles only.</p>"
+    sample = ""  # whose game it is rides in the meta line (below), not in a block of its own
+    # little or nothing recorded: the page says so at the top, because without arrows or words this is an engine review
+    n_th, n_mv = s.get("moves_with_thoughts", 0), s.get("moves_reviewed", 0)
+    thin = ""
+    if not player and n_mv >= 10 and n_th < 0.3 * n_mv:
+        seen = "No arrows or words came through this game" if not n_th else f"Only {n_th} of your {n_mv} reviewed moves had an arrow or words behind them"
+        thin = (f"<p class='note thin'><b>{seen}.</b> Your moves are reviewed below, but the thinking comparison needs your thinking: "
+                "which moves you considered, and what you expected from your opponent. Next game, draw two or three candidate arrows "
+                "or say them out loud when a position needs a real decision. "
+                "<a href='https://thoughtcoach.org/play'>How to show your thinking</a></p>")
+    voice_off = sample + thin + ("<p class='note'>Voice was off this game: the thinking here comes from your arrows and circles only.</p>"
                  if report.get("voice") == "off" else "")
     chart = game_chart(report, analysis, [c["move"]["ply"] for c in chosen], "." if white else "...") if analysis.get("moves") else ""
     aagaard = questions.render(questions.compute([{"id": g["id"], "report": report}], examples=6),
@@ -358,10 +367,10 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
 <marker id='ah-var' viewBox='0 0 10 10' refX='5' refY='5' markerWidth='3.2' markerHeight='3.2' orient='auto'><path d='M0 0 10 5 0 10z' fill='#9c36b5'/></marker></defs></svg>
 <div class="review">
   <header class="top"><div class="gameheading">
-      <a class="homelink" href="{_e(home_url())}">{'&larr; About this sample' if player else '&larr; Back to your home page'}</a>
+      {'' if player else f'<a class="homelink" href="{_e(home_url())}">&larr; Back to your home page</a>'}
       <h1>{_e(g['white'])} <span class="vs">vs</span> {_e(g['black'])}</h1>
       <div class="gamemeta"><b class="result {outcome.lower()}">{outcome} · {_e(res.replace('-', '–'))}</b><span>{_e(coach.human_tc(g.get('time_control')))}</span>
-        <span>{_e(g['my_color'].capitalize())}</span><span>{len(analysis.get('moves') or []) or s['moves_reviewed']} moves · {s['moves_reviewed']} reviewed</span></div></div>
+        <span>{_e(g['my_color'].capitalize())}</span><span>{len(analysis.get('moves') or []) or s['moves_reviewed']} moves · {s['moves_reviewed']} reviewed</span>{f"<span>{_e(player)}'s game, shared with his permission</span>" if player else ""}</div></div>
     <div class="headeractions">{'' if player else sharing.BUTTON}<a class="storycta" href="{_e(story_url)}">&#9654; Watch Game Story</a></div></header>
   <nav class="reviewnav" aria-label="Review sections"><a class="active" href="#workspace">Move by move</a><a href="#report">Thinking Report</a>
     <a href="#analysis">Deep Analysis</a><span class="navnote">Post-game analysis</span></nav>
@@ -543,7 +552,6 @@ p.row { cursor:default; } .row b { color:var(--fg); } button.row:hover { backgro
   .report > h2, .report > .sub, .deep > h2, .deep > details.rs:first-of-type { grid-column:1 / -1; }
 }
 /* ultrawide: past the width the three columns were drawn for, the page scales up instead of leaving a third empty */
-@media (min-width:3000px) { .review { zoom:1.3; max-width:min(calc(96vw / 1.3), 2360px); } }
 @media (max-width:1100px) { .ws { grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); } }
 @media (max-width:860px) {
   .review { padding:10px 14px 32px; }
@@ -595,7 +603,7 @@ header.top h1 .vs{color:var(--muted);font-size:.7em;font-weight:500;}
 .review{padding-top:17px;}
 header.top{margin-bottom:9px;}.gameheading .homelink{font-size:12px;margin-bottom:2px;}header.top h1{font-size:clamp(22px,1.7vw,29px);}.gamemeta{margin-top:5px;}.reviewnav{margin-bottom:10px;}.reviewnav a{min-height:34px;padding-bottom:6px;}.navnote{padding-bottom:6px;}
 .reviewtools{padding-bottom:9px;}.takeaway-link{font-size:12px;color:var(--accent);font-weight:650;text-decoration:none;}.takeaway-link:hover{text-decoration:underline;}
-.ws{grid-template-columns:minmax(0,min(37vw,650px,max(400px,calc(100svh - 295px)))) minmax(0,1fr) 229px;gap:12px;}
+.ws{grid-template-columns:minmax(0,min(37vw,650px,max(340px,calc(100svh - 365px)))) minmax(0,1fr) 229px;gap:12px;}
 .boardcol{gap:5px;padding:10px;}.panelheading{font-size:10px;}.pl{font-size:12px;}.boardwrap{gap:5px;}.nav button{height:36px;}.cats summary{min-height:26px;}.legend{gap:0 8px;}.cat{min-height:25px;}.overlay-presets{margin:2px 0 3px;}.hint{margin:3px 0 0;}
 .ctxhead{padding:13px 15px;}.ctxhead h2{font-size:26px;}.ctxhead .cb{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px;padding-top:8px;}.ctxhead .cbr{background:var(--card);border:1px solid var(--line);padding:4px 7px;border-radius:6px;align-items:center;font-size:11.5px;}.ctxhead .cbr span:last-child{display:none;}.ctxhead .cbr .tbadge{width:16px;height:16px;}
 .ctx>summary{padding:10px 14px;min-height:38px;}.ctx>div{padding:0 14px 10px;}.c-think .quote{font-size:13.5px;padding:9px 11px;margin-bottom:8px;}.c-think p{margin:4px 0;}.tag{padding:2px 6px;}.c-coach .cl-line.why{font-size:14px;}.c-engine>.cl-line{margin-bottom:4px;}
@@ -608,10 +616,9 @@ header.top{margin-bottom:9px;}.gameheading .homelink{font-size:12px;margin-botto
  .ctxcol{align-items:stretch!important;} .ctxcol > *{width:100%;min-width:0;}.c-coach .cl-line,.c-think .quote{max-width:72ch;}.overlay-presets{display:flex;margin:0;}.cats{padding-top:0;}.cats summary{min-height:30px;} .cats:not([open]){border-top:0;}.board-panel .overlay-presets:before{content:"Overlays";color:var(--muted);align-self:center;font-size:11px;font-weight:650;margin-right:4px;}.board-panel .overlay-presets button{min-height:33px;}.railfilters .tsb span:not(.tbadge){display:inline;}
 @media(max-width:860px){.board-panel .overlay-presets button{min-height:40px;}.cats summary{min-height:40px;}.board-panel .overlay-presets:before{font-size:10px;}}
 
-.result.loss{color:#f08f86;}.result.draw,.result.unfinished{color:var(--fg2);}
+.review .note.thin{border-left:3px solid var(--c-caution,#e8a400);background:color-mix(in srgb,var(--c-caution,#e8a400) 10%,transparent);}.result.loss{color:#f08f86;}.result.draw,.result.unfinished{color:var(--fg2);}
 .headeractions .sharebtn,.headeractions button{min-height:44px;}
 .takeaway-copy .habit{margin:8px 0;}.review .note{margin:0 0 12px;}
-@media(min-width:3000px){.review{zoom:1.3;max-width:min(calc(96vw / 1.3),1900px);}}
 """
 
 JS = """
@@ -709,7 +716,8 @@ JS = """
     }
     think.innerHTML = (d.said.length ? `<p class='quote'>“${esc(d.said.map(q => q.replace(/[,.\\s]+$/, '')).join(' … '))}”</p>` : "<p class='cl-line'>Nothing said at this move.</p>")
       + `<p><b>Candidates drawn or said:</b> ${d.drawn.length ? d.drawn.map(s => `<span class='tag'>${esc(s)}</span>`).join('') : 'none recorded'}</p>`
-      + `<p><b>${T('Their ideas you noted')}:</b> ${d.noted.length ? d.noted.map(s => `<span class='tag'>${esc(s)}</span>`).join('') : 'none recorded'}</p>`;
+      + `<p><b>${T('Their ideas you noted')}:</b> ${d.noted.length ? d.noted.map(s => `<span class='tag'>${esc(s)}</span>`).join('') : 'none recorded'}</p>`
+      + (d.depth ? `<p class='dline'><b>Longest line recorded:</b> ${esc(d.depth)}</p>` : '');
     let e = '';
     const sameAsBest = d.engine[0] && d.engine[0].line[0] && d.played_line[0] && d.engine[0].line[0].uci === d.played_line[0].uci;
     if (d.played_line.length && !sameAsBest) e += `<button type='button' class='eline' data-line='played'><b>Played: ${esc(d.played_line.map(s => s.san).slice(0, 5).join(' '))}</b><small>${T('after your move')}, ${pctx(d.wp_after)} · step through it</small></button>`;

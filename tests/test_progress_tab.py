@@ -29,7 +29,7 @@ def test_a_question_improves_only_with_enough_positions_on_both_sides():
     # q2 never came up: nothing is claimed, and the card says what it takes
     assert t["q2"]["p"] is None
     page = pt.questions(games)
-    assert "Not enough yet" in page and "<p class='pqv'>80%</p><p class='pqd'>Previously 30% · +50 points</p>" in page
+    assert "Not enough yet" in page and "<p class='pqv'><b>80%</b>" in page and "<p class='pqd'>Previously 30% · +50 points</p>" in page
     assert "40 of 50 in your last 5 games, 18 of 60 in the games before" in page and "The evidence for a real change is strong" in page
     assert "considered" not in page  # evidence wording: what was recorded, never what was considered
 

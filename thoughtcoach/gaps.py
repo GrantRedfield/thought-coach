@@ -35,6 +35,7 @@ import re
 
 import chess
 
+from . import depth
 from .engine import win_prob
 from .fmt import pct, spct
 
@@ -281,6 +282,7 @@ def compare_move(record: dict, window: dict | None, t: Thresholds, evaluate=None
         "key_squares": key_squares,
         "picked_up": list(picked_up.values()),
         "order": move_order(window, drawn_list, played),
+        "depth": depth.of_window(window),  # how far the recorded lines go (legal lines only)
         "q4": {
             "engine": [c["move_san"] for c in engine_cands],
             "found": found,
