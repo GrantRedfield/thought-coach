@@ -127,11 +127,15 @@ async function poll() {
         watching = !!(tab && tab.url && tab.url.startsWith(server) && tab.url.includes(h.game_id));
       } catch (err) { /* can't tell: notify */ }
       if (entry.state === 'done' && !watching) {
+        // too little recorded thinking for a thinking review (the server says so): tell them here, where they first hear of it
+        const thin = !!(s.insight && s.insight.thin);
         chrome.notifications.create(`done:${h.game_id}`, {
           type: 'basic',
           iconUrl: 'icon128.png',
-          title: 'Thought Coach: review ready',
-          message: `Your game ${h.game_id} is reviewed. Click to watch your game story.`,
+          title: thin ? 'Thought Coach: little thinking was recorded' : 'Thought Coach: review ready',
+          message: thin
+            ? 'Your moves were reviewed, but there were too few arrows or words to review your thinking. Next game, draw your candidate moves or talk them through.'
+            : `Your game ${h.game_id} is reviewed. Click to watch your game story.`,
         });
       }
     } catch (err) {
