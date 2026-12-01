@@ -188,7 +188,7 @@ def instinct(g) -> list[dict]:
                  f"something else: {'; '.join(parts)}. ")
     if rescued:
         n = len(rescued)
-        body += f"{'Once' if n == 1 else f'{n} times'} your first idea was poor, and thinking it through found a good move."
+        body += f"{'Once' if n == 1 else f'{n} times'} your first idea wasn't a good move, and thinking it through found one."
     if talked_out and rescued:
         head = "Your first idea: sometimes right, sometimes not"
     elif talked_out:

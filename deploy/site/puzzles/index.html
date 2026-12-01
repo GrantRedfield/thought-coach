@@ -416,6 +416,10 @@
   const clock = (s) => s == null ? null : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
   const tc = (t) => { const m = /^(\d+)\+(\d+)$/.exec(t || ''); if (!m) return ''; const base = +m[1] / 60, inc = +m[2];
     const speed = +m[1] + 40 * inc >= 1500 ? 'classical' : 'rapid'; return `${base}+${inc} ${speed}`; };
+  const FADE = { 1: 'What matters most in this position? Then play your move.', 2: 'Find the best move.' };
+  const guideLevel = () => { const m = effMode(); return TR && TR.guidance && (m === 'threats' || m === 'cands') && !DR ? (TR.guidance[m] || 0) : 0; };
+  const didIt = () => { const m = effMode(); return m === 'threats' ? (st.arrows || []).some(u => kindOf(u) === 'theirs')
+    : m === 'cands' ? (st.arrows || []).filter(u => kindOf(u) === 'mine').length >= 2 : null; };
   const TASK = {
     master: 'Find the best move.',
     threats: 'First mark what your opponent wants (an arrow from one of their pieces). Then find your move.',
@@ -470,8 +474,9 @@
     frame(k, P.src === 'pz' ? `Puzzle ${i + 1}` : 'Your position');
     gameCredit(P, false);
     const mode = effMode();
-    $('task').textContent = `${P.white ? 'White' : 'Black'} to play. ${P.q || TASK[mode] || TASK.master}`;
-    $('hint').innerHTML = P.src === 'pz' ? HINT[mode] || HINT.master : HINT[mode] || HINT.own;
+    const lvl = guideLevel();  // guidance fades as the skill holds: the instruction, then one open question, then nothing
+    $('task').textContent = `${P.white ? 'White' : 'Black'} to play. ${lvl ? FADE[lvl] : (P.q || TASK[mode] || TASK.master)}`;
+    $('hint').innerHTML = lvl ? (P.src === 'pz' ? HINT.master : HINT.own || HINT.master) : P.src === 'pz' ? HINT[mode] || HINT.master : HINT[mode] || HINT.own;
     $('note').value = ''; $('notes').open = false; $('notes').hidden = false; timerStart(P.think_s || P.spent);
     seen('open');
     $('check').hidden = true; $('mic').hidden = true;  // puzzles are arrows only (voice is for recorded games) $('drawmode').hidden = false; $('clear').textContent = 'Clear arrows';
@@ -566,13 +571,19 @@
   // signed in: the exercise goes in your history (and comes back for review if it was missed)
   function train(uci, ok) {
     if (!ME.signed_in) return;
-    const ref = refOf(), secs = st.t0 ? (Date.now() - st.t0) / 1000 : null;
+    const ref = refOf(), secs = st.t0 ? (Date.now() - st.t0) / 1000 : null, lvl = guideLevel(), did = didIt(), fmode = effMode();
     fetch('/api/training/attempt', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ref, uci, ok, arrows: st.arrows || [], circles: st.circles || [], note: $('note').value || '', secs, mode: effMode() }) })
+      body: JSON.stringify(Object.assign({ ref, uci, ok, arrows: st.arrows || [], circles: st.circles || [], note: $('note').value || '', secs, mode: fmode },
+        did === null ? {} : { guide: lvl, did })) })
       .then(r => r.ok ? r.json() : null).then(r => {
         if (!r || refOf() !== ref) return;
         if (TR) { TR.attempts = (TR.attempts || []).concat([{ ref, t: Date.now() / 1000, uci, ok: r.ok, grade: r.grade }]); }
         const box = document.createElement('small'), bits = [];
+        if (lvl && did !== null) bits.push(did ? (fmode === 'threats' ? 'You marked their idea without being asked.' : 'You drew more than one candidate without being asked.')
+          : (fmode === 'threats' ? 'Nothing asked for it here, and no arrow marked their idea.' : 'Nothing asked for it here, and fewer than two candidates were drawn.'));
+        if (TR && r.guidance) { const was = (r.guidance_was || {})[fmode] || 0, now = r.guidance[fmode] || 0; TR.guidance = r.guidance;
+          if (now > was) bits.push(now === 2 ? 'This skill is holding: from here these positions come with no instruction at all.' : 'This skill is holding: from here the instruction is one open question.');
+          if (now < was) bits.push('The next few of these come with a little more guidance again.'); }
         if (r.earlier && r.earlier.length) bits.push(`Your earlier tries here: ${r.earlier.map(a => a.uci ? (P && P.moves.find(m => m.uci === a.uci) || { san: a.uci }).san + (a.ok ? ' ✓' : ' ✗') : (a.ok ? '✓' : '✗')).join(', ')}.`);
         if (r.review) bits.push(`It comes back for review in ${Math.round((r.review.due - Date.now() / 1000) / 86400)} day${Math.round((r.review.due - Date.now() / 1000) / 86400) === 1 ? '' : 's'}${r.review.box > 1 ? ' (you got it this time, so the gap grows)' : ''}.`);
         if (!bits.length) return;
@@ -999,6 +1010,7 @@
   const mine = (s) => { const ch = st.b[s]; return ch && (ch === ch.toUpperCase()) === (P || DR).white; };
   let drag = null;
   function gate() {  // what the mode asks for before the move, if it's missing
+    if (guideLevel()) return '';
     if (effMode() === 'threats' && !st.arrows.some(u => kindOf(u) === 'theirs'))
       return 'First mark what your opponent wants: an arrow from one of <b>their</b> pieces (<span class="mouse">right-click and drag</span><span class="touch">switch on <b>Draw arrows</b></span>). Then play your move.';
     if (effMode() === 'cands' && st.arrows.filter(u => kindOf(u) === 'mine').length < 2)

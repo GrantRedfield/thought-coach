@@ -122,7 +122,7 @@ CSS = """
 .practice .pk { display:inline-block; font-size:11.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase;
   color:var(--muted); margin-bottom:8px; }
 .practice .pqq { font-weight:600; margin:10px 0 6px; }
-.practice details summary { cursor:pointer; color:var(--accent, #3987e5); font-weight:600; }
+.practice details summary { cursor:pointer; color:var(--accent, #f59331); font-weight:600; }
 .practice details p { margin:6px 0 0; color:var(--fg2); } .practice .pl { font-size:13px; }
 .practice .pplay { display:inline-block; margin-top:8px; font-weight:600; font-size:14px; }
 """

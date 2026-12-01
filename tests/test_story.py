@@ -143,7 +143,7 @@ def test_a_cross_game_pattern_points_at_its_move():
     s = story.build(r, {"moves": []}, None, None, history={"share": {}, "note": {}, "split_moments": [{"ply": 7, "finding": f}]})
     card = next(b for b in s["beats"] if b["kind"] == "pattern")
     assert card["ply"] == 7 and "4. d3 came right after a costly move" in card["body"]
-    assert "Masters: 8% here against 4% overall" in card["body"] and "take a breath" in card["body"]
+    assert "Masters: 8% here against 4% overall" in card["body"] and "let the last move go" in card["body"]
 
 
 def test_new_split_patterns_have_a_context_sentence():

@@ -57,7 +57,8 @@ dialog.tc-repd::backdrop { background:#000a; } .tc-repd form { padding:20px; dis
       } catch (e) { msg.className = 'msg err'; msg.textContent = "That didn't send. Please try again in a moment."; }
     });
   };
-  if (!/^\/feedback\/?(index\.html)?$/.test(location.pathname)) (document.body ? ready() : addEventListener('DOMContentLoaded', ready));
+  // not on the home page (a first visit has nothing to report, and the tab sat over the film) or the feedback page itself
+  if (!/^\/((feedback\/?)?(index\.html)?)$/.test(location.pathname)) (document.body ? ready() : addEventListener('DOMContentLoaded', ready));
 
   // ---- 2. a way back to your own page
   if (location.pathname === '/') return;

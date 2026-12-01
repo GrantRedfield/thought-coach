@@ -428,7 +428,7 @@ header.top .gi p { margin:2px 0 0; color:var(--fg2); font-size:13.5px; }
 .modes { display:flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
 .modes .mode { padding:9px 14px; color:var(--fg2); text-decoration:none; font-size:14px; font-weight:600; border-left:1px solid var(--line); min-height:40px; display:flex; align-items:center; }
 .modes .mode:first-child { border-left:0; } .modes .mode:hover { background:var(--s1-soft); color:var(--fg); }
-.modes .mode.story { background:var(--accent); color:#fff; }
+.modes .mode.story { background:var(--accent); color:var(--accent-fg, #fff); }
 .note { margin:0 0 12px; padding:8px 12px; border:1px solid var(--line); border-radius:10px; font-size:14px; color:var(--fg2); }
 .summary2 { display:grid; grid-template-columns:minmax(0, 1.5fr) minmax(0, 1fr); gap:14px; margin:6px 0 8px; align-items:start; }
 .summary2 .habit { margin:0 0 10px; } .summary2 .wl { margin:0 0 10px; padding-left:18px; } .summary2 .wl li::marker { content:"✓  "; color:var(--good); }
@@ -447,7 +447,7 @@ header.top .gi p { margin:2px 0 0; color:var(--fg2); font-size:13.5px; }
 .mchip { all:unset; box-sizing:border-box; cursor:pointer; display:inline-flex; align-items:center; gap:8px; min-height:40px; padding:6px 11px;
   border-radius:10px; border:1px solid var(--line); background:var(--card); font-size:13.5px; }
 .mchip small { color:var(--muted); font-size:12px; } .mchip .n { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%;
-  background:var(--accent); color:#fff; font-size:11.5px; font-weight:700; }
+  background:var(--accent); color:var(--accent-fg, #fff); font-size:11.5px; font-weight:700; }
 .cl-line.practice a { font-weight:700; } .cl-line.practice .savepos { font:inherit; background:none; border:0; padding:0; color:var(--accent); cursor:pointer; font-weight:600; }
 .mchip.costly { border-left:3px solid var(--s2); } .mchip.good { border-left:3px solid var(--good); }
 .mchip:hover, .mchip.on { border-color:var(--accent); background:var(--s1-soft); }
@@ -501,7 +501,7 @@ header.top .gi p { margin:2px 0 0; color:var(--fg2); font-size:13.5px; }
 .movelist { display:grid; grid-template-columns:42px 1fr 1fr; gap:2px; max-height:360px; overflow-y:auto; font-variant-numeric:tabular-nums; }
 .movelist .no { color:var(--muted); padding:5px 4px; font-size:13px; }
 .movelist button { all:unset; cursor:pointer; padding:5px 8px; border-radius:6px; font-size:13.5px; min-height:36px; display:flex; align-items:center; }
-.movelist button.cur { background:var(--accent); color:#fff; } .movelist button.costly { color:var(--s2); font-weight:700; }
+.movelist button.cur { background:var(--accent); color:var(--accent-fg, #fff); } .movelist button.costly { color:var(--s2); font-weight:700; }
 /* (critical moments are the chips above the board; "!" is the rejected-candidate badge) */
 .report, .deep { margin-top:8px; } .report h2, .deep h2 { font-size:20px; margin:20px 0 4px; } .report .sub { color:var(--fg2); margin:0 0 12px; font-size:14px; }
 details.rs { background:var(--card); border:1px solid var(--line); border-radius:12px; margin:0 0 8px; }
@@ -540,7 +540,7 @@ p.row { cursor:default; } .row b { color:var(--fg); } button.row:hover { backgro
   header.top { grid-template-columns:1fr; } .modes { width:100%; } .modes .mode { flex:1; justify-content:center; padding:8px 6px; font-size:13px; text-align:center; }
   .summary { grid-template-columns:1fr; } .stats { grid-template-columns:1fr 1fr; }
   .storybtn { display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:52px; margin:0 0 14px; padding:10px; border-radius:12px;
-    background:var(--accent); color:#fff; text-decoration:none; font-weight:700; } .storybtn small { font-weight:400; opacity:.85; }
+    background:var(--accent); color:var(--accent-fg, #fff); text-decoration:none; font-weight:700; } .storybtn small { font-weight:400; opacity:.85; }
   .modes .mode.story { display:none; }
   .ws { grid-template-columns:minmax(0, 1fr); } .boardcol { position:static; min-width:0; }
   .nav button { flex:1 1 0; min-width:0; }

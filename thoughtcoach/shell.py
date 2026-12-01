@@ -50,7 +50,7 @@ def frame(main: str, owner: str | None, share_button: str = "", guide: str = "/q
     """The page body around `main` (the destinations' panels)."""
     primary = "".join(_tab(k, label) for k, label, _ in PRIMARY)
     second = (_link("/puzzles/", "puzzles", "Master Puzzles") + _tab("discoveries", "Discoveries", "sub")
-              + _link(guide, "learn", "Learn") + _link("/research", "research", "Research"))
+              + _link("/learn", "learn", "Learn") + _link("/research", "research", "Research"))
     account = ((f"<p class='swho' title='Signed in'>{_e(owner)}</p>" + _link("/start", "settings", "Settings")
                 + (f"<span class='sshare'>{share_button}</span>" if share_button else "")
                 + _link("/feedback", "help", "Help and feedback") + _link("/api/logout", "out", "Sign out")) if owner else

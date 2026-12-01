@@ -80,7 +80,7 @@ def test_current_focus_leads_and_says_when_it_has_no_games_yet():
     stories = {g["id"]: {"focus": focus} for g in games[3:]}
     items = home.habits.compute(games, stories)
     page = home.focus_lead(items, stories["b3"])
-    assert "Am I getting better at how I think?" in page and "Find a second candidate" in page
+    assert "Is your focus working?" in page and "Find a second candidate" in page
     assert "yours in 4 rapid or classical games so far" in page and "Improving" in page and "u-ev" in page
     new = home.focus_lead(items, {"focus": {"key": "q3", "title": "Ask: what does my opponent want?"}})
     assert "no rapid or classical game with it yet" in new and "Insufficient evidence" in new

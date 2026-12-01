@@ -17,7 +17,7 @@ import urllib.parse
 import chess
 import chess.svg
 
-from . import metrics, profile, thinking, styledeep, style, ui
+from . import benchmarks, mental, metrics, profile, thinking, styledeep, style, ui
 from . import story as story_mod
 from .gametype import classify
 from . import bayes, donate, habits, noticed, order, practice, progress_tab as progress, splits, timing, ui
@@ -430,7 +430,7 @@ def focus_lead(items: list[dict], story: dict | None) -> str:
     go = ("<p class='pfgo'><a class='u-btn go' href='/training/'>Practice this focus</a>"
           + (f"<a class='u-btn' href='/puzzles/#{cat[0]}/1'>Master puzzles: {cat[1]}</a>" if cat else "") + ""
           "<a class='u-btn' href='#games' data-open-tab='games' data-game-speed='slow'>The games behind it</a></p>")
-    return f"<section class='pfocus'><h2>Am I getting better at how I think?</h2>{body}{go}</section>"
+    return f"<section class='pfocus'><h2>Is your focus working?</h2>{body}{go}</section>"
 
 
 def focus_state(e: dict) -> tuple[str, str, str]:
@@ -552,14 +552,18 @@ def progress_tab(rows: list[dict], srows: list[dict], slow: list[dict], sprof: d
     current = (latest_story or {}).get("focus") or {}
     earlier = [e for e in items if e["key"] != current.get("key")][:4]
     miles = progress.milestones_html(progress.milestones(slow, srows, items))
-    head = ("<h1 class='ph'>Progress</h1><p class='ps'>Whether the way you decide is changing, game by game. How you "
-            "think is on your <a href='#profile' data-open-tab='profile'>Thinking Profile</a>.</p>")
-    return (head + note + focus_lead(items, latest_story) + progress.questions(slow) + clock_use(slow) + miles
+    head = ("<h1 class='ph'>Progress</h1><p class='ps'>Am I getting better at how I think? Your trends game by game; how "
+            "you think is on your <a href='#profile' data-open-tab='profile'>Thinking Profile</a>.</p>")
+    # what you see first is the pictures: the four questions' trends, then every game as a column; the focus and the
+    # small print about which games count come after them
+    glance = chart.replace("<section class='chart'>", "<section class='chart pglance'><h2>Game by game</h2>", 1)
+    return (head + progress.questions(slow) + glance + note + focus_lead(items, latest_story) + benchmarks.section(slow)[0]
+            + clock_use(slow) + miles
             + fold("Rating, accuracy and results", form(srows, sprof))
             + fold("Your best game as a template", noticed.best_game(slow, srows))
             + fold("Earlier focuses", f"<p class='cap'>Games before each focus against the games since.</p><div class='fgrid'>"
                    f"{''.join(_focus_card(e) for e in earlier)}</div>" if earlier else "")
-            + fold("Every game at a glance", chart))
+            )
 
 
 def _latest_line(last: dict, story: dict | None) -> str:
@@ -643,8 +647,11 @@ def clock_use(slow: list[dict]) -> str:
         return ""
     pc = lambda k, n: "–" if not n else f"{k / n:.0%}"  # noqa: E731
     tile = lambda label, value, sub: (f"<div class='ck'><span class='l'>{label}</span><b>{value}</b><small>{sub}</small></div>")  # noqa: E731
-    tiles = (tile("Clock left at your last move", f"{statistics.median(left):.0%}", f"of your starting time, typical over {len(left)} games")
-             + tile("Games that reached a low clock", f"{low_games} of {len(left)}", "under a minute, or under a tenth of your time")
+    # next to players at your rating where there's a benchmark; those tiles then replace the plain counts
+    bench = benchmarks.section(slow)[1]
+    tiles = (("" if bench else
+              tile("Clock left at your last move", f"{statistics.median(left):.0%}", f"of your starting time, typical over {len(left)} games")
+              + tile("Games that reached a low clock", f"{low_games} of {len(left)}", "under a minute, or under a tenth of your time"))
              + tile("Costly moves with a low clock", pc(*low), f"{low[0]} of {low[1]} · with time in hand {pc(*rest)}" if low[1] else "no moves with a low clock yet")
              + tile("Costly moves with time in hand: quick against slow", f"{pc(*quick)} / {pc(*slower)}",
                     f"{quick[0]} of {quick[1]} played fast · {slower[0]} of {slower[1]} played slowly")
@@ -658,7 +665,8 @@ def clock_use(slow: list[dict]) -> str:
         read = "Your slow moves go wrong more than your quick ones: the time is being spent, often on positions that were hard anyway."
     return ("<section class='pclock'><h2>How you use your clock</h2><p class='cap'>Counts across your rapid and classical games. "
             "Harder positions take longer and go wrong more for everyone, so read these as description.</p>"
-            f"<div class='ckgrid'>{tiles}</div>{f'<p class=ckread>{_e(read)}</p>' if read else ''}</section>")
+            f"{bench}<div class='ckgrid'{' style=margin-top:14px' if bench else ''}>{tiles}</div>"
+            f"{f'<p class=ckread>{_e(read)}</p>' if read else ''}</section>")
 
 
 def highlight(slow: list[dict]) -> str:
@@ -735,12 +743,28 @@ def library(rows: list[dict], loaded: list[dict], stories: dict[str, dict], stat
                                    f"{last['costly']} costly decision{'s' * (last['costly'] != 1)}") if x)
     beats = s.get("beats") or []
     insight = f"It came down to one move: {s['decided_by']}" if s.get("decided_by") else (beats[0]["title"] if beats else "")
-    feature = (f"<section class='card lib-top'><p class='k'>Your latest game</p><h3>{res} {_e(last['opp'])}"
+    # the shape of your recent games at a glance: one bar a game, as tall as its accuracy, coloured by result
+    recent = rows[-24:]
+    W_, H_ = 14, 120
+    bars = ""
+    for i, r in enumerate(recent):
+        hgt = max(6, (r.get("acc") or 0.5) * H_)
+        tip = f"{r['opp']}: {r['outcome']}" + (f", {acc(r['acc'])} accuracy" if r.get("acc") is not None else "")
+        bars += (f"<a href='{_e(game_url(r['id']))}'><rect x='{i * W_ + 2}' y='{H_ - hgt:.0f}' width='{W_ - 4}' height='{hgt:.0f}' rx='3' "
+                 f"class='{r['outcome']}'><title>{_e(tip)}</title></rect></a>")
+    n_w, n_d, n_l = (sum(r["outcome"] == k for r in rows) for k in ("won", "draw", "lost"))
+    accs = [r["acc"] for r in rows if r.get("acc") is not None]
+    avg = f"<div><b>{acc(sum(accs) / len(accs))}</b><small>average accuracy</small></div>" if accs else ""
+    vis = (f"<div class='lib-vis'><div class='lv-t'><div><b>{n_w}<i>W</i> {n_d}<i>D</i> {n_l}<i>L</i></b><small>{len(rows)} reviewed games</small></div>"
+           f"{avg}</div><svg viewBox='0 0 {len(recent) * W_} {H_}' preserveAspectRatio='none' role='img' "
+           f"aria-label='Accuracy of your last {len(recent)} games, coloured by result'>{bars}</svg>"
+           f"<p class='lv-c'>Your last {len(recent)} games, oldest to newest: taller is more accurate.</p></div>")
+    feature = (f"<section class='card lib-top'><div class='lib-main'><p class='k'>Your latest game</p><h3>{res} {_e(last['opp'])}"
                f"{' (' + _e(last['opp_elo']) + ')' if last.get('opp_elo') else ''} {chip}</h3><p class='b'>{bits}</p>"
                + (f"<p class='act'>{_e(insight)}</p>" if insight else "")
                + f"<p class='lib-go'><a class='u-btn go' href='{_e(game_url(last['id'], story=True))}'>&#9654; Game Story</a>"
                f"<a class='u-btn' href='{_e(game_url(last['id']))}'>Full review</a>"
-               f"<a class='u-btn' href='/puzzles/#mine/1'>Practice positions</a></p></section>")
+               f"<a class='u-btn' href='/puzzles/#mine/1'>Practice positions</a></p></div>{vis}</section>")
     out = []
     for r in reversed(rows):
         g = by.get(r["id"])
@@ -819,6 +843,14 @@ def discoveries_panel(found: list[dict], slow: list[dict], parts: dict, note: st
            + sec("How do you work?", "habits in how you record and decide: neither good nor bad by themselves", "".join(observation(f, evidence=True) for f in how))
            + sec("What has changed recently?", "your last few games against the ones before", coach_read(slow) or highlight(slow))
            + sec("What should you practice?", "the one thing your latest game pointed at", practice))
+    # the count of what was found, in colour, before the cards themselves
+    tile = lambda n, label, tone: f"<div class='dsum-t' style='--tc:{tone}'><b>{n}</b><span>{label}</span></div>"  # noqa: E731
+    moves = sum(1 for g in slow for m in g["report"].get("moves", []) if not m.get("skipped"))
+    if found:
+        head += ("<div class='dsum'>" + tile(len(cost), "pattern" + "s" * (len(cost) != 1) + " that may be costing you", "var(--c-caution)")
+                 + tile(len(how), "habit" + "s" * (len(how) != 1) + " in how you work", "#4dabf7")
+                 + tile(len(slow), "rapid and classical games behind them", "var(--c-good)")
+                 + tile(moves, "of your moves looked at", "var(--c-action)") + "</div>")
     if not found:
         top = ("<div class='pempty'><b>Nothing has stood out yet</b>Discoveries appear once a pattern is likely real, which takes a "
                "handful of recorded rapid games.</div>") + top
@@ -890,7 +922,19 @@ loud: the more the review sees, the more it can tell you.</p><div class="cta"><a
     return _panels([(k, body) for k, body in tabs if body])
 
 
-CSS = bayes.RANGE_CSS + metrics.CSS + practice.CSS + splits.CSS + donate.CSS + order.CSS + progress.CSS + noticed.CSS + thinking.CSS + """
+CSS = """.dsum { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap:12px; margin:6px 0 4px; }
+.dsum-t { padding:16px 18px; border-radius:16px; border:1px solid var(--line); border-top:4px solid var(--tc);
+  background:linear-gradient(180deg, color-mix(in srgb, var(--tc) 16%, transparent), transparent 70%), var(--card); display:grid; gap:2px; }
+.dsum-t b { font-size:clamp(30px, 3vw, 44px); line-height:1; color:var(--tc); font-variant-numeric:tabular-nums; } .dsum-t span { font-size:14px; color:var(--fg2); }
+@media (max-width:640px) { .dsum { grid-template-columns:1fr 1fr; } }
+[data-panel='discoveries'] .cards > :only-child { grid-column:1 / -1; max-width:none; }
+section.card.lib-top { display:grid !important; grid-template-columns:minmax(0, 1fr) minmax(280px, 520px); gap:28px; align-items:center;
+  background:radial-gradient(100% 160% at 0% 0%, color-mix(in srgb, var(--c-action) 22%, transparent), transparent 60%), var(--card) !important; }
+.lib-vis svg { display:block; width:100%; height:120px; } .lib-vis rect.won { fill:#2f9e44; } .lib-vis rect.lost { fill:#e8590c; } .lib-vis rect.draw { fill:#868e96; }
+.lib-vis a:hover rect { filter:brightness(1.3); } .lv-t { display:flex; gap:28px; margin:0 0 10px; } .lv-t b { display:block; font-size:28px; line-height:1.1; font-variant-numeric:tabular-nums; }
+.lv-t b i { font-style:normal; font-size:14px; color:var(--muted); margin:0 6px 0 2px; } .lv-t small, .lv-c { font-size:13px; color:var(--muted); } .lv-c { margin:8px 0 0; }
+@media (max-width:900px) { section.card.lib-top { grid-template-columns:1fr; } }
+""" + ".pglance { margin-bottom:14px; } .pglance h2 { margin:0 0 4px; } " + bayes.RANGE_CSS + metrics.CSS + benchmarks.CSS + mental.CSS + practice.CSS + splits.CSS + donate.CSS + order.CSS + progress.CSS + noticed.CSS + thinking.CSS + """
 [hidden] { display:none !important; }
 .stylefp h2 small { font-size:12px; font-weight:600; color:var(--muted); letter-spacing:.04em; text-transform:uppercase; }
 .stylefp .fp { margin:14px 0 0; max-width:560px; }
@@ -955,7 +999,7 @@ details.fold.big .profile h2 { margin-top:8px; }
   background:linear-gradient(135deg, #e8590c, #d9480f 55%, #c2255c); box-shadow:0 6px 20px #d9480f40; }
 .hometabs .tab.story small { color:#ffffffcc; }
 .hometabs .tab.story[aria-selected="true"] { outline:2px solid var(--fg); outline-offset:2px; }
-.hometabs .tab:focus-visible { outline:2px solid var(--accent, #2a78d6); outline-offset:2px; }
+.hometabs .tab:focus-visible { outline:2px solid var(--accent, #f59331); outline-offset:2px; }
 .panel[hidden] { display:none; }
 @media (max-width:640px) { .hometabs { flex-wrap:wrap; overflow:visible; gap:6px; }
   .hometabs .tab { font-size:13px; padding:7px 12px; }
@@ -993,7 +1037,7 @@ section h2 { font-size:19px; color:var(--fg); margin:30px 0 8px; font-weight:700
 #live-banner .dot { width:10px; height:10px; border-radius:50%; background:var(--accent); animation:pulse-dot .8s infinite alternate; }
 
 /* the latest game */
-.hero { --glow:#3987e5; position:relative; overflow:hidden; display:grid; grid-template-columns:minmax(0, 1.35fr) minmax(0, 1fr);
+.hero { --glow:#f59331; position:relative; overflow:hidden; display:grid; grid-template-columns:minmax(0, 1.35fr) minmax(0, 1fr);
   gap:28px; padding:30px 32px; border-radius:22px; border:1px solid var(--line);
   background:radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--glow) 34%, transparent) 0%, transparent 55%),
              radial-gradient(90% 120% at 100% 100%, color-mix(in srgb, var(--glow) 16%, transparent) 0%, transparent 60%), var(--card); }

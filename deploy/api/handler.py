@@ -1188,6 +1188,32 @@ def plan(data: dict, state: dict, now: float) -> dict:
     return {"focus": f, "reasons": reasons, "ranked": ranked}
 
 
+# Guidance fades as a skill holds ("numbers to leave numbers"): an exercise mode starts with its instruction and a gate
+# (level 0), then asks only "what matters most here?" (1), then nothing (2). Moving up takes solving AND doing the thing
+# unasked (their idea marked, two candidates drawn): fewer arrows alone never counts as having learned it.
+FADE_MODES = ("threats", "cands")
+FADE_N, FADE_UP, FADE_DID, FADE_DOWN = 6, 5, 4, 2  # the last 6 at a level: 5 solved (and 4 done unasked) to move up; 2 or fewer to step back
+
+
+def guidance(state: dict) -> dict:
+    out = {}
+    for mode in FADE_MODES:
+        level, win = 0, []
+        for a in state["attempts"]:
+            if a.get("mode") != mode or not str(a.get("ref") or "").startswith(("pz:", "mine:")) or int(a.get("guide") or 0) != level:
+                continue
+            win = (win + [a])[-FADE_N:]
+            if len(win) < FADE_N:
+                continue
+            ok, did = sum(bool(x.get("ok")) for x in win), sum(bool(x.get("did")) for x in win)
+            if level < 2 and ok >= FADE_UP and (level == 0 or did >= FADE_DID):
+                level, win = level + 1, []
+            elif level > 0 and (ok <= FADE_DOWN or did <= 1):
+                level, win = level - 1, []
+        out[mode] = level
+    return out
+
+
 def training_get(event: dict) -> dict:
     uid = signed_in(event)
     if not uid:
@@ -1198,7 +1224,7 @@ def training_get(event: dict) -> dict:
         "skills": data.get("skills", []), "focus": data.get("focus"), "latest": data.get("latest"),
         "updated": data.get("updated"), "games": len(data.get("skills", [])),
         "attempts": state["attempts"][-500:], "saved": state["saved"], "due": due(state, data, now),
-        "plan": plan(data, state, now), "transfer": transfer(data, state)}, cors=False)
+        "plan": plan(data, state, now), "transfer": transfer(data, state), "guidance": guidance(state)}, cors=False)
 
 
 def training_attempt(event: dict) -> dict:
@@ -1229,12 +1255,18 @@ def training_attempt(event: dict) -> dict:
     rec = {"ref": ref, "t": round(now), "uci": uci, "ok": ok, "grade": g, "loss": loss, "arrows": arrows, "circles": circles,
            "note": str(body.get("note") or "")[:500], "secs": round(secs) if isinstance(secs, (int, float)) and 0 <= secs < 86400 else None,
            "mode": str(body.get("mode") or facts.get("mode") or "")[:12], "skill": facts.get("skill"), "kind": facts.get("kind")}
+    if body.get("guide") in (0, 1, 2):
+        rec["guide"] = body["guide"]
+    if isinstance(body.get("did"), bool):
+        rec["did"] = body["did"]
+    was = guidance(_train_state(uid)) if rec["mode"] in FADE_MODES else None
     state = _train_state(uid)
     before = [a for a in state["attempts"] if a["ref"] == ref]
     state["attempts"] = (state["attempts"] + [rec])[-MAX_ATTEMPTS:]
     sr = sr_update(state, ref, ok, rec["skill"] or MODE_SKILL.get(rec["mode"]), now)
     _put_json(DATA, f"data/{uid}/training/state.json", state)
-    return reply(200, {"ok": ok, "grade": g, "loss": loss, "earlier": before[-5:], "review": sr}, cors=False)
+    return reply(200, {"ok": ok, "grade": g, "loss": loss, "earlier": before[-5:], "review": sr,
+                       "guidance": guidance(state), "guidance_was": was}, cors=False)
 
 
 def training_save(event: dict) -> dict:
@@ -1255,6 +1287,77 @@ def training_save(event: dict) -> dict:
         state["saved"].pop(ref, None)
     _put_json(DATA, f"data/{uid}/training/state.json", state)
     return reply(200, {"saved": ref in state["saved"]}, cors=False)
+
+
+# ---------------------------------------------------------------- reflections (what the player says about a game) and their reset routine
+# Private, optional, and the player's own words: kept in one file under their data (so deleting the account deletes it),
+# apart from anything recorded or inferred, never pooled into research and never put on a shared card.
+#   GET  /api/reflections        {"items": {game: {"feelings", "note", "t"}}, "routine": [steps] | null}
+#   POST /api/reflection         {"game", "feelings": [...], "note"} to save or change one; {"game", "delete": true} to remove it
+#   POST /api/routine            {"steps": [...]} to set a personal reset routine; {"clear": true} to remove it
+FEELINGS = ["focused", "calm", "confident", "uncertain", "rushed", "overthinking", "frustrated", "distracted", "tired", "other"]
+MAX_REFLECTIONS = 2000
+
+
+def _reflections(uid: str) -> dict:
+    d = _get_json(DATA, f"data/{uid}/notes/reflections.json") or {}
+    d.setdefault("items", {})
+    d.setdefault("routine", None)
+    return d
+
+
+def reflections_get(event: dict) -> dict:
+    uid = signed_in(event)
+    if not uid:
+        return reply(200, {"signed_in": False}, cors=False)
+    d = _reflections(uid)
+    return reply(200, {"signed_in": True, "id": uid, "items": d["items"], "routine": d["routine"], "feelings": FEELINGS}, cors=False)
+
+
+def reflection_set(event: dict) -> dict:
+    uid = signed_in(event)
+    if not uid:
+        return reply(401, {"error": "sign in first"}, cors=False)
+    try:
+        body = json.loads(_body(event) or "{}")
+    except ValueError:
+        body = {}
+    gid = str(body.get("game") or "")
+    if not re.fullmatch(r"[A-Za-z0-9]{8}", gid):
+        return reply(400, {"error": "bad game"}, cors=False)
+    d = _reflections(uid)
+    if body.get("delete"):
+        d["items"].pop(gid, None)
+    else:
+        feelings = [f for f in FEELINGS if f in (body.get("feelings") or [])]
+        note = str(body.get("note") or "").strip()[:1000]
+        if not feelings and not note:
+            return reply(400, {"error": "nothing to save"}, cors=False)
+        if gid not in d["items"] and len(d["items"]) >= MAX_REFLECTIONS:
+            return reply(400, {"error": "too many reflections"}, cors=False)
+        d["items"][gid] = {"feelings": feelings, "note": note, "t": round(time.time())}
+    _put_json(DATA, f"data/{uid}/notes/reflections.json", d)
+    return reply(200, {"ok": True, "item": d["items"].get(gid)}, cors=False)
+
+
+def routine_set(event: dict) -> dict:
+    uid = signed_in(event)
+    if not uid:
+        return reply(401, {"error": "sign in first"}, cors=False)
+    try:
+        body = json.loads(_body(event) or "{}")
+    except ValueError:
+        body = {}
+    d = _reflections(uid)
+    if body.get("clear"):
+        d["routine"] = None
+    else:
+        steps = [str(x).strip()[:80] for x in (body.get("steps") or []) if isinstance(x, str) and str(x).strip()][:5]
+        if not steps:
+            return reply(400, {"error": "no steps"}, cors=False)
+        d["routine"] = steps
+    _put_json(DATA, f"data/{uid}/notes/reflections.json", d)
+    return reply(200, {"ok": True, "routine": d["routine"]}, cors=False)
 
 
 # ---------------------------------------------------------------- puzzle quality (anonymous counts, the owner's review)
@@ -1636,6 +1739,8 @@ def handler(event: dict, context) -> dict:
             return puzzle_status(event)
         if path == "/api/training":
             return training_get(event)
+        if path == "/api/reflections":
+            return reflections_get(event)
         m = re.fullmatch(r"/api/puzzles/voice/([A-Za-z0-9-]{8,40})", path)
         if m:
             return puzzle_voice_result(event, m.group(1))
@@ -1678,6 +1783,10 @@ def handler(event: dict, context) -> dict:
         return revoke_share(event)
     if path == "/api/training/attempt":
         return training_attempt(event)
+    if path == "/api/reflection":
+        return reflection_set(event)
+    if path == "/api/routine":
+        return routine_set(event)
     if path == "/api/training/save":
         return training_save(event)
     if path == "/api/puzzles/seen":

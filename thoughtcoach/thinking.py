@@ -11,7 +11,7 @@ from __future__ import annotations
 import html
 import json
 
-from . import progress_tab as progress, style, styledeep as deep, ui
+from . import mental, progress_tab as progress, style, styledeep as deep, ui
 from .fmt import game_url
 
 COLOR = {"sv": "#20c997", "cr": "#fd7e14", "gu": "#339af0", "hu": "#e64980"}
@@ -41,6 +41,18 @@ def name_of(prof: dict) -> tuple | None:
     return style.corner(prof["breadth"]["mean"], prof["their_first"]["mean"])
 
 
+def _quadmap(prof: dict, st: tuple) -> str:
+    """The four corners in colour, where most masters sit, and your dot."""
+    x, y = progress._xy(prof["breadth"]["mean"], prof["their_first"]["mean"])
+    quads = "".join(f"<i class='q {k}{' on' if k == st[1] else ''}' style='--qc:{COLOR[k]}' data-style-tip='{k}'><span>{_e(STYLE[k][0])}</span></i>"
+                    for k in ("gu", "sv", "hu", "cr"))
+    mr = style.MASTER_RANGE
+    (mx0, my1), (mx1, my0) = progress._xy(mr["breadth"][0], mr["their_first"][0]), progress._xy(mr["breadth"][1], mr["their_first"][1])
+    box = f"<i class='box' style='left:{mx0:.1f}%;top:{my0:.1f}%;width:{mx1 - mx0:.1f}%;height:{my1 - my0:.1f}%'>Masters</i>"
+    return (f"<div class='tpmap' role='img' aria-label='Your place on the thinking-style map: {_e(st[0])}'>{quads}{box}"
+            f"<i class='dot' style='left:{x:.0f}%;top:{y:.0f}%'></i></div>")
+
+
 def identity(prof: dict, talk: dict | None, decs: list[dict]) -> str:
     """Level 1: the style in a sentence, what it rests on, and whether it has settled."""
     st = name_of(prof)
@@ -57,12 +69,14 @@ def identity(prof: dict, talk: dict | None, decs: list[dict]) -> str:
         facts.append(f"<b>{talk['mean']:.0%}</b> of what you say is lines, not verdicts")
     state = ("Settled enough to name" if settled else
              f"Still developing: it takes {style.MIN_MOVES} recorded decisions over {style.MIN_GAMES} games to settle")
-    return (f"<section class='tp-id' style='--qc:{COLOR[st[1]]}'><p class='tp-eyebrow'>Your thinking profile · beta</p>"
+    return (f"<section class='tp-id tp-hero' style='--qc:{COLOR[st[1]]}'><div><p class='tp-eyebrow'>Your thinking profile · beta</p>"
             f"<h1>The {_e(st[0])}</h1><p class='tp-lead'>{_e(st[3])}</p>"
             f"<ul class='tp-facts'>{''.join(f'<li>{f}</li>' for f in facts)}</ul>"
             f"<p class='tp-ev'>{_e(state)} · {games} rapid or classical game{'s' * (games != 1)} · {b['n']} recorded decisions</p>"
             "<p class='tp-note'>This describes how you have been deciding, from your arrows. It is not a fixed type, "
-            "and no style is better than another.</p>" + card_button(prof, st, facts, games) + "</section>")
+            "and no style is better than another.</p>" + card_button(prof, st, facts, games)
+            + f"</div><div class='tp-prev tp-hmap'>{_quadmap(prof, st)}<p class='tp-mapcap'>The white dot is you. Up: their idea "
+            "first. Right: more candidates.</p></div></section>")
 
 
 def card_button(prof: dict, st: tuple, facts: list[str], games: int) -> str:
@@ -328,7 +342,8 @@ def panel(slow: list[dict], srows: list[dict]) -> str:
             + "<div class='tp-two'>" + progress.style_trail(slow, srows) + progress.fingerprint(slow) + "</div>"
             + explorer(decs, dec, bg, usual) + masters
             + q("When do I think best?", "your decisions and games, with how far each finding can be trusted") + deepdive
-            + q("How can I think better?", "one thing to try, and where to practice it") + coach(deep.synthesis(prof, dec)))
+            + q("How can I think better?", "one thing to try, and where to practice it") + coach(deep.synthesis(prof, dec))
+            + q("The mental game", "attention, commitment and recovery: observations, never a score") + mental.section(slow))
 
 
 CSS = """
@@ -349,6 +364,13 @@ dialog.tp-card::backdrop { background:#000b; } .tp-card .tc-in { padding:20px; }
 .tc-opts label.ck { display:flex; align-items:center; gap:8px; font-size:14.5px; color:var(--fg); min-height:44px; } .tc-opts input { width:18px; height:18px; }
 .tc-opts select { font:inherit; padding:9px 10px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--fg); min-height:44px; }
 .tc-go { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 0; }
+.tp-hero { display:grid; grid-template-columns:minmax(0, 1.25fr) minmax(300px, .75fr); gap:clamp(20px, 3vw, 44px); align-items:center; padding:clamp(20px, 2.4vw, 34px) !important;
+  margin:0 0 8px; border-radius:22px; border:1px solid var(--line);
+  background:radial-gradient(110% 140% at 0% 0%, color-mix(in srgb, var(--qc) 30%, transparent), transparent 62%), var(--card); }
+.tp-hmap .tpmap { aspect-ratio:4 / 3 !important; box-shadow:0 18px 50px #0008; } .tp-hmap .tpmap .q { padding:12px 14px !important; }
+.tp-hmap .tpmap .q span { font-size:clamp(11px, 1vw, 15px) !important; } .tp-hmap .tpmap .dot { width:22px !important; }
+.tp-mapcap { margin:10px 0 0; font-size:13px; color:var(--muted); text-align:center; }
+@media (max-width:900px) { .tp-hero { grid-template-columns:1fr; } .tp-hmap { order:-1; } }
 .tp-id { padding:6px 0 10px; } .tp-eyebrow { margin:0 0 6px; font-size:13px; color:var(--fg2); font-weight:600; }
 .tp-id h1 { margin:0 0 8px; font-size:clamp(34px, 6vw, 60px); line-height:1.02; letter-spacing:-.02em; color:var(--qc, var(--fg)); }
 .tp-lead { margin:0 0 12px; font-size:clamp(17px, 2vw, 21px); line-height:1.4; max-width:44ch; }

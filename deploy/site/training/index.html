@@ -260,7 +260,15 @@
     };
     return `<div class="card"><h2>Is it showing in your games?</h2><p class="fine">Four different things, kept apart: how much you practiced, how you did on the exercises,
       what your recorded thinking showed in real games, and (not shown here) your results. Fewer mistakes in recorded thinking after practice is encouraging, not proof the practice caused it.</p>
-      ${ts.map(row).join('')}</div>`;
+      ${ts.map(row).join('')}${fade()}</div>`;
+  }
+  // How much the exercises spell out: it drops as a habit holds without being asked for, and comes back if it stops holding.
+  function fade() {
+    const g = TR.guidance; if (!g) return '';
+    const STAGE = ['Guided: the exercise names the habit and waits for it', 'Reduced: one open question, nothing named', 'Independent: no instruction at all'];
+    const one = (k, name) => `<div><b>${name}</b>${STAGE[g[k] || 0]}</div>`;
+    return `<div class="pat"><h3>How much guidance your exercises give</h3><div class="rates">${one('threats', 'Their idea')}${one('cands', 'Candidates')}</div>
+      <p>Guidance steps down after 5 of 6 solved with the habit shown unasked, and back up if it stops showing. The aim is to need the reminder less, in practice first and then in your games.</p></div>`;
   }
   // Every exercise you've done: filter by habit or game, see repeated tries side by side.
   function history() {

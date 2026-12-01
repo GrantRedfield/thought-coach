@@ -40,6 +40,9 @@
   section.blk { margin:64px 0 0; }
   section.blk > h2 { font-size:clamp(22px, 2.5vw, 30px); margin:0 0 8px; letter-spacing:-.01em; text-wrap:balance; line-height:1.2; }
   section.blk > .sub { color:var(--fg2); margin:0 0 22px; max-width:62ch; }
+  .pcycle { list-style:none; display:flex; flex-wrap:wrap; gap:8px; padding:0; margin:0 0 20px; }
+  .pcycle li { display:flex; align-items:center; gap:8px; font-weight:700; padding:7px 14px; border-radius:999px; background:var(--card); border:1px solid var(--line); }
+  .pcycle li + li { position:relative; margin-left:18px; } .pcycle li + li::before { content:"→"; position:absolute; left:-20px; color:var(--muted); font-weight:400; }
   .more { display:inline-flex; align-items:center; min-height:44px; margin-top:6px; font-weight:600; }
   .panel { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:20px 22px; }
 
@@ -49,7 +52,7 @@
   .hsteps li::before { content:counter(hs); grid-row:span 2; width:30px; height:30px; border-radius:50%; display:grid; place-items:center;
     border:1.5px solid var(--accent); color:var(--accent); font-weight:700; font-size:14px; }
   .hsteps b { font-size:16px; } .hsteps span { color:var(--fg2); font-size:14.5px; line-height:1.4; }
-  nav.top a.navcta { color:#fff; background:var(--accent); padding:8px 16px; border-radius:10px; font-weight:700; }
+  nav.top a.navcta { color:var(--accent-fg, #fff); background:var(--accent); padding:8px 16px; border-radius:10px; font-weight:700; }
   nav.top a.navcta:hover { color:#fff; filter:brightness(1.1); }
   /* the first screen is one screen: the hero fills the window, so the story starts cleanly at the fold */
   @media (min-width:981px) and (min-height:620px) { .top2 { min-height:calc(100vh - 150px); } }
@@ -400,9 +403,16 @@
     </div>
   </section>
 
+  <section class="blk philo" id="philosophy">
+    <h2>Learn to think. Then learn to trust your thinking.</h2>
+    <p class="sub">Thought Coach helps you understand your decisions, build better thinking habits, and practice them until they
+      come naturally. Nothing is shown while you play: the work happens in review and training, so the game can be yours.</p>
+    <ol class="pcycle" aria-label="The learning cycle"><li>Observe</li><li>Understand</li><li>Practice</li><li>Internalize</li><li>Trust</li></ol>
+    <p><a class="btn" href="/learn" data-ev="philo_learn">How we coach</a></p>
+  </section>
 
   <footer>Thought Coach — Chess Thinking Analysis · <a href="https://github.com/GrantRedfield/thought-coach">open source</a> · engine: Stockfish ·
-    <a href="/questions">The four questions</a> · <a href="/research">Research</a> · <a href="/privacy">Privacy and fair play</a> · <a href="/terms">Terms</a> · <a href="/feedback">Feedback and beta testing</a> · not affiliated with lichess.org</footer>
+    <a href="/learn">How we coach</a> · <a href="/questions">The four questions</a> · <a href="/research">Research</a> · <a href="/privacy">Privacy and fair play</a> · <a href="/terms">Terms</a> · <a href="/feedback">Feedback and beta testing</a> · not affiliated with lichess.org</footer>
   <script>
     // The real examples are published with the site but kept outside the code repository (they quote a player who gave permission).
     // (started in the head) phones get their own opening frame, so only one image is fetched

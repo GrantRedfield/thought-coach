@@ -125,7 +125,7 @@ CSS = """
   text-decoration:none; font-size:15px; color:var(--fg, #eee); background:color-mix(in srgb, var(--fg, #eee) 6%, transparent);
   border:1px solid var(--line, #333); min-height:44px; box-sizing:border-box; }
 .u-btn.go { background:var(--c-action); border-color:var(--c-action); color:#fff; } .u-btn:focus-visible { outline:2px solid #ffc078; outline-offset:2px; }
-.u-more > summary { cursor:pointer; color:var(--accent, #4dabf7); font-weight:600; font-size:14px; padding:6px 0; list-style:none; }
+.u-more > summary { cursor:pointer; color:var(--accent, #f59331); font-weight:600; font-size:14px; padding:6px 0; list-style:none; }
 .u-more > summary::-webkit-details-marker { display:none; } .u-more > summary::after { content:" ›"; }
 .u-more[open] > summary::after { content:" ⌄"; } .u-more > div { padding:4px 0 8px; color:var(--fg2, #aaa); font-size:14.5px; }
 """

@@ -35,7 +35,7 @@ from .critical import _said
 from .coach import human_tc
 from .gametype import classify
 from .strike import EXPLAIN as STRIKE_EXPLAIN
-from . import badges, style, ui, ahead, bayes, masters, studies, timing, tone
+from . import badges, style, ui, ahead, bayes, masters, studies, timing, tone, benchmarks
 from .fmt import PRACTICE_GUARD, move_went, went, game_url, home_url, pct
 
 MAX_BEATS = 5  # three to five moments by default (a decisive game: fewer)
@@ -48,7 +48,7 @@ BLUE, DARK_BLUE, GREEN, RED, ORANGE, PURPLE = "#3c78d8", "#1f4fa8", "#15781b", "
 
 ACCENT = {  # card background accents, by kind
     "try": "#15781b",
-    "intro": "#2a78d6", "masters": "#5f3dc4", "turning": "#d9480f", "trust": "#e8590c", "threat": "#c92a2a", "threat_seen": "#2b8a3e", "threat_late": "#c92a2a",
+    "intro": "#c7600f", "masters": "#5f3dc4", "turning": "#d9480f", "trust": "#e8590c", "threat": "#c92a2a", "threat_seen": "#2b8a3e", "threat_late": "#c92a2a",
     "weak_made": "#e67700", "weak_found": "#2b8a3e", "weak_missed": "#e67700", "worst": "#7048e8",
     "worst_named": "#2b8a3e", "worst_freed": "#2b8a3e", "insight": "#0c8599", "strike": "#f08c00", "decided": "#c92a2a", "clock": "#495057",
     "result": "#343a40", "focus": "#2f9e44", "tide": "#1098ad", "gave_up": "#862e9c", "instinct": "#1c7ed6",
@@ -674,11 +674,11 @@ def masters_way(c: Ctx) -> list[dict]:
 
 
 TIPS = {  # (split, bucket): what to try, when a pattern shows there
-    ("after_slip", "after"): "After a costly move the position is new: take a breath and run your full check before the next one.",
+    ("after_slip", "after"): "After a costly move the position is new: let the last move go and look at the board as it is now.",
     ("situation", "behind"): "When you're losing, look for the move that makes it hardest for them, and keep checking their threats.",
-    ("situation", "ahead"): "When you're winning, ask what they want before every move: that's when attention drops.",
+    ("situation", "ahead"): "When you're winning, keep asking what they want: that's when attention tends to drop.",
     ("their_move", "forcing"): "After a capture or check, the natural reply is often right: check one alternative and their threat first.",
-    ("critical", "critical"): "When only one move holds, slow down: these are the moves that decide games.",
+    ("critical", "critical"): "When only one move holds, that's where your time belongs: these are the moves that decide games.",
     ("mood", "worried"): "When you hear yourself worried, name the threat out loud: a real one needs an answer, a vague one costs time.",
     ("mood", "upbeat"): "When it feels good, check their best reply once more: that's when the tactic lands.",
     ("mood", "quiet"): "When you go quiet, say your candidate moves out loud: it brings the search back.",
@@ -791,11 +791,11 @@ def pick(beats: list[dict], n: int = MAX_BEATS) -> list[dict]:
 
 FOCUS = {
     "q3": ("Ask: what does my opponent want?", "Question 1, their idea",
-           "Before every move, draw one arrow for the move they most want to play."),
+           "When their move changes something, draw one arrow for the move they most want to play next."),
     "candidates": ("Find a second candidate", "Question 4, candidates",
                    "When there's time and the position isn't forced, draw a second, different move before you choose."),
     "trust": ("Trust your candidates", "Instinct vs calculation",
-              "When your first idea looks good, check it once more before switching to something new."),
+              "Explore a promising idea, look for a concrete reason against it, and when there isn't one, play it."),
     "q1": ("Ask: where are the weaknesses?", "Question 2, weaknesses",
            "Before a pawn move, circle the squares it stops guarding, on both sides."),
     "q2": ("Ask: which piece is doing least?", "Question 3, least active piece",
@@ -810,8 +810,8 @@ FOCUS = {
     "check": ("Look once more before you let go", "Blunder check",
               "Before you release the piece, ask one question: what does this move allow?"),
     "ahead": ("Stay alert when you're winning", "When you're ahead",
-              "When the game is going your way, keep one question on every move: what are their checks, captures "
-              "and threats? A good position is where their tactics hide."),
+              "When the game is going your way and something changes, ask what their checks, captures and threats "
+              "are. A good position is where their tactics hide."),
     "sharp": ("Slow down when it's sharp", "Time usage",
               "After a capture, a check or a surprise, ask before you move: is there only one move here? "
               "If there is, that's where your time goes."),
@@ -1106,6 +1106,7 @@ def build(report: dict, analysis: dict, thinking: dict | None, game: chess.pgn.G
                        for f in (history or {}).get("truths", [])], "games": (history or {}).get("games"),
             "style": style.compare((history or {}).get("style"), report),
             "style_map": style.place((history or {}).get("style"), report),
+            "slipped": benchmarks.slipped(report, analysis),  # clearly winning in this game, and not won
             "style_more": {k: (history or {}).get(k) for k in ("style_talk", "style_trail", "style_works", "style_this_talk")}}
 
 
@@ -1629,7 +1630,8 @@ def render(story: dict, player: str | None = None) -> str:
                     "<a class='u-btn' href='/training/'>Today's training</a></p>")
     else:
         practice = f"<p class='endgo'><a class='u-btn go practicenow' href='/training/'>Practice it now</a>{more}</p>"
-    slides.append(("focus", f"""{last}<p class='eyebrow'>Your focus for the next game · {_e(f['tag'])}</p><h2>{_e(f['title'])}</h2>
+    slip = f"<p class='slipped'>{_e(story['slipped'])}</p>" if story.get("slipped") else ""
+    slides.append(("focus", f"""{last}<p class='eyebrow'>Your focus for the next game · {_e(f['tag'])}</p><h2>{_e(f['title'])}</h2>{slip}
 {keep}<p class='habit'>{_e(f['habit'])}</p>{practice}{ui.disclose("Why this focus?", f"<p>{_link_moves(_e(f['why']), story)}{(' ' + _e(f['across'])) if f.get('across') else ''}</p>")}
 {VOICE_HINT if story.get('voice_off') else ''}<div class='end'><a class='home' href='{_e(home_url())}'>{'&larr; About this sample' if player else '&larr; Back to your home page'}</a>{f"<a href='{GUIDE}'>How to show your thinking</a>" if f['key'] == 'input' else ''}<a href='{_e(game_url(story['id']))}'>See the full review</a><a href='https://lichess.org/{_e(story['id'])}{"/black" if story.get("color") == "black" else ""}' target='_blank' rel='noopener'>Analyze on lichess</a>
 <button type='button' class='replay'>Watch again</button></div>"""))
@@ -1667,7 +1669,7 @@ def render(story: dict, player: str | None = None) -> str:
 <p class="hint"><span class="count"></span><span class="keys"> · use ← → to move between cards</span></p></main>
 <script type="application/json" id="plies">{plies_json}</script>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">{PIECE_DEFS}</svg>
-<script>{JS}{MOVES_JS}</script></body></html>"""
+<script>{JS}{MOVES_JS}{'' if player else REFLECT_JS}</script></body></html>"""
     page = _name_the_numbers(page)
     if player:
         from .coach import third_html
@@ -1676,6 +1678,58 @@ def render(story: dict, player: str | None = None) -> str:
 
 
 PIECE_DEFS = re.search(r"<defs>.*?</defs>", chess.svg.board(chess.Board(), coordinates=False), re.S).group(0)
+
+# "Before we review, what did you notice?": the player's own account of the game, asked before the story's conclusions and
+# skipped with one tap. Only on the player's own story, only when signed in as them, and kept apart from what was recorded.
+REFLECT_JS = r"""
+(() => {
+  const m = /^\/u\/([^/]+)\/games\/([A-Za-z0-9]{8})\//.exec(location.pathname); if (!m) return;
+  const gid = m[2], skipKey = 'tc-reflect-skip:' + gid, force = /[?&]reflect=1/.test(location.search);
+  try { if (!force && localStorage.getItem(skipKey)) return; } catch (e) {}
+  const LABEL = { focused: 'Focused', calm: 'Calm', confident: 'Confident', uncertain: 'Uncertain', rushed: 'Rushed',
+    overthinking: 'Overthinking', frustrated: 'Frustrated', distracted: 'Distracted', tired: 'Mentally tired', other: 'Other' };
+  fetch('/api/reflections', { credentials: 'same-origin' }).then(r => r.json()).then(d => {
+    if (!d.signed_in || d.id !== decodeURIComponent(m[1]).toLowerCase()) return;
+    const had = (d.items || {})[gid]; if (had && !force) return;
+    const css = document.createElement('style');
+    css.textContent = `.rfl{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:16px;background:#000c;overflow:auto}
+.rfl .box{width:min(560px,100%);background:#1a1a19;color:#f0efec;border:1px solid #3a3a36;border-radius:20px;padding:24px 24px 20px;font:16px/1.45 system-ui,"Segoe UI",sans-serif}
+.rfl h2{margin:0 0 6px;font-size:25px;line-height:1.15}.rfl p{margin:0 0 14px;color:#c3c2b7;font-size:15px}
+.rfl .chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.rfl .chips button{min-height:44px;padding:8px 14px;border-radius:999px;border:1.5px solid #4a4a45;background:none;color:inherit;font:inherit;font-size:15px;cursor:pointer}
+.rfl .chips button[aria-pressed=true]{background:#e8590c;border-color:#e8590c;color:#fff;font-weight:700}
+.rfl textarea{width:100%;min-height:84px;box-sizing:border-box;border-radius:12px;border:1.5px solid #4a4a45;background:#121211;color:inherit;font:inherit;font-size:15px;padding:10px 12px;resize:vertical}
+.rfl .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;align-items:center}
+.rfl .go{min-height:46px;padding:10px 20px;border-radius:12px;border:0;background:#e8590c;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.rfl .skip{min-height:46px;padding:10px 16px;border-radius:12px;border:1.5px solid #4a4a45;background:none;color:inherit;font:inherit;cursor:pointer}
+.rfl .fine{margin:12px 0 0;font-size:13px;color:#8f8e86}.rfl :focus-visible{outline:3px solid #ffc9a3;outline-offset:2px}`;
+    document.head.appendChild(css);
+    const el = document.createElement('div'); el.className = 'rfl'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-labelledby', 'rfl-h');
+    el.innerHTML = `<div class="box"><h2 id="rfl-h">Before we review, what did you notice?</h2>
+<p>How did the game feel? Pick any that fit, in any combination, or skip. This is for you: it stays private.</p>
+<div class="chips">${(d.feelings || Object.keys(LABEL)).map(k => `<button type="button" data-k="${k}" aria-pressed="false">${LABEL[k] || k}</button>`).join('')}</div>
+<label for="rfl-n" style="display:block;margin:0 0 6px;font-size:14px;color:#c3c2b7">Anything else, in your own words (optional)</label>
+<textarea id="rfl-n" maxlength="1000" placeholder="I felt comfortable in the opening, but after missing a tactic I started second-guessing myself."></textarea>
+<div class="row"><button type="button" class="go">Save and see the story</button><button type="button" class="skip">Skip</button></div>
+<p class="fine">Kept apart from what was recorded, never shared or used in research. You can change or delete it on your Thinking Profile.</p></div>`;
+    document.body.appendChild(el);
+    const note = el.querySelector('textarea');
+    if (had) { note.value = had.note || ''; (had.feelings || []).forEach(k => { const b = el.querySelector(`[data-k="${k}"]`); if (b) b.setAttribute('aria-pressed', 'true'); }); }
+    el.querySelectorAll('.chips button').forEach(b => b.onclick = () => b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'));
+    const close = () => { el.remove(); css.remove(); try { localStorage.setItem(skipKey, '1'); } catch (e) {} };
+    el.querySelector('.skip').onclick = close;
+    el.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') close(); });
+    el.querySelector('.go').onclick = () => {
+      const feelings = [...el.querySelectorAll('.chips button[aria-pressed=true]')].map(b => b.dataset.k), text = note.value.trim();
+      if (!feelings.length && !text) return close();
+      fetch('/api/reflection', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ game: gid, feelings, note: text }) }).catch(() => {}).then(close);
+    };
+    el.querySelector('.chips button').focus();
+  }).catch(() => {});
+})();
+"""
 
 MOVES_JS = """
 (() => {
@@ -1937,6 +1991,7 @@ blockquote { margin:0; padding:10px 14px; border-left:3px solid var(--accent); b
 .evline span { color:#ffffff8c; }
 .slide .u-more { margin-top:8px; } .slide .u-more > summary { color:#fff; } .slide .u-more > div { color:#ffffffd9; }
 .slide .u-btn { margin-top:12px; } .slide .u-btn:not(.go) { color:#fff; background:#ffffff1f; border-color:#ffffff33; }
+.slipped { margin:0 0 10px; padding:10px 14px; border-radius:12px; background:#ffffff12; border-left:4px solid #e8a400; font-size:15.5px; }
 .endgo { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0 0; } .endgo .u-btn { margin:0; }
 .twocol { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:8px 0 12px; }
 .kept { padding:10px 12px; border-radius:12px; background:#ffffff12; } .kept .k { margin:0 0 2px; font-size:12px; text-transform:uppercase;

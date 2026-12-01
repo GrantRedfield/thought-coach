@@ -1,11 +1,11 @@
 /* Thought Coach site pages (landing, setup). Same colours as the review pages. */
 :root { color-scheme: light; --bg:#f4f3ef; --card:#fcfcfb; --fg:#0b0b0b; --fg2:#52514e; --muted:#8a8984; --line:#e4e3dd;
-  --accent:#2a78d6; --accent-fg:#ffffff; --good:#1e8e3e; --warn:#c26a00; --soft:#2a78d614; }
+  --accent:#b84d08; --accent-fg:#ffffff; --good:#1e8e3e; --warn:#c26a00; --soft:#b84d0814; }
 @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { color-scheme: dark; --bg:#121211; --card:#1a1a19;
-  --fg:#f0efec; --fg2:#c3c2b7; --muted:#8f8e86; --line:#2e2e2b; --accent:#3987e5; --accent-fg:#ffffff; --good:#3fa95c;
-  --warn:#d98a1c; --soft:#3987e51f; } }
+  --fg:#f0efec; --fg2:#c3c2b7; --muted:#8f8e86; --line:#2e2e2b; --accent:#f59331; --accent-fg:#1a1106; --good:#3fa95c;
+  --warn:#d98a1c; --soft:#f593311f; } }
 :root[data-theme="dark"] { color-scheme: dark; --bg:#121211; --card:#1a1a19; --fg:#f0efec; --fg2:#c3c2b7; --muted:#8f8e86;
-  --line:#2e2e2b; --accent:#3987e5; --accent-fg:#ffffff; --good:#3fa95c; --warn:#d98a1c; --soft:#3987e51f; }
+  --line:#2e2e2b; --accent:#f59331; --accent-fg:#1a1106; --good:#3fa95c; --warn:#d98a1c; --soft:#f593311f; }
 
 * { box-sizing:border-box; }
 body { background:var(--bg); color:var(--fg); font:16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; margin:0; padding:28px 16px 64px; }
