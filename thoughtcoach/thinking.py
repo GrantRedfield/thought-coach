@@ -42,7 +42,7 @@ def full_name(prof: dict, st: tuple) -> str:
     return st[0]
 
 
-_WHO = re.compile(r"\b(your opponent(?:&#x27;s)?|your own|yours|your|theirs|their)\b", re.I)  # "your opponent" is them, not you
+_WHO = re.compile(r"\b(your opponent(?:&#x27;s)?|your own|yours|your(?= (?:ideas?|moves?|plans?|candidates?)\b)|theirs|their)\b", re.I)  # "your opponent" is them, not you
 
 
 def who(text: str) -> str:
@@ -397,21 +397,40 @@ def panel(slow: list[dict], srows: list[dict]) -> str:
     dec, bg = deep.by_decision(decs), deep.by_game(slow, srows)
     st = name_of(prof)
     usual = st[1] if st else None
-    deepdive = (situations(deep.by_context(decs), deep.under_clock(decs)) + outcomes(deep.by_result(decs))
-                + results(bg) + compare(dec, bg))
+    # which style works, then where; results by decision and by game sit side by side; the style-against-style table last
+    deepdive = (works(dec, usual) + situations(deep.by_context(decs), deep.under_clock(decs))
+                + "<div class='tp-two'>" + outcomes(deep.by_result(decs)) + results(bg) + "</div>" + compare(dec, bg))
     masters = ("<section class='tp-sec'><h2>You and the masters</h2><p class='tp-sub'>The grey box on the map and the bands on the "
                "strips are where most masters sit, pooled across many games. They are a reference, not a target: masters "
                "differ from each other, this set doesn't cover every strong way of thinking, and sharing a style with them "
-               "says nothing about strength.</p></section>")
+               "says nothing about strength.</p><p class='tp-sub'><b>Sitting where the masters sit isn't the goal.</b> A master can keep "
+               "the list short or decide fast because years of patterns do much of the checking for them: that is the usual "
+               "explanation for how strong players think, not something measured here. If those patterns are still being built, "
+               "copying a master's short list means skipping the check they no longer need. Checking your work (their reply, one "
+               "more candidate) matters more for you than it does for them.</p></section>")
     q = lambda title, sub: f"<h2 class='tp-h'>{title}<small>{sub}</small></h2>"  # noqa: E731
-    return (identity(prof, talk, decs) + naming(prof)
-            + works(dec, usual)
-            + q("How do I think?", "your map, your tendencies and the four styles")
-            + "<div class='tp-two'>" + progress.style_trail(slow, srows) + progress.fingerprint(slow) + "</div>"
-            + explorer(decs, dec, bg, usual) + masters
-            + q("When do I think best?", "your decisions and games, with how far each finding can be trusted") + deepdive
-            + q("How can I think better?", "one thing to try, and where to practice it") + coach(deep.synthesis(prof, dec))
-            + q("The mental game", "attention, commitment and recovery: observations, never a score") + mental.section(slow))
+    from . import ui
+
+    # Four views, one question each. The map over time is in Evolution only: the profile's own map is the one large map here.
+    trail = progress.style_trail(slow, srows)
+    go = lambda key, t, b_: f"<a href='#profile/{key}'><b>{t}</b><span>{b_}</span><i>Open &rsaquo;</i></a>"  # noqa: E731
+    more = ("<div class='sv-next' style='margin-top:18px'>"
+            + go("effectiveness", "When does my thinking work best?", "Your decisions and results by style and by situation, with how far each can be trusted.")
+            + go("mental", "The mental game", "Recovery, commitment and attention: observations and your own reflections, never a score.")
+            + "<a href='#form/skills'><b>How has it changed?</b><span>Your four questions and the depth of your lines, game by game, on Progress.</span><i>Open &rsaquo;</i></a></div>")
+    views = [("overview", "Overview",
+              # the name, then the picture of it (your games on the map, your fingerprint), then where the name comes from.
+              # With the big map right below, the top card drops its small copy of the same map.
+              (identity(prof, talk, decs).replace("class='tp-id tp-hero'", "class='tp-id tp-hero nomap'", 1) if trail else identity(prof, talk, decs))
+              + "<div class='tp-two'>" + trail + progress.fingerprint(slow) + "</div>"
+              + naming(prof) + explorer(decs, dec, bg, usual) + masters + more),
+             ("effectiveness", "Effectiveness",
+              q("When do I think best?", "your decisions and games, with how far each finding can be trusted") + deepdive
+              + q("How can I think better?", "one thing to try, and where to practice it") + coach(deep.synthesis(prof, dec))),
+             ("mental", "Mental game", q("The mental game", "attention, commitment and recovery: observations, never a score. Only you see this.") + mental.section(slow))]
+    views = [v for v in views if v[2]]
+    return (ui.subnav("profile", [(k, t) for k, t, _ in views], "Thinking Profile views")
+            + "".join(ui.subview(k, body, first=i == 0) for i, (k, _, body) in enumerate(views)))
 
 
 CSS = """
@@ -432,8 +451,9 @@ dialog.tp-card::backdrop { background:#000b; } .tp-card .tc-in { padding:20px; }
 .tc-opts label.ck { display:flex; align-items:center; gap:8px; font-size:14.5px; color:var(--fg); min-height:44px; } .tc-opts input { width:18px; height:18px; }
 .tc-opts select { font:inherit; padding:9px 10px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--fg); min-height:44px; }
 .tc-go { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 0; }
-.w-me, .w-them { font-weight:800; padding:0 .22em; border-radius:.3em; white-space:nowrap; }
-.w-me { color:#ffc078; background:#ffc0781f; } .w-them { color:#e599f7; background:#e599f71f; }
+/* always a word inside its sentence, whatever the section does to its other bold text */
+b.w-me, b.w-them { display:inline !important; font-size:inherit !important; line-height:inherit !important; font-weight:800; padding:0 .22em; border-radius:.3em; white-space:nowrap; }
+b.w-me { color:#ffc078 !important; background:#ffc0781f; } b.w-them { color:#e599f7 !important; background:#e599f71f; }
 .nm-rows { display:grid; gap:10px; }
 .nm-row { display:grid; grid-template-columns:30px minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(150px, .7fr); gap:8px 18px; align-items:center; padding:12px 16px; border-radius:14px;
   background:var(--card); border:1px solid var(--line); }
@@ -458,6 +478,7 @@ dialog.tp-card::backdrop { background:#000b; } .tp-card .tc-in { padding:20px; }
 .tp-hero { display:grid; grid-template-columns:minmax(0, 1fr) minmax(260px, 360px); gap:clamp(18px, 2.4vw, 36px); align-items:center; padding:20px 24px !important;
   margin:0 0 8px; border-radius:22px; border:1px solid var(--line);
   background:radial-gradient(110% 140% at 0% 0%, color-mix(in srgb, var(--qc) 30%, transparent), transparent 62%), var(--card); }
+.tp-hero.nomap { grid-template-columns:1fr; } .tp-hero.nomap .tp-hmap { display:none; }
 .tp-hmap .tpmap { aspect-ratio:4 / 3 !important; box-shadow:0 18px 50px #0008; } .tp-hmap .tpmap .q { padding:12px 14px !important; }
 .tp-hmap .tpmap .q span { font-size:clamp(11px, 1vw, 15px) !important; } .tp-hmap .tpmap .dot { width:22px !important; }
 .tp-mapcap { margin:10px 0 0; font-size:13px; color:var(--muted); text-align:center; }
@@ -623,7 +644,7 @@ JS = CARD_JS + "(() => { const TIPS = " + TIPS + """;
   const show = (el) => {
     const t = TIPS[el.dataset.styleTip]; if (!t) return;
     tip.style.setProperty('--qc', t.color);
-    const who = (x) => esc(x).replace(/(^|[^a-z])(your opponent(?:&#39;s)?|your own|yours|your|theirs|their)(?![a-z])/gi, (m, pre, w) => `${pre}<b class="${/^you/i.test(w) && !/opponent/i.test(w) ? 'w-me' : 'w-them'}" style="display:inline;font-size:inherit">${w}</b>`);
+    const who = (x) => esc(x).replace(/(^|[^a-z])(your opponent(?:&#39;s)?|your own|yours|your(?= (?:ideas?|moves?|plans?|candidates?)(?![a-z]))|theirs|their)(?![a-z])/gi, (m, pre, w) => `${pre}<b class="${/^you/i.test(w) && !/opponent/i.test(w) ? 'w-me' : 'w-them'}" style="display:inline;font-size:inherit">${w}</b>`);
     tip.innerHTML = `<b>${esc(t.name)}</b><span class="s">${who(t.short)}</span><p>${who(t.desc)}</p>`
       + `<p class="pm"><i class="pl">+</i>${esc(t.plus)}</p><p class="pm"><i class="mi">&minus;</i>${esc(t.minus)}</p>`;
     tip.hidden = false; shown = el; at = Date.now();

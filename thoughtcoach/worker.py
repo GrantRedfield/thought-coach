@@ -176,12 +176,94 @@ def review_one(s3, data: str, site: str, user: str, gid: str) -> None:
     finally:
         progress.HOOK = None
     _publish(s3, data, site, user, gid, out, games)
+    try:  # keep the game record with the review, so a later page rebuild needn't ask lichess for it
+        s3.upload_file(str(games / f"{gid}.pgn"), data, f"data/{user}/pgn/{gid}.pgn")
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
     try:  # the training positions are extra: a failure here mustn't lose the review
         training_one(s3, data, user, out, games, only={gid})
     except Exception:  # noqa: BLE001
         traceback.print_exc()
     _strip_audio(s3, data, user, gid, path)
     _status(s3, site, user, gid, "done", finished_at=time.time(), **first_insight(out, gid))
+
+
+def _pgn(s3, data: str, user: str, gid: str, games: Path) -> Path:
+    """The game's record: this server's copy, else the one kept with the player's data, else lichess (and then kept, so
+    the next rebuild doesn't ask lichess again)."""
+    from .__main__ import fetch_pgn
+
+    path, key = games / f"{gid}.pgn", f"data/{user}/pgn/{gid}.pgn"
+    if not path.exists():
+        try:
+            s3.download_file(data, key, str(path))
+        except Exception:  # noqa: BLE001 - not kept yet
+            path.unlink(missing_ok=True)
+    had = path.exists()
+    path = fetch_pgn(gid, games)
+    if not had:
+        try:
+            s3.upload_file(str(path), data, key)
+        except Exception:  # noqa: BLE001 - a copy for next time, nothing more
+            traceback.print_exc()
+    return path
+
+
+def pages_one(s3, data: str, site: str, user: str) -> int:
+    """Rebuild every page of one player from their saved reviews: each game's review and story, then their home page.
+    For releases that change how things are shown. Nothing is measured again: the engine analysis, the recorded thinking
+    and the report are read as they were saved (the engine is only asked for the short lines on a review's key moments).
+    Returns how many games were rebuilt."""
+    import chess
+
+    from . import fmt
+    from .__main__ import Engine, build_parser, engine_settings, find_stockfish, read_pgn, render_dashboard, write, write_story
+
+    if not USER.match(user):
+        raise ValueError(f"bad user id {user!r}")
+    home = WORK / user
+    out, games = home / "out", WORK / "games"
+    for d in (home / "recordings", out, games):
+        d.mkdir(parents=True, exist_ok=True)
+    _sync_saved(s3, data, user, out)
+    fmt.SITE["base"] = f"/u/{user}"
+    args = build_parser().parse_args(["review", "-", "--out", str(out), "--games", str(games)])
+    read = lambda p: json.loads(p.read_text(encoding="utf-8")) if p.exists() else None  # noqa: E731
+    page = {"ContentType": "text/html; charset=utf-8", "CacheControl": "no-cache"}
+    done = 0
+    # oldest first, as they were reviewed: each story's focus looks back at the games before it
+    reports = sorted(out.glob("*.gaps.json"), key=lambda p: p.stat().st_mtime)
+    with Engine(find_stockfish(args.stockfish), engine_settings(args)) as engine:
+        for gp in reports:
+            gid = gp.name.split(".")[0]
+            try:
+                report, analysis, thinking = read(gp), read(out / f"{gid}.json"), read(out / f"{gid}.thinking.json")
+                if not report or not analysis:
+                    continue
+                game = read_pgn(_pgn(s3, data, user, gid, games))
+
+                def line_for(fen: str, uci: str) -> str:
+                    board = chess.Board(fen)
+                    info = engine.analyse(board, root_moves=[chess.Move.from_uci(uci)])[0]
+                    return board.variation_san(info.get("pv", [])[:4])
+
+                stamp = gp.stat().st_mtime   # the home page sorts by when a game was reviewed: rebuilding isn't reviewing
+                write(out / f"{gid}.html", render_dashboard(report, analysis, thinking, args.critical, line_for, game=game))
+                write(out / f"{gid}.story.html", write_story(report, analysis, thinking, game, out, games))
+                os.utime(gp, (stamp, stamp))
+                s3.upload_file(str(out / f"{gid}.html"), site, f"u/{user}/games/{gid}/index.html", ExtraArgs=page)
+                s3.upload_file(str(out / f"{gid}.story.html"), site, f"u/{user}/games/{gid}/story/index.html", ExtraArgs=page)
+                s3.upload_file(str(out / f"{gid}.story.json"), data, f"data/{user}/{gid}.story.json")
+                done += 1
+            except Exception:  # noqa: BLE001 - one game that won't rebuild mustn't stop the rest
+                traceback.print_exc()
+    from .server import Reviews, list_page
+
+    reviews = Reviews(home / "recordings", out, games)
+    reviews.status = {p.name.split(".")[0]: {"game_id": p.name.split(".")[0], "state": "done"} for p in out.glob("*.gaps.json")}
+    s3.put_object(Bucket=site, Key=f"u/{user}/index.html", Body=list_page(reviews, owner=user).encode("utf-8"),
+                  ContentType=page["ContentType"], CacheControl="no-cache")
+    return done
 
 
 INSIGHT_KINDS = ("turning", "threat", "dropped", "candidates", "piece", "weak")  # the story's key-moment cards, best first
@@ -364,6 +446,16 @@ def run() -> int:
             print(f"puzzle voice {job.get('job')} for {job.get('user')}", file=sys.stderr)
             try:
                 puzzle_voice_one(s3, data, job.get("user", ""), job.get("job", ""))
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+            sqs.delete_message(QueueUrl=source, ReceiptHandle=msg["ReceiptHandle"])
+            last_job = time.time()
+            continue
+        if job.get("type") == "pages":  # a release that changed how pages look: rebuild this player's from their saved reviews
+            t0 = time.time()
+            try:
+                n = pages_one(s3, data, site, job.get("user", ""))
+                print(f"pages for {job.get('user')}: {n} games in {time.time() - t0:.0f} s", file=sys.stderr)
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
             sqs.delete_message(QueueUrl=source, ReceiptHandle=msg["ReceiptHandle"])

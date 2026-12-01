@@ -147,9 +147,32 @@ def depth_trend(games: list[dict]) -> str:
     return ("<section class='pdepth'><h2>Depth of your lines</h2><p class='cap'>Of the candidates you record, the share you take a move "
             "further: their reply, or your next move. Only legal lines count. This describes how you search; in the masters' games "
             f"deeper lines did not go wrong less often, so more is not better by itself.</p><div class='pqgrid one'>{card}"
-            f"<div class='pq note'><p class='pqt'><span>Next to strong players</span></p><p class='pqd'>Their average is {depth.CENTRE:.0%}; "
-            f"most sit between {depth.MASTER_RANGE[0]:.0%} and {depth.MASTER_RANGE[1]:.0%}.</p><p class='pqs'>Everyone goes deeper on a long "
-            "think than a quick move, so a game of hard positions reads deeper. Your review shows the longest line at each decision.</p></div></div></section>")
+            f"{_depth_beside(per)}</div></section>")
+
+
+def _depth_beside(per: list[tuple[int, int]]) -> str:
+    """Beside the trend: where all your games together sit on strong players' range, and each game as a bar over that range."""
+    k, n = _sum(per)
+    you, (lo, hi) = k / n, depth.MASTER_RANGE
+    where = ("inside the range most strong players sit in" if lo <= you <= hi else
+             "past the deep end of strong players' usual range" if you > hi else "short of strong players' usual range")
+    strip = (f"<div class='dstrip' role='img' aria-label='You {you:.0%}; strong players average {depth.CENTRE:.0%}, most between {lo:.0%} and {hi:.0%}'>"
+             f"<i class='band' style='left:{lo:.0%};width:{hi - lo:.0%}'></i><i class='avg' style='left:{depth.CENTRE:.0%}'></i>"
+             f"<i class='you' style='left:{min(max(you, 0.02), 0.98):.1%}'></i></div>"
+             "<p class='dends'><span>Surface: one move at a time</span><span>Deep: lines taken further</span></p>")
+    bars = "".join(
+        (f"<i style='height:{max(kk / nn, 0.02):.0%}' title='Game {i + 1}: {kk} of {nn} candidates taken further ({kk / nn:.0%})'></i>" if nn >= 4
+         else f"<i class='none' title='Game {i + 1}: too few candidates recorded'></i>") for i, (kk, nn) in enumerate(per))
+    return ("<div class='pq dside'><p class='pqt'><span>Next to strong players</span></p>"
+            f"<p class='dyou'><b>{you:.0%}</b> across all your games, {where}.</p>{strip}"
+            f"<p class='dkey'><span class='k-you'>You</span><span class='k-band'>Most strong players, {lo:.0%} to {hi:.0%}</span>"
+            f"<span class='k-avg'>Their average, {depth.CENTRE:.0%}</span></p>"
+            f"<p class='pqt dsub'><span>Game by game</span><small>oldest to newest · taller is deeper, not better</small></p>"
+            f"<div class='dplot'><i class='band' style='bottom:{lo:.0%};height:{hi - lo:.0%}'></i><i class='avg' style='bottom:{depth.CENTRE:.0%}'></i>"
+            f"<span class='yl' style='bottom:100%'>100%</span><span class='yl' style='bottom:{depth.CENTRE:.0%}'>{depth.CENTRE:.0%}</span><span class='yl' style='bottom:0'>0%</span>"
+            f"<div class='dbars'>{bars}</div></div>"
+            "<p class='pqs'>Everyone goes deeper on a long think than a quick move, so a game of hard positions reads deeper. "
+            "Your review shows the longest line at each decision.</p></div>")
 
 
 def questions(games: list[dict]) -> str:
@@ -460,7 +483,7 @@ CSS = """
 .pfocus .peyebrow { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--fg2); font-weight:600; }
 .pfocus .fbadge { font-size:12.5px; padding:3px 11px; } .pfocus .fbar { font-size:13.5px; max-width:640px; }
 .pfocus .ftext { margin:10px 0 0; font-size:14.5px; color:var(--fg2); }
-.pqgrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap:14px; }\n.pqgrid.one { grid-template-columns:minmax(0, 340px) minmax(0, 1fr); } .pq.note { background:none; } @media (max-width:700px) { .pqgrid.one { grid-template-columns:1fr; } }
+.pqgrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap:14px; }\n.pqgrid.one { grid-template-columns:minmax(0, 340px) minmax(0, 1fr); } .pq.note { background:none; }\n.dside { display:flex; flex-direction:column; gap:8px; min-width:0; } .dside p { margin:0; } .dyou { font-size:15px; color:var(--fg2); } .dyou b { font-size:22px; color:var(--fg); margin-right:4px; }\n.dstrip { position:relative; height:12px; border-radius:999px; background:color-mix(in srgb, var(--fg) 9%, transparent); margin:8px 0 0; }\n.dstrip .band, .dplot .band { position:absolute; background:color-mix(in srgb, var(--fg) 20%, transparent); } .dstrip .band { top:0; bottom:0; border-radius:999px; }\n.dstrip .avg { position:absolute; top:-4px; bottom:-4px; width:2px; margin-left:-1px; background:var(--fg2); }\n.dstrip .you { position:absolute; top:50%; width:18px; height:18px; margin:-9px 0 0 -9px; border-radius:50%; background:var(--accent, #f59331); box-shadow:0 0 0 3px var(--card); }\n.dends, .dkey { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 16px; font-size:12.5px; color:var(--muted); } .dkey { justify-content:flex-start; }\n.dkey span::before { content:''; display:inline-block; vertical-align:middle; margin-right:6px; } .dkey .k-you::before { width:10px; height:10px; border-radius:50%; background:var(--accent, #f59331); }\n.dkey .k-band::before { width:16px; height:9px; border-radius:3px; background:color-mix(in srgb, var(--fg) 24%, transparent); } .dkey .k-avg::before { width:2px; height:12px; background:var(--fg2); }\n.dsub { margin-top:10px !important; display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; } .dsub small { color:var(--muted); font-weight:400; font-size:12.5px; }\n.dplot { position:relative; flex:1 1 auto; min-height:120px; margin:6px 0 2px 38px; border-bottom:1px solid var(--line); } .dplot .band { left:0; right:0; }\n.dplot .avg { position:absolute; left:0; right:0; border-top:1px dashed var(--fg2); opacity:.7; } .dplot .yl { position:absolute; left:-38px; width:32px; text-align:right; font-size:11px; color:var(--muted); transform:translateY(50%); }\n.dbars { position:absolute; inset:0; display:flex; align-items:flex-end; gap:clamp(2px, .5vw, 8px); padding:0 4px; }\n.dbars i { flex:1 1 0; max-width:84px; min-width:3px; border-radius:4px 4px 0 0; background:var(--accent, #f59331); opacity:.9; } .dbars i:hover { opacity:1; outline:2px solid var(--fg); }\n.dbars i.none { height:3px; background:color-mix(in srgb, var(--fg) 25%, transparent); } @media (max-width:700px) { .pqgrid.one { grid-template-columns:1fr; } }
 .pq { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 18px 12px; display:flex; flex-direction:column; gap:3px; min-width:0; transition:border-color .15s; }
 .pq:hover { border-color:var(--line2, #505050); }
 .pq .pqt { margin:0 0 6px; font-size:15.5px; line-height:1.3; color:var(--fg); font-weight:600; }

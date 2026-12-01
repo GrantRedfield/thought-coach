@@ -97,4 +97,6 @@ def test_your_and_their_are_marked_and_your_opponent_counts_as_them():
     out = thinking.who("You check what your opponent wants first, then draw several candidates of your own. Their idea, then yours.")
     assert "<b class='w-them'>your opponent</b>" in out and "<b class='w-me'>your own</b>" in out
     assert "<b class='w-them'>Their</b>" in out and "<b class='w-me'>yours</b>" in out
+    lead = thinking.who("Your first arrows are your own ideas, then your moves.")   # a plain 'Your' says nothing about whose idea it is
+    assert lead.startswith("Your first") and "<b class='w-me'>your own</b>" in lead and "<b class='w-me'>your</b> moves" in lead
     assert "w-me" not in thinking.who("you're there") and "w-them" not in thinking.who("there they are")   # only the words that say whose idea it is

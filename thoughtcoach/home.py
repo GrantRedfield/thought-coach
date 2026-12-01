@@ -558,7 +558,7 @@ def since_visit(slow: list[dict], srows: list[dict], items: list[dict], story: d
 
 
 def progress_tab(rows: list[dict], srows: list[dict], slow: list[dict], sprof: dict | None, latest_story: dict | None,
-                 items: list[dict], note: str) -> str:
+                 items: list[dict], note: str, parts: dict | None = None) -> str:
     """Am I getting better at how I think? The current focus, the four questions, the style map over time and what's
     true of streaks and milestones, from rapid and slower games; the plain results and every game folded underneath."""
     fold = lambda title, body: (f"<section class='profile'><details class='fold big'><summary>{title}</summary>"  # noqa: E731
@@ -578,13 +578,29 @@ def progress_tab(rows: list[dict], srows: list[dict], slow: list[dict], sprof: d
     # what you see first is the pictures: the four questions' trends, then every game as a column; the focus and the
     # small print about which games count come after them
     glance = chart.replace("<section class='chart'>", "<section class='chart pglance'><h2>Game by game</h2>", 1)
-    return (head + progress.questions(slow) + glance + note + focus_lead(items, latest_story) + progress.depth_trend(slow) + benchmarks.section(slow)[0]
-            + clock_use(slow) + miles
-            + fold("Rating, accuracy and results", form(srows, sprof))
-            + fold("Your best game as a template", noticed.best_game(slow, srows))
-            + fold("Earlier focuses", f"<p class='cap'>Games before each focus against the games since.</p><div class='fgrid'>"
-                   f"{''.join(_focus_card(e) for e in earlier)}</div>" if earlier else "")
-            )
+    parts = parts or {}
+    # Four views, one question each. Overview: am I becoming a stronger decision-maker? The rest is the evidence, by subject.
+    changed = coach_read(slow) or highlight(slow)
+    skills = (progress.depth_trend(slow) + benchmarks.section(slow)[0]
+              + fold("The four questions: the evidence behind each", parts.get("questions", ""))
+              + fold("Candidate moves: the order of your arrows", order.section(slow) if slow else ""))
+    clock = clock_use(slow)
+    history = (miles + fold("Rating, accuracy and results", form(srows, sprof)).replace("<details class='fold big'>", "<details class='fold big' open>", 1)
+               + fold("Your best game as a template", noticed.best_game(slow, srows))
+               + fold("Earlier focuses", f"<p class='cap'>Games before each focus against the games since.</p><div class='fgrid'>"
+                      f"{''.join(_focus_card(e) for e in earlier)}</div>" if earlier else ""))
+    nxt = lambda key, t, b: f"<a href='#form/{key}'><b>{t}</b><span>{b}</span><i>Open &rsaquo;</i></a>"  # noqa: E731
+    more = ("<section class='svmore'><h2>Go deeper</h2><div class='sv-next'>"
+            + (nxt("skills", "Thinking skills", "How far you take your lines, how you compare at your rating, and the evidence behind the four questions.") if skills else "")
+            + (nxt("time", "Time management", "How you spend your clock, and how your accuracy holds as it runs down.") if clock else "")
+            + (nxt("history", "History", "Milestones, rating and results, your best game and earlier focuses.") if history else "")
+            + "</div></section>")
+    views = [("overview", "Overview", progress.questions(slow) + glance + note + focus_lead(items, latest_story)
+              + (f"<section class='svchg'><h2>What changed recently</h2><div class='cards'>{changed}</div></section>" if changed else "") + more),
+             ("skills", "Thinking skills", skills), ("time", "Time management", clock), ("history", "History", history)]
+    views = [v for v in views if v[2]]
+    return (head + ui.subnav("form", [(k, t) for k, t, _ in views], "Progress views")
+            + "".join(ui.subview(k, body, first=i == 0) for i, (k, _, body) in enumerate(views)))
 
 
 def _latest_line(last: dict, story: dict | None) -> str:
@@ -860,10 +876,14 @@ def discoveries_panel(found: list[dict], slow: list[dict], parts: dict, note: st
                     "<span class='links'><a href='/training/'>Today's session</a>"
                     + (f"<a href='/puzzles/#{cat[0]}/1'>Master moments: {cat[1]}</a>" if cat else "")
                     + "<a href='#form' data-open-tab='form'>Is it changing?</a></span></div>")
-    top = (sec("What may be costing you?", "patterns where your decisions go wrong more often", "".join(observation(f, evidence=True) for f in cost))
-           + sec("How do you work?", "habits in how you record and decide: neither good nor bad by themselves", "".join(observation(f, evidence=True) for f in how))
-           + sec("What has changed recently?", "your last few games against the ones before", coach_read(slow) or highlight(slow))
-           + sec("What should you practice?", "the one thing your latest game pointed at", practice))
+    # one set, what may be costing you first and the surest first within that; each card says what it is about, so the
+    # filter above can show one subject at a time. A discovery sits in exactly one subject.
+    mark = lambda f: observation(f, evidence=True).replace("<div class='card disc", f"<div data-sv='{DISC_CAT.get(f['key'], 'decision')}' class='card disc", 1)  # noqa: E731
+    grow = lambda body: body.replace("<section class='dmod'>", "<section class='dmod' data-sv='growth'>", 1)  # noqa: E731
+    top = (sec("What your games show", "what may be costing you first, then how you work: each one a thing to look into, not a verdict",
+               "".join(mark(f) for f in cost + how)).replace("<section class='dmod'>", "<section class='dmod' data-sv-group>", 1)
+           + grow(sec("What has changed recently?", "your last few games against the ones before", coach_read(slow) or highlight(slow)))
+           + grow(sec("What should you practice?", "the one thing your latest game pointed at", practice)))
     # the count of what was found, in colour, before the cards themselves
     tile = lambda n, label, tone: f"<div class='dsum-t' style='--tc:{tone}'><b>{n}</b><span>{label}</span></div>"  # noqa: E731
     moves = sum(1 for g in slow for m in g["report"].get("moves", []) if not m.get("skipped"))
@@ -875,13 +895,33 @@ def discoveries_panel(found: list[dict], slow: list[dict], parts: dict, note: st
     if not found:
         top = ("<div class='pempty'><b>Nothing has stood out yet</b>Discoveries appear once a pattern is likely real, which takes a "
                "handful of recorded rapid games.</div>") + top
-    fold = lambda t, b: (f"<section class='profile'><details class='fold big'><summary>{t}</summary>{b}</details></section>" if b else "")  # noqa: E731
-    more = ((note if parts else "") + fold("Thinking habits: the order of your arrows", order.section(slow) if slow else "")
-            + fold("Situations: when your play changes", splits.section(slow) if slow else "")
-            + fold("Your numbers across games", parts.get("summary", "") + parts.get("charts", ""))
-            + fold("The four questions", parts.get("questions", "")) + fold("Your voice and your play", parts.get("voice", ""))
-            + fold("How things are measured", metrics.glossary()))
-    return head + top + ("<h2 class='tp-h'>Explore further<small>the detail behind the discoveries</small></h2>" + more if more else "")
+    fold = lambda t, b, cat: (f"<section class='profile' data-sv='{cat}'><details class='fold big'><summary>{t}</summary>{b}</details></section>" if b else "")  # noqa: E731
+    # the order of your arrows and the four questions' evidence live on Progress > Thinking skills: said once, linked from here
+    more = (fold("Situations: when your play changes", splits.section(slow) if slow else "", "decision")
+            + fold("Your numbers across games", parts.get("summary", "") + parts.get("charts", ""), "growth")
+            + fold("Your voice and your play", parts.get("voice", ""), "mental")
+            + fold("How things are measured", metrics.glossary(), "all"))
+    have = {DISC_CAT.get(f["key"], "decision") for f in found} | ({"growth"} if "data-sv='growth'" in top + more else set()) | ({"mental"} if parts.get("voice") else set())
+    count = lambda k: sum(1 for f in found if DISC_CAT.get(f["key"], "decision") == k)  # noqa: E731
+    nav = ui.subnav("discoveries", [("all", "All discoveries")] + [(k, t) for k, t in DISC_CATS if k in have], "Filter discoveries")
+    for k, _ in DISC_CATS:  # how many discoveries sit under each subject, beside its name
+        if count(k):
+            nav = nav.replace(
+                f"#discoveries/{k}' data-sub='{k}' aria-selected='false'>{dict(DISC_CATS)[k]}", f"#discoveries/{k}' data-sub='{k}' aria-selected='false'>{dict(DISC_CATS)[k]}<small>{count(k)}</small>", 1)
+    none = "<p class='pempty' data-sv-none hidden><b>Nothing under this subject yet</b>Discoveries appear once a pattern is likely real.</p>"
+    link = ("<p class='cap' data-sv='decision'>The evidence behind the four questions and the order of your arrows is on "
+            "<a href='#form/skills'>Progress &rsaquo; Thinking skills</a>.</p>")
+    return (head + nav + (note if parts else "") + top + none
+            + ("<h2 class='tp-h' data-sv='all'>Explore further<small>the detail behind the discoveries</small></h2>" + more + link if more else ""))
+
+
+# What a discovery is about. One subject each, so the same card never shows under two filters.
+DISC_CATS = (("decision", "Decision-making"), ("opponent", "Opponent awareness"), ("time", "Time management"),
+             ("mental", "Mental game"), ("growth", "Strengths and improvement"))
+DISC_CAT = {"said_drawn": "decision", "quiet_phase": "decision", "quiet_cost": "decision", "first_idea": "decision",
+            "blind_spot": "opponent", "their_idea": "opponent", "their_reply": "opponent",
+            "long_think": "time", "low_clock": "time", "time_in_hand": "time",
+            "after_slip": "mental", "outlook": "mental", "phrase": "mental"}
 
 
 EMPTY = {"form": ("Your progress starts with your first rapid game", "It is measured on rapid and classical games (10+0 or slower)."),
@@ -935,7 +975,7 @@ loud: the more the review sees, the more it can tell you.</p><div class="cta"><a
                   + (f"<div class='cards lead3'>{trio}</div>" if trio else "") + recent_row(rows)
                   + (since_visit(slow, srows, items, latest_story) if slow else "") + donate.card(len(rows)))
     tabs = [("home", home_panel),
-            ("form", progress_tab(rows, srows, slow, sprof, latest_story, items, note)),
+            ("form", progress_tab(rows, srows, slow, sprof, latest_story, items, note, parts)),
             ("profile", "<h1 class='ph sr'>Thinking Profile</h1>" + thinking.panel(slow, srows)),
             ("games", library(rows, loaded, stories, statuses)),
             ("training", training_panel(slow, latest_story, syn)),
@@ -957,13 +997,13 @@ CSS = """/* Home's second row: recent games beside the accuracy chart. */
 .hgm .who small { display:inline; margin-left:8px; } .hgm .who b { display:inline; }
 @media (max-width:900px) { .hrow { grid-template-columns:1fr; } .hgm .go { display:none; } }
 /* A module: one analytical section on a slightly raised surface, its cards one step above that. */
-.panel[data-panel='form'] > section:not(.profile), .panel[data-panel='discoveries'] > .dmod {
+.panel[data-panel='form'] > .subv > section:not(.profile), .panel[data-panel='discoveries'] > .dmod {
   background:var(--sec, #191918); border:1px solid var(--line); border-radius:16px; padding:16px 20px 18px; margin:0 0 16px; }
-.panel[data-panel='form'] > section:not(.profile) > h2, .dmod > h2 { margin:0 0 4px !important; font-size:22px; line-height:1.2; letter-spacing:-.01em; }
-.panel[data-panel='form'] > section:not(.profile) > .cap { margin:0 0 12px; font-size:14px; color:var(--fg2); max-width:none; }
-.panel[data-panel='form'] > .ps, .panel[data-panel='form'] > .pquestions, .panel[data-panel='form'] > .pglance { grid-column:1 / -1; }
-.panel[data-panel='form'] > section.profile { margin:0 0 12px; }
-@media (max-width:640px) { .panel[data-panel='form'] > section:not(.profile), .panel[data-panel='discoveries'] > .dmod { padding:16px 14px 18px; border-radius:16px; margin-bottom:14px; } }
+.panel[data-panel='form'] > .subv > section:not(.profile) > h2, .dmod > h2 { margin:0 0 4px !important; font-size:22px; line-height:1.2; letter-spacing:-.01em; }
+.panel[data-panel='form'] > .subv > section:not(.profile) > .cap { margin:0 0 12px; font-size:14px; color:var(--fg2); max-width:none; }
+.panel[data-panel='form'] > .ps, .panel[data-panel='form'] > .subv > .pquestions, .panel[data-panel='form'] > .subv > .pglance { grid-column:1 / -1; }
+.panel[data-panel='form'] > .subv > section.profile { margin:0 0 12px; }
+@media (max-width:640px) { .panel[data-panel='form'] > .subv > section:not(.profile), .panel[data-panel='discoveries'] > .dmod { padding:16px 14px 18px; border-radius:16px; margin-bottom:14px; } }
 a.card { transition:border-color .15s, transform .15s; } a.card:hover { border-color:var(--line2, #505050); }
 .dsum { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap:12px; margin:6px 0 4px; }
 .dsum-t { padding:11px 16px; border-radius:14px; border:1px solid var(--line); border-top:4px solid var(--tc);
@@ -1055,7 +1095,7 @@ details.fold.big .profile h2 { margin-top:8px; }
   .wrap { max-width:min(94vw, 2200px); }
   .panel[data-panel='training']:not([hidden]), .panel[data-panel='form']:not([hidden]) {
     display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:0 28px; align-items:start; }
-  .panel[data-panel='training'] > .trainlink, .panel[data-panel='training'] > .slownote, .panel[data-panel='form'] > .slownote,
+  .panel[data-panel='training'] > .trainlink, .panel[data-panel='training'] > .slownote, .panel[data-panel='form'] > .subv > .slownote,
   .panel > .span2, .panel > section.practice, .panel[data-panel='form'] > :first-child { grid-column:1 / -1; }
   .panel[data-panel='games'] .grid { grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); }
 }
@@ -1189,7 +1229,7 @@ svg.trend { width:100%; height:30px; margin-top:4px; } .trend polyline { fill:no
 /* every game */
 .chart { } .chartwrap { position:relative; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 16px 6px 54px; }
 svg.games { width:100%; height:clamp(140px, 20vh, 210px); display:block; }
-@media (max-height:840px) { .panel[data-panel='form'] > .ps { margin-bottom:10px; } .panel[data-panel='form'] > section:not(.profile) { padding-top:12px; padding-bottom:14px; margin-bottom:12px; } }
+@media (max-height:840px) { .panel[data-panel='form'] > .ps { margin-bottom:10px; } .panel[data-panel='form'] > .subv > section:not(.profile) { padding-top:12px; padding-bottom:14px; margin-bottom:12px; } }
 .chartwrap .plot { position:relative; } .chartwrap .yl { position:absolute; left:-46px; width:40px; text-align:right; transform:translateY(-50%); font-size:12.5px; color:var(--fg2); font-variant-numeric:tabular-nums; pointer-events:none; }
 .chartwrap .xl { display:flex; justify-content:space-between; margin:6px 0 4px; font-size:12px; color:var(--muted); }
 svg.games line, svg.games polyline { vector-effect:non-scaling-stroke; } .games .ax { fill:var(--muted); font-size:11px; }
@@ -1236,13 +1276,35 @@ JS = """
   // address remembers which is open (#games...), and the old tab names still work.
   const tabs = [...document.querySelectorAll('.tab[data-tab]')], panels = [...document.querySelectorAll('.panel')];
   const open = (k, push) => {
-    k = (k || '').split('?')[0];
+    let sub = '';
+    [k, sub] = (k || '').split('?')[0].split('/');
     k = { story: 'home', practice: 'training', patterns: 'discoveries', progress: 'form', style: 'profile', noticed: 'discoveries' }[k] || k;
     if (!panels.some(p => p.dataset.panel === k)) k = 'home';
     tabs.forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === k)));
     panels.forEach(p => { p.hidden = p.dataset.panel !== k; });
-    if (push) history.replaceState(null, '', k === 'home' ? location.pathname : '#' + k);
+    // the view inside the destination: from the address, else the one you had open last, else the first
+    const nav = document.querySelector(`.subnav[data-subnav="${k}"]`), keys = nav ? [...nav.querySelectorAll('[data-sub]')].map(a => a.dataset.sub) : [];
+    if (nav) {
+      if (!keys.includes(sub)) { try { sub = sessionStorage.getItem('tc-sub:' + k); } catch (e) {} }
+      if (!keys.includes(sub)) sub = keys[0];
+      const panel = panels.find(p => p.dataset.panel === k), all = sub === 'all';
+      panel.querySelectorAll('[data-sv]').forEach((el) => { el.hidden = !(all || el.dataset.sv.split(' ').includes(sub)); });
+      panel.querySelectorAll('[data-sv-group]').forEach((g) => { g.hidden = !g.querySelector('[data-sv]:not([hidden])'); });
+      const none = panel.querySelector('[data-sv-none]'); if (none) none.hidden = !!panel.querySelector('[data-sv]:not([hidden])');
+      nav.querySelectorAll('[data-sub]').forEach((a) => { const on = a.dataset.sub === sub; a.setAttribute('aria-selected', String(on)); a.tabIndex = on ? 0 : -1; });
+      try { sessionStorage.setItem('tc-sub:' + k, sub); } catch (e) {}
+    }
+    if (push) history.replaceState(null, '', k === 'home' ? location.pathname : '#' + k + (nav && sub !== keys[0] ? '/' + sub : ''));
   };
+  // Secondary navigation: plain links, so every view has an address and Back and Forward walk through them. Changing
+  // view starts it from its top (only if you had scrolled past the navigation: nothing jumps otherwise); arrow keys move along it.
+  document.querySelectorAll('.subnav').forEach((nav) => {
+    nav.addEventListener('click', (e) => { const a = e.target.closest('[data-sub]'); if (!a) return;
+      if (scrollY > nav.offsetTop) requestAnimationFrame(() => scrollTo(0, 0)); });
+    nav.addEventListener('keydown', (e) => { const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!step) return;
+      const ls = [...nav.querySelectorAll('[data-sub]')], i = ls.indexOf(document.activeElement); if (i < 0) return;
+      e.preventDefault(); const t = ls[(i + step + ls.length) % ls.length]; t.focus(); t.click(); });
+  });
   tabs.forEach(t => t.addEventListener('click', () => { open(t.dataset.tab, true); scrollTo(0, 0); }));
   document.querySelectorAll('[role=tablist]').forEach((list) => list.addEventListener('keydown', (e) => {
     const mine = [...list.querySelectorAll('.tab[data-tab]')], i = mine.findIndex(t => t.getAttribute('aria-selected') === 'true');

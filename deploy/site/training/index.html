@@ -53,17 +53,48 @@
   .habit .hs, .habit .ev { margin:0; } .habit details summary { cursor:pointer; color:#4dabf7; font-weight:600; font-size:14px; }
   .habit details p { margin:6px 0 0; font-size:14px; color:var(--fg2); } .habit .hp { font-size:14px; font-weight:600; }
   .trend { font-size:12.5px; font-weight:700; padding:2px 8px; border-radius:999px; background:color-mix(in srgb, var(--fg) 10%, transparent); color:var(--fg2); }
+  .trend.cf { background:#e8590c; color:#fff; }
   .trend.good { color:#2f9e44; background:color-mix(in srgb, #2f9e44 15%, transparent); } .trend.bad { color:#e03131; background:color-mix(in srgb, #e03131 15%, transparent); }
   .ev { font-size:12px; color:var(--muted); } details.fold { margin:0 0 16px; } details.fold > summary { cursor:pointer; font-weight:700; font-size:16px; padding:10px 0; }
   .days { font-size:13px; color:var(--fg2); margin:10px 0 0; } .days button { font:inherit; font-size:12.5px; background:none; border:0; color:var(--muted); cursor:pointer; text-decoration:underline; }
   [hidden] { display:none !important; }
+  /* the page as a dashboard: wide, three things to act on across the top, every row's cards the same height */
+  main.scale { max-width:min(96vw, 1560px); } nav.top { margin-bottom:18px; }
+  h1 { font-size:30px; margin:0; } .thead { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 18px; margin:0 0 14px; }
+  .tsub { margin:0; color:var(--fg2); font-size:14.5px; } .tsub b { color:var(--fg); }
+  #app.solo { max-width:820px; }
+  .card { border-radius:14px; padding:16px 18px; margin:0; } #app > * { margin:0 0 14px; } #app.solo > .card { margin:0 0 14px; }
+  .focus { border:1px solid color-mix(in srgb, var(--c-action, #e8590c) 70%, var(--line)); background:linear-gradient(180deg, color-mix(in srgb, #e8590c 9%, var(--card)), var(--card) 70%); }
+  .focus h2 { font-size:23px; line-height:1.2; }
+  .top3 { display:grid; grid-template-columns:minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, .9fr); gap:14px; align-items:stretch; }
+  @media (max-width:1180px) { .top3 { grid-template-columns:1fr 1fr; } .top3 > .focus { grid-column:1 / -1; } }
+  @media (max-width:700px) { .top3 { grid-template-columns:1fr; } }
+  .top3 > .card { display:flex; flex-direction:column; min-width:0; } .top3 .push { margin-top:auto; padding-top:12px; }
+  .fnum { display:flex; align-items:baseline; gap:10px; margin:10px 0 6px; } .fnum b { font-size:38px; font-weight:800; line-height:1; } .fnum span { color:var(--fg2); font-size:14px; }
+  .meter { position:relative; height:10px; border-radius:999px; background:color-mix(in srgb, var(--fg) 10%, transparent); margin:8px 0 4px; }
+  .meter i { position:absolute; inset:0 auto 0 0; border-radius:999px; background:#e8590c; min-width:6px; }
+  .meter u { position:absolute; top:-4px; bottom:-4px; width:2px; background:var(--fg); border-radius:2px; box-shadow:0 0 0 2px var(--card); }
+  .habit .meter u { box-shadow:0 0 0 2px var(--bg); } .habit .meter { margin:2px 0; height:8px; } .habit:not(.cur) .meter i { background:color-mix(in srgb, var(--fg) 55%, transparent); }
+  .mkey { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12.5px; color:var(--muted); margin:0; } .mkey span::before { content:""; display:inline-block; vertical-align:middle; margin-right:6px; }
+  .mkey .y::before { width:14px; height:8px; border-radius:999px; background:#e8590c; } .mkey .r::before { width:2px; height:12px; background:var(--fg); }
+  .why { font-size:14.5px; } .ses { align-items:center; flex:1; }
+  .q h3 { margin:0 0 6px; font-size:15px; display:flex; align-items:center; gap:8px; } .q h3 + .list, .q h3 + p { margin-top:0; } .q hr { border:0; border-top:1px solid var(--line); margin:14px 0; width:100%; }
+  .count { font-size:12px; font-weight:700; min-width:22px; text-align:center; padding:1px 7px; border-radius:999px; background:color-mix(in srgb, var(--fg) 10%, transparent); color:var(--fg2); }
+  .count.on { background:#e8590c; color:#fff; } .list li { font-size:14.5px; } .list { gap:6px; }
+  .habits { grid-template-columns:repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap:10px; }
+  .habit { border-radius:12px; padding:12px 14px; grid-template-rows:auto auto auto auto auto 1fr; } .habit .hn { min-height:2.7em; align-items:flex-start; font-size:15px; line-height:1.3; }
+  .habit .hp { align-self:end; } .habit .tag { margin:0; } .habit .hv small { display:block; margin:4px 0 0; }
+  .hhead { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 16px; margin:0 0 10px; } .hhead h2 { margin:0; } .hhead .fine { margin:0; flex:1 1 420px; }
+  .grid2 { grid-template-columns:minmax(0, 1fr) minmax(0, 1.15fr); gap:14px; align-items:stretch; } @media (max-width:980px) { .grid2 { grid-template-columns:1fr; } }
+  .grid2 .scroll { max-height:430px; overflow:auto; } .hist thead th { position:sticky; top:0; background:var(--card); }
+  .rates { grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); }
 </style>
 </head>
 <body>
 <main class="scale">
   <nav class="top"><p class="brand"><a href="/"><span class="mark"></span>Thought Coach</a></p><span class="sp"></span>
     <a class="link" id="nav-games" href="/start" hidden>Home</a><a class="link" href="/puzzles/">Master Moments</a><a class="link" href="/questions">The four questions</a></nav>
-  <h1>Your training</h1>
+  <div class="thead"><h1>Your training</h1><p class="tsub" id="sub"></p></div>
   <div id="app"><p class="muted">Loading&hellip;</p></div>
   <footer>Thought Coach · <a href="/privacy">Privacy</a>: your positions, answers and notes are only shown to you.</footer>
 </main>
@@ -129,6 +160,7 @@
 
   // ---------------------------------------------------------------- the page
   function signedOut() {
+    app.className = 'solo';
     app.innerHTML = `<div class="card focus"><h2>Sign in to train on your own games</h2><p>Your training uses positions from your reviewed games, so it
       needs to know who you are. Signing in uses your lichess account; we never see your lichess password.</p>
       <div class="row2"><a class="btn primary" href="/api/login?next=/training/">Sign in with lichess</a><a class="btn" href="/puzzles/">Try master moments first</a></div></div>
@@ -141,6 +173,7 @@
       <li><b>Measure:</b> the same habit is counted again in the games you play next, with the numbers it rests on.</li></ul></div>`;
   }
   function newcomer() {
+    app.className = 'solo';
     app.innerHTML = `<div class="card focus"><p class="eb">Getting started</p><h2>Your personal training starts after your first reviews</h2>
       <p>Positions from your own games appear once a rapid or classical game has been reviewed, and the recommendations get sharper with every game
       (a habit seen in one game is only a guess). Until then:</p>
@@ -163,11 +196,17 @@
     if (location.hash === '#done' && cur && cur.done >= cur.refs.length) parts.push(`<div class="card done"><h2>Session done</h2><p>${cur.refs.length} positions,
       ${att.filter(a => cur.refs.includes(a.ref) && a.t >= cur.t - 1 && a.ok).length} solved. Missed ones come back for review in a day, often as a different position that trains the same idea.</p></div>`);
     const ex = f ? (f.examples || []).slice(0, 3).map(id => TR.positions.find(p => p.id === id)).filter(Boolean) : [];
+    const due = TR.due || [];
+    const saved = Object.entries(TR.saved || {}).sort((a, b) => b[1].t - a[1].t);
+    const fmine = f ? (TR.positions || []).filter(p => p.skill === f.key) : [];
+    const fgo = f ? (fmine.length ? link('mine:' + fmine[0].id) : `/puzzles/#${f.mode === 'master' ? 'master' : f.mode}/1`) : null;
     const focusCard = f ? `<div class="card focus"><p class="eb">Your current focus</p><h2>${esc(f.name)}</h2>
-      <p style="color:var(--fg2); margin:6px 0 0">${esc(TR.plan.reasons[0] || '')}</p>
-      ${TR.plan.reasons.length > 1 || ex.length ? `<details style="margin-top:8px"><summary class="fine" style="cursor:pointer; color:#4dabf7">Why this focus?</summary>
-        <ul class="why">${TR.plan.reasons.slice(1).map(r => `<li>${esc(r)}</li>`).join('')}</ul>
-        ${ex.length ? `<p class="fine" style="margin-top:8px">From your games: ${ex.map(p => `<a href="${link('mine:' + p.id)}">vs ${esc(p.opponent || '?')}, move ${p.number}</a>`).join(' · ')}</p>` : ''}</details>` : ''}</div>`
+      <div class="fnum"><b>${pct(f.n ? f.bad / f.n : 0)}</b><span>went wrong: ${f.more_is_better ? f.n - f.bad : f.bad} of ${f.n} chances in ${f.games} games</span></div>
+      ${meter(f.n ? f.bad / f.n : 0, f.reference)}
+      <p class="mkey"><span class="y">You</span>${f.reference != null ? `<span class="r">Strong players, about ${pct(f.reference)}</span>` : ''}<span>Shorter is better</span></p>
+      <ul class="why">${TR.plan.reasons.slice(f.reference != null ? 2 : 1).map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+      <div class="row2 push"><a class="btn" href="${fgo}">Practice this habit${fmine.length ? ` · ${fmine.length} from your games` : ''}</a>
+        ${ex.length ? `<span class="fine">Where it happened: ${ex.map(p => `<a href="${link('mine:' + p.id)}">vs ${esc(p.opponent || '?')}, move ${p.number}</a>`).join(' · ')}</span>` : ''}</div></div>`
       : `<div class="card focus"><p class="eb">Your current focus</p><h2>Not enough games yet</h2><p class="fine">A focus appears after a few rapid or classical reviews.</p></div>`;
     const inSession = cur && cur.done < cur.refs.length;
     const shown = inSession ? cur.done : Math.min(today, goal), of = inSession ? cur.refs.length : goal;
@@ -177,19 +216,20 @@
         : `<div class="sizes" role="group" aria-label="Session size">${[3, 5, 10].map(n => `<button type="button" data-n="${n}" aria-pressed="${goal === n}">${n === 3 ? 'Quick · 3' : n === 5 ? 'Standard · 5' : 'Long · 10'}</button>`).join('')}
           <input id="custom" type="number" min="1" max="30" aria-label="Your own number of positions" placeholder="other" value="${[3, 5, 10].includes(goal) ? '' : goal}"></div>
           <p class="fine" style="margin:0 0 10px">About ${Math.max(1, Math.round(goal * 1.5))} min. Due reviews first, then your games for this habit, then masters'.</p>
-          <button type="button" class="btn primary" id="go">${today >= goal ? 'Train a few more' : today ? 'Continue today' : "Start today's training"}</button>`}
-        ${SHOW_DAYS() ? `<p class="days">Trained ${days} of the last 7 days. <button type="button" id="hidedays">Hide this</button></p>` : ''}</div></div></div>`;
-    parts.push(`<div class="top2">${focusCard}${sesCard}</div>`);
+          <button type="button" class="btn primary" id="go">${today >= goal ? 'Train a few more' : today ? 'Continue today' : "Start today's training"}</button>`}</div></div>
+      ${SHOW_DAYS() ? `<p class="days push">Trained ${days} of the last 7 days. <button type="button" id="hidedays">Hide this</button></p>` : ''}</div>`;
+    const queue = `<div class="card q"><p class="eb">Waiting for you</p>
+      <h3>Due for review <span class="count${due.length ? ' on' : ''}">${due.length}</span></h3>${due.length ? `<ul class="list">${due.slice(0, 5).map(d => `<li><a href="${link(d.serve) || '#'}">${esc(label(d.serve))}</a>
+        <small>${esc(d.why)}</small></li>`).join('')}</ul>${due.length > 5 ? `<p class="fine">and ${due.length - 5} more, in today's session.</p>` : ''}`
+        : '<p class="fine">Nothing due. A position you miss comes back after 1 day, then 3, 7, 21 and 60 while you keep getting it.</p>'}
+      <hr><h3>Saved <span class="count">${saved.length}</span></h3>${saved.length ? `<ul class="list">${saved.slice(0, 5).map(([r, v]) => `<li><a href="${link(r) || '#'}">${esc(label(r))}</a><small>saved ${when(v.t)}</small></li>`).join('')}</ul>`
+        : '<p class="fine">Save a position from its answer screen to come back to it.</p>'}</div>`;
+    parts.push(`<div class="top3">${focusCard}${sesCard}${queue}</div>`);
+    $('sub').innerHTML = `<b>${(TR.positions || []).length}</b> positions from your games · <b>${att.length}</b> exercises done · <b>${due.length}</b> due for review`;
     parts.push(habits(f));
-    const due = TR.due || [];
-    const saved = Object.entries(TR.saved || {}).sort((a, b) => b[1].t - a[1].t);
-    parts.push(`<div class="grid2"><div class="card"><h2>Due for review</h2>${due.length ? `<ul class="list">${due.map(d => `<li><a href="${link(d.serve) || '#'}">${esc(label(d.serve))}</a>
-      <small>${esc(d.why)}</small></li>`).join('')}</ul>` : '<p class="fine">Nothing due. A position you miss comes back after 1 day, then 3, 7, 21 and 60 while you keep getting it.</p>'}</div>
-      <div class="card"><h2>Saved</h2>${saved.length ? `<ul class="list">${saved.map(([r, s]) => `<li><a href="${link(r) || '#'}">${esc(label(r))}</a><small>saved ${when(s.t)}</small></li>`).join('')}</ul>`
-      : '<p class="fine">Save a position from its answer screen to come back to it.</p>'}</div></div>`);
-    parts.push(`<details class="fold"><summary>Is it showing in your games?</summary>${carry()}</details>`,
-               `<details class="fold"><summary>History</summary>${history()}</details>`,
+    parts.push(`<div class="grid2">${carry()}${history()}</div>`,
                `<p class="fine"><a href="${TR.id ? `/u/${encodeURIComponent(TR.id)}/#training` : '/start'}">All your patterns in detail</a>: the order you look in, how your thinking changes with the clock and the position, and the four questions.</p>`);
+    app.className = '';
     app.innerHTML = parts.join('');
     document.querySelectorAll('.sizes button').forEach(b => b.onclick = () => { setGoal(+b.dataset.n); page(); });
     const cu = $('custom'); if (cu) cu.onchange = () => { const n = Math.round(+cu.value); if (n >= 1 && n <= 30) { setGoal(n); page(); } };
@@ -197,6 +237,8 @@
     const hd = $('hidedays'); if (hd) hd.onclick = () => { try { localStorage.setItem('tc-days', 'off'); } catch (e) {} page(); };
     wireHistory();
   }
+  const meter = (rate, ref) => `<div class="meter" role="img" aria-label="${pct(rate)} went wrong${ref != null ? `; strong players about ${pct(ref)}` : ''}">
+    <i style="width:${Math.min(100, Math.round(rate / 0.6 * 100))}%"></i>${ref != null ? `<u style="left:${Math.min(99, Math.round(ref / 0.6 * 100))}%"></u>` : ''}</div>`;
   // Your habits as tiles: what it measures, how often it went wrong, the evidence, the recent trend, where to practice.
   // "Went wrong" is the one direction used throughout (for a more-is-better habit, the times it didn't happen).
   function habits(f) {
@@ -211,17 +253,18 @@
       const mine = (TR.positions || []).filter(p => p.skill === w.key);
       const go = mine.length ? link('mine:' + mine[0].id) : `/puzzles/#${w.mode === 'master' ? 'master' : w.mode}/1`;
       const k = w.more_is_better ? w.n - w.bad : w.bad;
-      return `<div class="habit${f && f.key === w.key ? ' cur' : ''}"><p class="hn">${esc(w.name)}${f && f.key === w.key ? '<span class="tag solid">current focus</span>' : ''}</p>
+      return `<div class="habit${f && f.key === w.key ? ' cur' : ''}"><p class="hn">${esc(w.name)}</p>
         <p class="hv">${pct(rate)}<small>went wrong · ${k} of ${w.n}</small></p>
-        <p class="hs">${tr}</p><p class="ev">${esc(ev)} · ${w.games} games</p>
+        ${meter(rate, w.reference)}
+        <p class="hs">${f && f.key === w.key ? '<span class="trend cf">Current focus</span> ' : ''}${tr}</p><p class="ev">${esc(ev)} · ${w.games} games</p>
         <details><summary>Why?</summary><p>${esc(cap(w.label))}: ${k} of ${w.n} across ${w.games} games.
           ${w.reference != null ? `Strong players in the reference set: about ${pct(w.reference)} went wrong (a comparison, not a target).` : ''}
           ${rn ? `In your last few games: ${rk} of ${rn}.` : ''} ${w.practiced ? `Practiced ${w.practiced} time${w.practiced === 1 ? '' : 's'} in the last two weeks, ${w.solved} solved.` : ''}
           ${(w.notes || []).map(esc).join(' ')}</p></details>
         <a class="hp" href="${go}">Practice this${mine.length ? ` · ${mine.length} from your games` : ''}</a></div>`;
     };
-    return `<div class="card"><h2>Your thinking habits</h2><p class="fine" style="margin:0 0 12px">From your rapid and classical reviews, most worth training first.
-      Counts come from your recorded thinking: an idea you had but didn't draw or say isn't in them.</p><div class="habits">${ws.map(tile).join('')}</div></div>`;
+    return `<div class="card"><div class="hhead"><h2>Your thinking habits</h2><p class="fine">Most worth training first. The bar is how often it went wrong (shorter is better);
+      the mark is where strong players are. Counts come from your recorded thinking: an idea you had but didn't draw or say isn't in them.</p></div><div class="habits">${ws.map(tile).join('')}</div></div>`;
   }
   // The Thinking Profile, as habits to train: each with its evidence, how it went lately and where to practice it.
   function patterns() {

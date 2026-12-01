@@ -84,6 +84,8 @@
   .promo { position:absolute; inset:0; display:grid; place-items:center; background:#0008; border-radius:8px; }
   .promo[hidden] { display:none; }
   .arrowkey { display:flex; flex-wrap:wrap; gap:6px 16px; margin:10px 0 2px; padding:8px 12px; border:1px solid var(--line); border-radius:10px; font-size:14px; color:var(--fg2); }
+  .arrowkey.pick span { cursor:pointer; padding:2px 8px; margin:-2px -8px; border-radius:8px; outline:0; } .arrowkey.pick span:hover, .arrowkey.pick span:focus-visible, .arrowkey.pick span.on { background:color-mix(in srgb, var(--fg) 12%, transparent); color:var(--fg); }
+  .arrowkey span[data-k="best"] { color:var(--fg); font-weight:700; }
   .arrowkey[hidden] { display:none; } .arrowkey span { display:inline-flex; align-items:center; gap:8px; } .arrowkey svg { flex:none; }
   .promo div { display:flex; gap:6px; background:var(--card); padding:10px; border-radius:12px; }
   .promo button { width:56px; height:56px; border-radius:10px; border:1px solid var(--line); background:var(--bg); cursor:pointer; padding:4px; }
@@ -359,10 +361,12 @@
   function draw(svg, b, flip, o = {}) {
     svg.textContent = '';
     const defs = el('defs', {});
-    for (const [k, c] of Object.entries({ you: '#2a78d6', best: '#e0a000', played: '#e8590c', cand: '#9c36b5', mine: '#15781b', theirs: '#c92a2a', mineline: '#15781b', theirsline: '#c92a2a', draw: '#5c7cfa' })) {
+    for (const [k, c] of Object.entries({ you: '#2a78d6', best: '#ffb300', played: '#e8590c', cand: '#9c36b5', mine: '#15781b', theirs: '#c92a2a', mineline: '#15781b', theirsline: '#c92a2a', draw: '#5c7cfa' })) {
       const m = el('marker', { id: 'ah-' + k + (o.tag || ''), viewBox: '0 0 10 10', refX: 5, refY: 5, markerWidth: 3.2, markerHeight: 3.2, orient: 'auto-start-reverse' });
       m.append(el('path', { d: 'M0,0 L10,5 L0,10 z', fill: c })); defs.append(m);
     }
+    { const m = el('marker', { id: 'ah-halo' + (o.tag || ''), viewBox: '0 0 10 10', refX: 5, refY: 5, markerWidth: 3, markerHeight: 3, orient: 'auto-start-reverse' });
+      m.append(el('path', { d: 'M0,0 L10,5 L0,10 z', fill: '#fff' })); defs.append(m); }
     svg.append(defs);
     for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++)
       svg.append(el('rect', { x: x * S, y: y * S, width: S, height: S, fill: (x + y) % 2 ? '#b58863' : '#f0d9b5' }));
@@ -381,11 +385,18 @@
       svg.append(el('circle', { cx: x * S + S / 2, cy: y * S + S / 2, r: b[s] ? 19 : 7, fill: b[s] ? 'none' : '#14551e', stroke: b[s] ? '#14551e' : 'none', 'stroke-width': 3, opacity: .5 })); }
     for (const [s, ch] of Object.entries(b)) { if (s === o.drag) continue; const [x, y] = xy(s, flip);
       svg.append(el('use', { href: '#p-' + (ch === ch.toUpperCase() ? 'white-' : 'black-') + PIECE[ch.toLowerCase()], transform: `translate(${x * S} ${y * S})`, class: 'pc' })); }
-    for (const a of o.arrows || []) { const [x1, y1] = xy(a.u.slice(0, 2), flip), [x2, y2] = xy(a.u.slice(2, 4), flip);
+    // the best move is the answer: drawn last and on top, thicker, with a white edge and its square ringed, the others lighter
+    const hasBest = (o.arrows || []).some(a => a.k === 'best');
+    const ordered = (o.arrows || []).filter(a => a.k !== 'best').concat((o.arrows || []).filter(a => a.k === 'best'));
+    for (const a of ordered) { const [x1, y1] = xy(a.u.slice(0, 2), flip), [x2, y2] = xy(a.u.slice(2, 4), flip), top = a.k === 'best';
       const c1 = [x1 * S + S / 2, y1 * S + S / 2], c2 = [x2 * S + S / 2, y2 * S + S / 2], len = Math.hypot(c2[0] - c1[0], c2[1] - c1[1]) || 1;
       const e = [c2[0] - (c2[0] - c1[0]) / len * 11, c2[1] - (c2[1] - c1[1]) / len * 11];
-      svg.append(el('line', { x1: c1[0], y1: c1[1], x2: e[0], y2: e[1], stroke: a.c, 'stroke-width': a.w || 7, 'stroke-dasharray': a.d || '',
-        'stroke-linecap': a.d ? 'butt' : 'round', opacity: .85, 'marker-end': `url(#ah-${a.k}${o.tag || ''})` })); }
+      if (top) {
+        svg.append(el('rect', { x: x2 * S + 2.5, y: y2 * S + 2.5, width: S - 5, height: S - 5, rx: 4, fill: '#ffc93c', 'fill-opacity': .28, stroke: '#ffc93c', 'stroke-width': 5, class: 'ar', 'data-k': 'best', style: 'pointer-events:none' }));
+        svg.append(el('line', { x1: c1[0], y1: c1[1], x2: e[0], y2: e[1], stroke: '#fff', 'stroke-width': 14, 'stroke-linecap': 'round', class: 'ar', 'data-k': 'best', 'marker-end': `url(#ah-halo${o.tag || ''})` }));
+      }
+      svg.append(el('line', { x1: c1[0], y1: c1[1], x2: e[0], y2: e[1], stroke: top ? '#ffb300' : a.c, 'stroke-width': top ? 10 : a.w || 7, 'stroke-dasharray': a.d || '',
+        'stroke-linecap': a.d ? 'butt' : 'round', opacity: top ? 1 : hasBest ? .62 : .85, class: 'ar', 'data-k': a.k, 'marker-end': `url(#ah-${a.k}${o.tag || ''})` })); }
     if (o.drag && o.dragAt) { const ch = b[o.drag];
       svg.append(el('use', { href: '#p-' + (ch === ch.toUpperCase() ? 'white-' : 'black-') + PIECE[ch.toLowerCase()],
         transform: `translate(${o.dragAt[0] - S / 2} ${o.dragAt[1] - S / 2})`, style: 'pointer-events:none' })); }
@@ -551,22 +562,30 @@
     if (drag && drag.preview) o.arrows = o.arrows.concat([mineArrow(drag.preview)]);
     if (drag) Object.assign(o, drag);
     draw(svg, b, st.flip, o);
-    arrowKey(o.arrows);
+    arrowKey(o.arrows, svg);
   }
   // What each arrow on the board means: built from the arrows drawn, in their own colour, dash and weight.
-  function arrowKey(arrows) {
+  function arrowKey(arrows, svg) {
     const box = $('arrowkey'), seen = new Map();
     for (const a of arrows || []) if (!seen.has(a.k)) seen.set(a.k, a);
     const own = P && P.src !== 'pz';  // your own game: "you played", "you considered"
-    const LABEL = { best: 'Best move (engine)', played: `${WHO} played in the game`,
-      cand: own ? 'You considered in the game' : `${WHO} considered`, you: 'Your answer',
+    const LABEL = { best: 'Best move (engine)', played: own ? `${WHO} played in the game` : 'Master played in the game',
+      cand: own ? 'You considered in the game' : 'Master considered', you: 'Your answer',
       mine: 'Your candidate', theirs: 'Their idea (you drew it)', mineline: 'Your calculation: your later moves',
       theirsline: 'Your calculation: their replies', draw: 'Your arrows (read when you answer)' };
     const ORDER = ['best', 'played', 'cand', 'you', 'mine', 'theirs', 'mineline', 'theirsline', 'draw'];
     const items = ORDER.filter(k => seen.has(k)).map(k => { const a = seen.get(k);
-      return `<span><svg width="44" height="14" viewBox="0 0 44 14" aria-hidden="true"><line x1="2" y1="7" x2="31" y2="7" stroke="${a.c}" stroke-width="${Math.min(6, (a.w || 7) * 0.75)}" stroke-dasharray="${a.d || ''}" stroke-linecap="${a.d ? 'butt' : 'round'}"/><path d="M30,1 L42,7 L30,13 z" fill="${a.c}"/></svg>${esc(LABEL[k] || '')}</span>`; });
+      return `<span data-k="${k}" tabindex="0" role="button" aria-label="Show only: ${esc(LABEL[k] || k)}"><svg width="44" height="14" viewBox="0 0 44 14" aria-hidden="true"><line x1="2" y1="7" x2="31" y2="7" stroke="${a.c}" stroke-width="${Math.min(6, (a.w || 7) * 0.75)}" stroke-dasharray="${a.d || ''}" stroke-linecap="${a.d ? 'butt' : 'round'}"/><path d="M30,1 L42,7 L30,13 z" fill="${a.c}"/></svg>${esc(LABEL[k] || '')}</span>`; });
     box.innerHTML = items.join('');
     box.hidden = !items.length;
+    // point at (or tap) a label and the board shows only those arrows; leave it and they all come back
+    box.classList.toggle('pick', items.length > 1);
+    const only = (k) => { if (svg) svg.querySelectorAll('.ar').forEach(l => { l.style.visibility = !k || l.dataset.k === k ? '' : 'hidden'; });
+      box.querySelectorAll('span[data-k]').forEach(x => x.classList.toggle('on', !!k && x.dataset.k === k)); box.dataset.only = k || ''; };
+    if (items.length > 1) box.querySelectorAll('span[data-k]').forEach(x => {
+      x.onmouseenter = x.onfocus = () => only(x.dataset.k); x.onmouseleave = x.onblur = () => only('');
+      x.onclick = () => { only(box.dataset.only === x.dataset.k && x.dataset.held ? '' : x.dataset.k); x.dataset.held = box.dataset.only ? '1' : ''; };
+    });
   }
   function rated(uci) {
     if (!ME.signed_in || !P) return;

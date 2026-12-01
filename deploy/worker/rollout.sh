@@ -3,7 +3,14 @@
 # starts on the new image (a running worker keeps the image it started with). Optionally re-review
 # games afterwards.
 #
+# Which one to use:
+#   --pages     the release changes how pages LOOK or read (layout, wording, a chart): every player's pages are rebuilt
+#               from their saved reviews. One short job per player, no engine pass. Use this by default.
+#   --everyone  the release changes what is MEASURED and stored with a review (a new fact about each move): every game
+#               is reviewed again. Slow, and it grows with every game ever played: only when the stored report must change.
+#
 #   deploy/worker/rollout.sh                      build + park
+#   deploy/worker/rollout.sh --pages              ... and rebuild every player's pages from their saved reviews
 #   deploy/worker/rollout.sh lucidchess ID1 ID2   ... and re-review those games of that player
 #   deploy/worker/rollout.sh --everyone            ... and re-review every finished game of every player, so
 #                                                  nobody is left on pages made by older code
@@ -53,7 +60,20 @@ for _ in $(seq 60); do
 done
 echo "workers parked"
 
-if [ "${1:-}" = "--everyone" ]; then
+if [ "${1:-}" = "--pages" ]; then
+  SITE=$(out SiteBucket)
+  COUNT=0
+  # one job per player with at least one review (status/<player>/<game>.json)
+  for USER_ID in $(aws s3api list-objects-v2 --bucket "$SITE" --prefix status/ --query 'Contents[].Key' --output text | tr '\t' '\n' | tr -d '\r' | grep -E '^status/[^/]+/[^/]+\.json$' | cut -d/ -f2 | sort -u); do
+    aws sqs send-message --queue-url "$QUEUE" --message-body "{\"type\": \"pages\", \"user\": \"$USER_ID\"}" --query MessageId --output text >/dev/null
+    COUNT=$((COUNT + 1))
+  done
+  echo "queued page rebuilds for $COUNT players"
+  aws autoscaling set-desired-capacity --auto-scaling-group-name "$GROUP" --desired-capacity 1
+  WANT=$(( (COUNT + 9) / 10 - 1 )); [ $WANT -gt 8 ] && WANT=8; [ $WANT -lt 0 ] && WANT=0
+  if [ $WANT -gt 0 ]; then aws autoscaling set-desired-capacity --auto-scaling-group-name "$BURST" --desired-capacity $WANT; fi
+  echo "worker started (+$WANT spot)"
+elif [ "${1:-}" = "--everyone" ]; then
   SITE=$(out SiteBucket)
   COUNT=0
   # status/<player>/<game>.json holds each review's state: only finished ones are redone

@@ -130,3 +130,44 @@ CSS = """
 .u-more > summary::-webkit-details-marker { display:none; } .u-more > summary::after { content:" ›"; }
 .u-more[open] > summary::after { content:" ⌄"; } .u-more > div { padding:4px 0 8px; color:var(--fg2, #aaa); font-size:14.5px; }
 """
+
+
+# ---------------------------------------------------------------- secondary navigation
+# A page's own views, under its heading: links (so each view has an address, and Back and Forward work), one selected.
+# The sidebar picks the destination; this picks the view inside it. The page script shows the parts marked for the view.
+
+
+def subnav(panel: str, views: list[tuple[str, str]], label: str) -> str:
+    """views: (key, label); the first is the default. A view keyed "all" shows every part."""
+    if len(views) < 2:
+        return ""
+    links = "".join(f"<a class='sn-t' role='tab' href='#{panel}/{k}' data-sub='{k}' aria-selected='{'true' if i == 0 else 'false'}'>{html.escape(t)}</a>"
+                    for i, (k, t) in enumerate(views))
+    return f"<nav class='subnav' data-subnav='{panel}' role='tablist' aria-label='{html.escape(label, quote=True)}'>{links}</nav>"
+
+
+def subview(key: str, body: str, first: bool = False) -> str:
+    """One view's content. It adds no box of its own: its sections lay out as if they sat directly in the page."""
+    return f"<div class='subv' data-sv='{key}'{'' if first else ' hidden'}>{body}</div>" if body else ""
+
+
+SUBNAV_CSS = """
+.subnav { position:sticky; top:0; z-index:20; display:flex; gap:2px; overflow-x:auto; scrollbar-width:none; margin:0 0 16px; padding:4px 0 0;
+  background:var(--bg); border-bottom:1px solid var(--line); grid-column:1 / -1; }
+.subnav::-webkit-scrollbar { display:none; }
+.sn-t { flex:none; padding:9px 14px 10px; font-size:15px; font-weight:600; color:var(--fg2); text-decoration:none; white-space:nowrap;
+  border-bottom:2px solid transparent; margin-bottom:-1px; border-radius:8px 8px 0 0; }
+.sn-t:hover { color:var(--fg); background:color-mix(in srgb, var(--fg) 6%, transparent); }
+.sn-t[aria-selected='true'] { color:var(--fg); border-bottom-color:var(--accent, #f59331); }
+.sn-t:focus-visible { outline:2px solid var(--fg); outline-offset:-2px; }
+.sn-t small { font-weight:600; color:var(--muted); margin-left:6px; font-size:12.5px; }
+.subv { display:contents; } [data-sv][hidden] { display:none !important; }
+.sv-next { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap:12px; }
+.sv-next a { display:grid; gap:2px; padding:12px 16px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:var(--fg); text-decoration:none; }
+.sv-next a:hover { border-color:var(--line2, #505050); } .sv-next b { font-size:15.5px; } .sv-next span { font-size:13.5px; color:var(--fg2); }
+.sv-next i { font-style:normal; color:var(--c-action, #e8590c); font-weight:700; font-size:13.5px; margin-top:4px; }
+@media (max-width:640px) { .sn-t { padding:9px 11px 10px; font-size:14.5px; } }
+"""
+
+
+CSS += SUBNAV_CSS
