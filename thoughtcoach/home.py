@@ -95,40 +95,42 @@ def _trend(values: list[float | None], w: int = 120, h: int = 30) -> str:
 
 
 def _games_chart(rows: list[dict]) -> str:
-    """Win chance lost per move in every game (columns, coloured by result), with the 5-game average."""
+    """Accuracy in every game (columns, coloured by result), with the 5-game average. Taller is better; the axis runs
+    from 0 to 100% so the bars' heights compare honestly."""
     if len(rows) < 2:
         return "<p class='cap'>Your games show up here from the second one on.</p>"
-    W, H, L, R, T, B = 1000, 220, 4, 4, 8, 6
-    top = max(r["per_move"] for r in rows) * 1.15 or 0.01
+    W, H, L, R, T, B = 1000, 240, 4, 4, 10, 4
     n = len(rows)
     slot = (W - L - R) / n
-    bw = max(4, min(26, slot - 4))
-    y = lambda v: T + (1 - v / top) * (H - T - B)  # noqa: E731
+    bw = max(4, min(30, slot - 6))
+    y = lambda v: T + (1 - v) * (H - T - B)  # noqa: E731
     parts, ylab = [], ""
-    for frac in (0.5, 1.0):
-        v = top * frac / 1.15
+    for v in (0.5, 0.75, 1.0):
         parts.append(f"<line class='grid' x1='{L}' x2='{W - R}' y1='{y(v):.1f}' y2='{y(v):.1f}'/>")
-        ylab += f"<span class='yl' style='top:{y(v) / H:.1%}'>{v * 100:.1f}%</span>"
+        ylab += f"<span class='yl' style='top:{y(v) / H:.2%}'>{v:.0%}</span>"
     parts.append(f"<line class='base' x1='{L}' x2='{W - R}' y1='{y(0):.1f}' y2='{y(0):.1f}'/>")
-    avg = []
+    ylab += f"<span class='yl' style='top:{y(0) / H:.2%}'>0%</span>"
+    avg, seen = [], []
     for i, r in enumerate(rows):
         cx = L + slot * (i + 0.5)
-        h = max(2.0, y(0) - y(r["per_move"]))
-        tip = (f"{r['date'] or ''} vs {r['opp']} ({r['outcome']}): accuracy {acc(r.get('acc'))}, "
+        a = r.get("acc")
+        h = max(2.0, y(0) - y(a)) if a is not None else 2.0
+        tip = (f"{r['date'] or ''} vs {r['opp']} ({r['outcome']}): accuracy {acc(a)}, "
                f"{r['costly']} costly move{'s' * (r['costly'] != 1)}")
         parts.append(f"<a href='{_e(game_url(r['id']))}' class='col {r['outcome']}' data-tip='{_e(tip)}'>"
                      f"<rect class='hit' x='{cx - slot / 2:.1f}' y='{T}' width='{slot:.1f}' height='{H - T - B}'/>"
                      f"<rect class='bar' x='{cx - bw / 2:.1f}' y='{y(0) - h:.1f}' width='{bw:.1f}' height='{h:.1f}' rx='3'/></a>")
-        window = [x["per_move"] for x in rows[max(0, i - 4): i + 1]]
-        avg.append((cx, statistics.mean(window)))
-    if n >= 3:
+        if a is not None:
+            seen.append(a)
+            avg.append((cx, statistics.mean(seen[-5:])))
+    if len(avg) >= 3:
         parts.append("<polyline class='avg' points='" + " ".join(f"{cx:.1f},{y(v):.1f}" for cx, v in avg) + "'/>")
-    return (f"<div class='chartwrap'><svg class='games' viewBox='0 0 {W} {H}' preserveAspectRatio='none' role='img' "
-            f"aria-label='How much your average move cost in each game'>{''.join(parts)}</svg>{ylab}<div class='tip' hidden></div>"
+    return (f"<div class='chartwrap'><div class='plot'><svg class='games' viewBox='0 0 {W} {H}' preserveAspectRatio='none' role='img' "
+            f"aria-label='Your accuracy in each game, oldest to newest'>{''.join(parts)}</svg>{ylab}</div><div class='tip' hidden></div>"
             "<p class='xl'><span>oldest</span><span>newest</span></p></div>"
             "<p class='legend'><span><i class='sw won'></i>won</span><span><i class='sw lost'></i>lost</span>"
             "<span><i class='sw draw'></i>draw</span><span><i class='sw avg'></i>average of the last 5</span>"
-            "<span class='muted'>shorter bars are better · click a bar to open that game</span></p>")
+            "<span class='muted'>taller bars are better · click a bar to open that game</span></p>")
 
 
 # ---------------------------------------------------------------- the latest game
@@ -544,8 +546,8 @@ def progress_tab(rows: list[dict], srows: list[dict], slow: list[dict], sprof: d
     true of streaks and milestones, from rapid and slower games; the plain results and every game folded underneath."""
     fold = lambda title, body: (f"<section class='profile'><details class='fold big'><summary>{title}</summary>"  # noqa: E731
                                 f"{body}</details></section>" if body else "")
-    chart = ("<section class='chart'><p class='cap'>How much win chance your average move gave away in each game. "
-             f"Hover a bar for that game's accuracy.</p>{_games_chart(rows)}</section>")
+    chart = ("<section class='chart'><p class='cap'>Your accuracy in each game: how close your moves came to the engine's "
+             f"best, where 100% is perfect. Taller is better.</p>{_games_chart(rows)}</section>")
     if not srows:
         lead = ("<div class='pempty'><b>Your progress starts with your first rapid game</b>How your thinking changes is "
                 "measured on rapid and classical games (10+0 or slower): at blitz speed there's too little drawing and "
@@ -1157,7 +1159,7 @@ svg.trend { width:100%; height:30px; margin-top:4px; } .trend polyline { fill:no
 /* every game */
 .chart { } .chartwrap { position:relative; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 16px 6px 54px; }
 svg.games { width:100%; height:clamp(180px, 30vh, 300px); display:block; }
-.chartwrap .yl { position:absolute; left:8px; width:40px; text-align:right; transform:translateY(calc(16px - 50%)); font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; pointer-events:none; }
+.chartwrap .plot { position:relative; } .chartwrap .yl { position:absolute; left:-46px; width:40px; text-align:right; transform:translateY(-50%); font-size:12.5px; color:var(--fg2); font-variant-numeric:tabular-nums; pointer-events:none; }
 .chartwrap .xl { display:flex; justify-content:space-between; margin:6px 0 4px; font-size:12px; color:var(--muted); }
 svg.games line, svg.games polyline { vector-effect:non-scaling-stroke; } .games .ax { fill:var(--muted); font-size:11px; }
 .games .grid { stroke:color-mix(in srgb, var(--fg) 14%, transparent); stroke-dasharray:3 4; } .games .base { stroke:var(--muted); }
