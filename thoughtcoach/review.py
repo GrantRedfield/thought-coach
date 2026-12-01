@@ -349,7 +349,7 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
 <marker id='ah-var' viewBox='0 0 10 10' refX='5' refY='5' markerWidth='3.2' markerHeight='3.2' orient='auto'><path d='M0 0 10 5 0 10z' fill='#9c36b5'/></marker></defs></svg>
 <div class="review">
   <header class="top">
-    <a class="homelink" href="{_e(home_url())}">{'&larr; About this sample' if player else '&larr; All your games'}</a>
+    <a class="homelink" href="{_e(home_url())}">{'&larr; About this sample' if player else '&larr; Your home page'}</a>
     <div class="gi"><h1>{_e(g['white'])} <span>vs</span> {_e(g['black'])}</h1>
       <p>{outcome} ({_e(res)}) · {_e(coach.human_tc(g.get('time_control')))} · {'he' if player else 'you'} played {_e(g['my_color'])} · {len(analysis.get('moves') or []) or s['moves_reviewed']} moves,
         {s['moves_reviewed']} reviewed after the opening</p></div>

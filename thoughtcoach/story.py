@@ -1631,7 +1631,7 @@ def render(story: dict, player: str | None = None) -> str:
         practice = f"<p class='endgo'><a class='u-btn go practicenow' href='/training/'>Practice it now</a>{more}</p>"
     slides.append(("focus", f"""{last}<p class='eyebrow'>Your focus for the next game · {_e(f['tag'])}</p><h2>{_e(f['title'])}</h2>
 {keep}<p class='habit'>{_e(f['habit'])}</p>{practice}{ui.disclose("Why this focus?", f"<p>{_link_moves(_e(f['why']), story)}{(' ' + _e(f['across'])) if f.get('across') else ''}</p>")}
-{VOICE_HINT if story.get('voice_off') else ''}<div class='end'>{f"<a href='{GUIDE}'>How to show your thinking</a>" if f['key'] == 'input' else ''}<a href='{_e(game_url(story['id']))}'>See the full review</a><a href='https://lichess.org/{_e(story['id'])}{"/black" if story.get("color") == "black" else ""}' target='_blank' rel='noopener'>Analyze on lichess</a><a href='{_e(home_url())}'>All your games</a>
+{VOICE_HINT if story.get('voice_off') else ''}<div class='end'><a class='home' href='{_e(home_url())}'>{'&larr; About this sample' if player else '&larr; Back to your home page'}</a>{f"<a href='{GUIDE}'>How to show your thinking</a>" if f['key'] == 'input' else ''}<a href='{_e(game_url(story['id']))}'>See the full review</a><a href='https://lichess.org/{_e(story['id'])}{"/black" if story.get("color") == "black" else ""}' target='_blank' rel='noopener'>Analyze on lichess</a>
 <button type='button' class='replay'>Watch again</button></div>"""))
     minutes = max(1, round(len(slides) * 12 / 60))  # about 12 seconds a card, read at your own pace
     slides = [(k, h.replace("__DURATION__", f"About {minutes} min to read.")) for k, h in slides]
@@ -1820,7 +1820,8 @@ blockquote { margin:0; padding:10px 14px; border-left:3px solid var(--accent); b
 .odots { width:118px; height:10px; flex:none; } .odots .on { fill:#fff; } .odots .off { fill:#ffffff33; }
 .lastfocus span { display:block; font-size:12.5px; color:#ffffffa6; margin-bottom:2px; } .lastfocus b { color:#fff; }
 .curve circle { fill:#f08c00; stroke:#0b0b0c; stroke-width:2; } .curve text { fill:#fff; font-size:14px; font-weight:700; text-anchor:middle; }
-.end { display:flex; flex-wrap:wrap; gap:10px; margin-top:8px; position:relative; z-index:5; }
+.end { display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; padding-top:14px; border-top:1px solid #ffffff22; position:relative; z-index:5; }
+.end a.home { background:#e8590c !important; color:#fff !important; font-weight:800; }
 .tried { margin:12px 0 0; padding:10px 14px; border-radius:12px; background:#ffffff1a; font-size:15px; }
 .end a, .end button { font:inherit; font-size:15px; color:#000; background:#fff; border:0; border-radius:999px; padding:10px 16px;
   text-decoration:none; cursor:pointer; } .end button { background:#ffffff26; color:#fff; }
