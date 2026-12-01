@@ -120,7 +120,13 @@ async function poll() {
       if (s.state === h.state) continue;
       const entry = await note(h.game_id, { state: s.state, error: s.error || null,
         dashboard: s.story ? server + s.story : s.dashboard ? server + s.dashboard : null });
-      if (entry.state === 'done') {
+      // not when you're already looking at it: the live page (or the story) is the frontmost tab
+      let watching = false;
+      try {
+        const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        watching = !!(tab && tab.url && tab.url.startsWith(server) && tab.url.includes(h.game_id));
+      } catch (err) { /* can't tell: notify */ }
+      if (entry.state === 'done' && !watching) {
         chrome.notifications.create(`done:${h.game_id}`, {
           type: 'basic',
           iconUrl: 'icon128.png',
