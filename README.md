@@ -21,7 +21,7 @@ Signed in, the site is organised around five places, each answering one question
 | **Progress** | Am I deciding better? Your current focus before and since, and the four questions over time. |
 | **Thinking Profile** | How do I think, and when does it work? Your style on a four-corner map (Guardian, Surveyor, Hunter, Creator), your tendencies next to where most masters sit, and which way of deciding has gone wrong least for you, with how far each finding can be trusted. |
 | **Games** | What happened? Every reviewed game, searchable and filterable, with its story and full review. |
-| **Training** | What do I practice? Positions from your own games and master puzzles chosen for your focus. |
+| **Training** | What do I practice? Positions from your own games and master moments chosen for your focus. |
 
 Each review is built on four questions, asked in this order: what does my opponent want, where are the
 weaknesses, which piece is doing least, and what are my candidate moves. Three come from Jacob Aagaard's

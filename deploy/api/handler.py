@@ -1006,7 +1006,7 @@ def puzzle_voice_result(event: dict, jid: str) -> dict:
 #                                   how the skills you've practiced went in your games since (never anyone else's)
 #   POST /api/training/attempt      {"ref", "uci", "ok", "arrows", "note", "secs", "mode"}: one finished exercise
 #   POST /api/training/save         {"ref", "on"}: keep a position for later, or stop keeping it
-# A ref names the exercise: mine:<game>-<ply> (your game), pz:<id> (a master puzzle), dr:<id> (a drill),
+# A ref names the exercise: mine:<game>-<ply> (your game), pz:<id> (a master moment), dr:<id> (a drill),
 # sample:<id> (the public sample game). Your positions and attempts live under data/<you>/training/, which only
 # your own signed-in requests read; deleting your account deletes them with the rest of data/<you>/.
 

@@ -14,30 +14,47 @@
 <link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/site.css">
 <style>
-  .doc h2 { margin:40px 0 10px; font-size:23px; } .doc h3 { margin:22px 0 6px; font-size:17px; }
-  .doc p, .doc li { color:var(--fg2); } .doc li { margin:5px 0; } .doc b { color:var(--fg); }
-  .stats { display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; margin:22px 0; }
-  .stat { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; }
-  .stat b { display:block; font-size:26px; } .stat span { color:var(--fg2); font-size:13px; }
-  table { width:100%; border-collapse:collapse; font-size:14.5px; margin:10px 0; }
-  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
-  th { color:var(--muted); font-size:13px; } td.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
-  .toc { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 18px; }
-  .toc a { color:var(--fg2); } .toc ol { margin:6px 0; padding-left:20px; }
+  /* A document page: centred, a header with the figures, the contents beside the text, each part its own section. */
+  main.rpage { max-width:min(1240px, 94vw); margin:0 auto; } main.rpage nav.top { margin-bottom:22px; }
+  .rhead { display:grid; grid-template-columns:minmax(0, 1.15fr) minmax(0, 1fr); gap:18px 44px; align-items:center; margin:0 0 22px; }
+  .rhead h1 { margin:0 0 10px; font-size:clamp(28px, 2.6vw, 40px); line-height:1.08; letter-spacing:-.02em; }
+  .rhead .lead { margin:0; font-size:16px; line-height:1.55; color:var(--fg2); } .rhead .lead a { white-space:nowrap; }
+  .stats { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:0; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 18px; display:grid; gap:2px; align-content:center; }
+  .stat b { display:block; font-size:30px; line-height:1.1; letter-spacing:-.02em; font-variant-numeric:tabular-nums; } .stat > span { color:var(--fg2); font-size:13.5px; line-height:1.35; }
+  .rgrid { display:grid; grid-template-columns:216px minmax(0, 1fr); gap:24px; align-items:start; }
+  .toc { position:sticky; top:16px; background:var(--sec, var(--card)); border:1px solid var(--line); border-radius:14px; padding:12px 10px; }
+  .toc .k { margin:2px 8px 6px; font-size:11.5px; font-weight:700; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); }
+  .toc ol { list-style:none; margin:0; padding:0; display:grid; gap:2px; counter-reset:t; }
+  .toc a { counter-increment:t; display:flex; gap:9px; align-items:baseline; padding:7px 8px; border-radius:9px; color:var(--fg2); text-decoration:none; font-size:14.5px; line-height:1.3; }
+  .toc a::before { content:counter(t); flex:none; width:16px; font-size:12px; font-weight:700; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .toc a:hover { background:color-mix(in srgb, var(--fg) 6%, transparent); color:var(--fg); }
+  .toc a.on { background:color-mix(in srgb, var(--accent) 16%, transparent); color:var(--fg); font-weight:600; } .toc a.on::before { color:var(--accent); }
+  .rsec { background:var(--sec, var(--card)); border:1px solid var(--line); border-radius:16px; padding:22px 26px 20px; margin:0 0 16px; scroll-margin-top:14px; }
+  .rsec > h2 { margin:0 0 10px; font-size:23px; line-height:1.2; letter-spacing:-.01em; } .rsec > h2:target, .rsec > h2 { scroll-margin-top:14px; }
+  .doc h3 { margin:22px 0 6px; font-size:17px; } .doc .rsec p, .doc .rsec li { color:var(--fg2); max-width:82ch; } .doc li { margin:5px 0; } .doc b { color:var(--fg); }
+  .rsec > :last-child { margin-bottom:0; } .rsec ul, .rsec ol { padding-left:22px; }
+  .tw { overflow-x:auto; margin:10px 0; border:1px solid var(--line); border-radius:12px; background:var(--card); }
+  table { width:100%; border-collapse:collapse; font-size:14.5px; margin:0; }
+  th, td { text-align:left; padding:9px 14px; border-bottom:1px solid var(--line); vertical-align:top; } tr:last-child td { border-bottom:0; }
+  th { color:var(--muted); font-size:12.5px; font-weight:700; letter-spacing:.03em; background:color-mix(in srgb, var(--fg) 4%, transparent); } td.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .lim { border-left:3px solid var(--warn); padding:2px 0 2px 14px; }
-  @media (max-width:640px) { .stats { grid-template-columns:1fr 1fr; } th, td { padding:7px 5px; } }
-  .lvl { font-size:12px; font-weight:600; color:var(--muted); border:1px solid var(--line); border-radius:6px; padding:1px 6px; margin-left:6px; vertical-align:middle; }
+  .lvl { font-size:12px; font-weight:600; color:var(--muted); border:1px solid var(--line); border-radius:6px; padding:1px 6px; margin-left:6px; vertical-align:middle; white-space:nowrap; }
+  .rend { margin:0; } .rend p { margin:0 0 14px; color:var(--fg2); max-width:82ch; } .rend .row { margin:0; }
+  @media (max-width:980px) { .rhead { grid-template-columns:1fr; } .stats { grid-template-columns:repeat(4, 1fr); } .rgrid { grid-template-columns:minmax(0, 1fr); gap:14px; } .rbody, .rsec { min-width:0; }
+    .toc { position:static; } .toc ol { display:flex; flex-wrap:wrap; gap:6px; } .toc a { border:1px solid var(--line); padding:6px 10px; font-size:13.5px; } }
+  @media (max-width:640px) { .stats { grid-template-columns:1fr 1fr; } .stat b { font-size:24px; } .rsec { padding:16px 16px 14px; border-radius:14px; } th, td { padding:7px 8px; } .rhead .lead a { white-space:normal; } }
 </style>
 </head>
 <body>
-<main class="narrow doc">
+<main class="rpage doc">
   <nav class="top"><p class="brand"><a href="/"><span class="mark"></span>Thought Coach</a></p><span class="sp"></span>
     <a class="link" href="/sample/">Sample review</a><a class="link" href="/start">Get started</a></nav>
-  <h1>How strong players think: data and methods</h1>
+  <header class="rhead"><div><h1>How strong players think: data and methods</h1>
   <p class="lead">Thought Coach compares your thinking habits with strong players' on the same measures. This page says
     where those benchmarks come from, how they are measured, what they show, and where they fall short. Last updated
     <span data-stat="updated_text">28 November 2026</span> (dataset version <span data-stat="version">2026-11-28-8304615</span>). The figures on every page come from
-    <a href="/research/stats.json">one published file</a>.</p>
+    <a href="/research/stats.json">one published file</a>.</p></div>
 
   <div class="stats">
     <div class="stat"><b data-stat="games">643</b><span>rapid and classical games</span></div>
@@ -46,11 +63,14 @@
     <div class="stat"><b data-stat="arrows">27,354</b><span>arrows checked by Stockfish</span></div>
   </div>
 
-  <nav class="toc" aria-label="On this page"><ol>
+  </header>
+  <div class="rgrid">
+  <nav class="toc" aria-label="On this page"><p class="k">On this page</p><ol>
     <li><a href="#data">The dataset</a></li><li><a href="#method">How thinking is measured</a></li>
     <li><a href="#bench">The benchmarks</a></li><li><a href="#find">Findings</a></li><li><a href="#training">Training research</a></li><li><a href="#limits">Limits</a></li></ol></nav>
 
-  <h2 id="data">1. The dataset</h2>
+  <div class="rbody">
+  <section class="rsec"><h2 id="data">1. The dataset</h2>
   <p>Some strong players stream or record their games while drawing arrows on the board and talking through their
     thinking. Those recordings are the closest thing available to a strong player's thought process during real play.
     Thought Coach read the board, the arrows and the speech from them and put each game through the same review your
@@ -75,9 +95,8 @@
       None are included yet.</li>
     <li><b>Sources:</b> publicly posted videos. The videos, transcripts and quotes are not published here. The exceptions, the
       <a href="/sample/">sample review</a> and the example card on the home page, are shared with that player's permission.</li>
-  </ul>
-
-  <h2 id="method">2. How thinking is measured</h2>
+  </ul></section>
+  <section class="rsec"><h2 id="method">2. How thinking is measured</h2>
   <h3>What counts as "in your thinking"</h3>
   <p>A move is <b>in your recorded thinking</b> if you drew an arrow for it or said it out loud before playing your move.
     Arrows for your own moves are candidates; arrows for the opponent's moves are their ideas. Speech is turned into
@@ -88,7 +107,7 @@
     A move that costs 5% or more is <b>costly</b>. The opponent's threat is what they would play if it were their move
     again; it is <b>real</b> if allowing it costs 10% or more.</p>
   <h3>The measures</h3>
-  <table>
+  <div class="tw"><table>
     <tr><th>Measure</th><th>What is counted</th></tr>
     <tr><td>Real threats left unstopped</td><td>Real threats your move did not stop, whether or not you drew them (lower is better). A costly move is put down to a threat only when the threat is their best reply to it.</td></tr>
     <tr><td>Quiet threats named early</td><td>Threats that aren't captures (a fork being set up, a mating idea) that you drew or said before they could happen</td></tr>
@@ -98,20 +117,36 @@
     <tr><td>Good moves recorded, then dropped</td><td>Of the positions where a good move (close to the engine's best) was among your recorded ideas, drawn or said, the share where you played a clearly worse move instead; moves in time trouble left out (lower is better)</td></tr>
     <tr><td>Critical positions that went wrong</td><td>Positions where only one move holds (and it isn't an obvious recapture), where your move was costly (lower is better)</td></tr>
     <tr><td>Moves in time trouble</td><td>Moves played with under 30 seconds on the clock (lower is better)</td></tr>
-  </table>
+  </table></div>
   <p>Moves made in time trouble aren't held against your thinking: there is no time to think out loud there.</p>
+
+  <h3>Breadth, depth and tempo</h3>
+  <p>Three things are counted about how a decision was searched, each from the recording alone:</p>
+  <ul>
+    <li><b>Breadth:</b> how many different candidate moves of your own you drew or said before moving. A decision is
+      "wide" with three or more.</li>
+    <li><b>Depth:</b> how far a candidate is taken. Every recorded idea is played on a board in the order it was recorded,
+      and a follow-up extends a line only if it is a <b>legal move</b> in the position the line has reached: their reply to
+      your move, or the same piece carrying on once they have had a move. So "my move, their move, my move", drawn back and
+      forth or said out loud, is a line of three. Separate candidates from the position on the board are breadth, not depth,
+      and a marked square with no move is neither. In the strong players' games, 70% of follow-ups that looked like
+      continuations were legal on the board; the rest are not counted.</li>
+    <li><b>Tempo:</b> the share of decisions made in under 10 seconds, outside time trouble.</li>
+  </ul>
+  <p>The depth figure shown to players is <b>follow-through</b>: of the candidates recorded, the share taken at least one
+    move further.</p>
 
   <h3>What the review can and can't know about a move</h3>
   <p>For each idea that mattered (the engine's best move, the opponent's threat, a weakness, a passive piece), the review
     puts what it knows into one of five states, and its wording follows the state:</p>
-  <table>
+  <div class="tw"><table>
     <tr><th>State</th><th>When</th><th>How the review says it</th></tr>
     <tr><td>Recorded</td><td>You drew it or said it before your move</td><td>"you drew Nf5", "you'd seen their Qh4"</td></tr>
     <tr><td>Considered, then rejected</td><td>You drew it but played something else</td><td>"you drew it and then played…"</td></tr>
     <tr><td>No recorded evidence</td><td>You drew or said other moves, but not this one</td><td>"not in your recorded thinking"</td></tr>
     <tr><td>Likely oversight</td><td>No recorded evidence, and your move walked into it (their threat came next, or the move you played lost to it)</td><td>"your move didn't stop it"</td></tr>
     <tr><td>Not enough to judge</td><td>Nothing was drawn or said on that move, or you were in time trouble</td><td>not judged as thinking at all</td></tr>
-  </table>
+  </table></div>
   <p>Not drawing or saying an idea doesn't mean you didn't think of it. That is why every story card has a
     <b>Feedback on this card</b> button with "I did consider this, I just didn't draw or say it": those answers are stored
     as claims to check against the evidence, not as facts, and used to measure how often the review's reading is wrong.</p>
@@ -140,17 +175,15 @@
     <li>Whether your focus is working is judged only after 2 or more games, as a probability with a sceptical prior: one
       good game isn't called a habit.</li>
     <li>Every rate on your home page shows its likely range, so a small sample looks uncertain.</li>
-  </ul>
-
-  <h2 id="bench">3. The benchmarks</h2>
+  </ul></section>
+  <section class="rsec"><h2 id="bench">3. The benchmarks</h2>
   <p>Each rate is computed for each player across their games, then averaged across players. The range is the lowest
     and highest player.</p>
-  <table>
+  <div class="tw"><table>
     <tr><th>Measure</th><th class="n">Masters</th><th class="n">Range</th></tr>
     <!--stat:measures--><tr><td>Real threats left unstopped</td><td class="n">5%</td><td class="n">2–11%</td></tr><tr><td>Quiet threats named early</td><td class="n">13%</td><td class="n">6–17%</td></tr><tr><td>Weaknesses pointed at</td><td class="n">59%</td><td class="n">29–82%</td></tr><tr><td>Best move among their candidates</td><td class="n">59%</td><td class="n">50–65%</td></tr><tr><td>Least active piece brought into play</td><td class="n">29%</td><td class="n">19–42%</td></tr><tr><td>Good moves recorded, then dropped</td><td class="n">4%</td><td class="n">2–7%</td></tr><tr><td>Critical positions that went wrong</td><td class="n">14%</td><td class="n">7–24%</td></tr><tr><td>Moves in time trouble</td><td class="n">6%</td><td class="n">0–12%</td></tr><tr><td>Moves with an arrow or words</td><td class="n">72%</td><td class="n">46–87%</td></tr><tr><td>Accuracy (lichess formula)</td><td class="n">91%</td><td class="n">88–93%</td></tr><!--/stat:measures-->
-  </table>
-
-  <h2 id="find">4. Findings</h2>
+  </table></div></section>
+  <section class="rsec"><h2 id="find">4. Findings</h2>
   <p>Descriptive findings from this dataset. They describe these <span data-stat="players_word">seven</span> players in these games; they are not established
     laws of chess thinking. Each is labelled: <b>descriptive</b> (what the data shows) or <b>preliminary</b> (a pattern seen in too few players to rely on).</p>
   <h3>Few candidates, chosen well <small class="lvl">descriptive</small></h3>
@@ -169,7 +202,49 @@
     still play at the same accuracy. The benchmarks are an average of styles, so a gap on one measure is a question to
     look at, not a verdict.</p>
 
-  <h2 id="training">5. Training research <small class="lvl">planned · no results yet</small></h2>
+  <h3>Depth is a steady habit, but it travels with breadth <small class="lvl">preliminary</small></h3>
+  <p>We asked whether how deep a player calculates is a trait of its own, separate from how many candidates they consider.
+    Six ways of measuring depth were tested on 7,512 recorded decisions by seven strong players, against a pass mark fixed
+    before looking: one half of a player's games must predict the other at 0.80 or better (0.60 with ten games a side), and
+    the measure must correlate with breadth across players at no more than 0.60.</p>
+  <div class="tw"><table>
+    <tr><th>Measure</th><th class="n">Half against half</th><th class="n">Ten games a side</th><th class="n">With breadth</th><th>Result</th></tr>
+    <tr><td>Longest line is three moves or more</td><td class="n">0.95</td><td class="n">0.86</td><td class="n">0.97</td><td>Stable, not separate</td></tr>
+    <tr><td>Follow-through (candidates taken a move further)</td><td class="n">0.95</td><td class="n">0.84</td><td class="n">0.92</td><td>Stable, not separate</td></tr>
+    <tr><td>Length of the longest line</td><td class="n">0.95</td><td class="n">0.86</td><td class="n">0.97</td><td>Stable, not separate</td></tr>
+    <tr><td>Deep lines, only on decisions with one or two candidates</td><td class="n">0.88</td><td class="n">0.70</td><td class="n">0.89</td><td>Stable, not separate</td></tr>
+    <tr><td>Average line length per candidate</td><td class="n">0.96</td><td class="n">0.86</td><td class="n">0.96</td><td>Stable, not separate</td></tr>
+    <tr><td>One line taken deep while the others stop</td><td class="n">0.69</td><td class="n">0.37</td><td class="n">−0.27</td><td>Separate, not stable</td></tr>
+  </table></div>
+  <p>None passed. Depth is as steady a habit as anything we measure, but players who record more candidates also take them
+    further, even when breadth is held fixed inside each decision. Both follow how much a player records. So depth is shown
+    beside a player's style as a tendency of its own (from "Intuitive" to "Calculating"), and is kept out of both the
+    style map and the style's name, where it would repeat what breadth already says. Strong players take
+    <b>50%</b> of their candidates a move further on average; most sit between 39% and 61%.</p>
+  <p>Two more things the data showed:</p>
+  <ul>
+    <li><b>Depth follows the position.</b> Every player went much deeper on a long think than on a quick move: a line of
+      three moves or more on 9–21% of moves made in under ten seconds, and on 30–78% of thinks over thirty seconds.</li>
+    <li><b>Deeper was not better.</b> Within the same thinking-time band, decisions with a deep line went wrong about as
+      often as those without (15% against 14% for thinks of ten to thirty seconds; 20% against 19% for longer ones).
+      Nothing here says that calculating further produces better moves.</li>
+  </ul>
+
+  <h3>Tempo is steady too <small class="lvl">preliminary</small></h3>
+  <p>Strong players made between 24% and 44% of their recorded decisions in under ten seconds (34% on average). It is a
+    stable habit: one half of a player's games predicts the other at 0.90, and 0.73 with ten games a side. It runs
+    against breadth across players (−0.70): those who decide fast record fewer candidates. It is shown as a strip of its
+    own, in plain speed words. A fast move is not read as intuition: the recording shows how long a decision took, not
+    where it came from.</p>
+
+  <h3>Staying with the first idea <small class="lvl">preliminary</small></h3>
+  <p>Strong players played the first candidate they recorded on 29–45% of decisions. Much of that is automatic (with one
+    candidate recorded, the first idea is the only idea), and counted only where there was a choice of two or more, it is
+    not a stable trait (0.70 between halves; 0.35 with ten games a side). One association stood out: on thinks longer than
+    ten seconds, decisions where the player stayed with the first idea went wrong less often than those where they
+    switched (12% against 17% for ten to thirty seconds; 15% against 20% for longer). Harder positions invite both longer
+    thinks and second thoughts, so this is an association, not evidence that switching causes mistakes.</p></section>
+  <section class="rsec"><h2 id="training">5. Training research <small class="lvl">planned · no results yet</small></h2>
   <p>Thought Coach now records, for players who sign in, which thinking exercises they do, how they answer them, and the same
     habits in the games they play afterwards. That makes these questions answerable. None has an answer yet: we will publish a
     finding only when there is enough validated data, with its sample size and uncertainty, on this page and in the same stats file.</p>
@@ -183,9 +258,8 @@
   <p>Each comparison will account for rating, how complex the position is, time control and clock, how complete the recording is,
     how hard the exercise was, and how much the player had practiced before. A link between practice and later games will be reported
     as a link, not as cause and effect, unless the design supports more. Players' own pages show their personal version of this
-    (practice against the same habit in their next games) with the same caution.</p>
-
-  <h2 id="limits">6. Limits</h2>
+    (practice against the same habit in their next games) with the same caution.</p></section>
+  <section class="rsec"><h2 id="limits">6. Limits</h2>
   <div class="lim">
   <ul>
     <li><b><span data-stat="players_word_cap">Seven</span> players.</b> Averages over a handful of people are uncertain: the clearest gaps (good moves dropped,
@@ -203,15 +277,27 @@
       timing and legality, and games that don't pass are left out, but small errors remain.</li>
     <li><b>Not validated against improvement.</b> The measures are associated with good play in these games; there is no
       controlled study yet showing that changing them raises a rating.</li>
+    <li><b>Seven players is few for telling traits apart.</b> The breadth, depth and tempo results rest on seven strong
+      players. Stability is well supported (thousands of decisions each); whether two habits are separate is a comparison
+      across players, and with seven a correlation of 0.70 cannot be told from 0.60. These will be re-run as more players'
+      games are pooled.</li>
     <li><b>Not a rating-group comparison.</b> There isn't yet enough data from club players to say how these habits
       differ by rating. That will come from players who use Thought Coach, pooled and anonymous.</li>
-  </ul></div>
-
-  <p style="margin-top:30px">The first three of the four questions are Grandmaster Jacob Aagaard's (from his books on
+  </ul></div></section>
+  <section class="rsec rend"><p>The first three of the four questions are Grandmaster Jacob Aagaard's (from his books on
     thinking in chess); see <a href="/questions">the four questions</a>. Engine: <a href="https://stockfishchess.org/">Stockfish</a>.
     All of Thought Coach's code is <a href="https://github.com/GrantRedfield/thought-coach">open source</a>.</p>
-  <div class="row" style="margin-top:22px"><a class="btn primary" href="/sample/">Explore an example game review</a><a class="btn" href="/start">Get started</a></div>
+  <div class="row"><a class="btn primary" href="/sample/">Explore an example game review</a><a class="btn" href="/start">Get started</a></div></section>
+  </div></div>
   <footer>Thought Coach — Chess Thinking Analysis · <a href="/privacy">Privacy and fair play</a> · not affiliated with lichess.org</footer>
 </main>
+<script>
+(() => {
+  const links = [...document.querySelectorAll('.toc a')], heads = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
+  const mark = () => { let cur = 0; heads.forEach((h, i) => { if (h && h.getBoundingClientRect().top < 140) cur = i; });
+    links.forEach((a, i) => { a.classList.toggle('on', i === cur); i === cur ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'); }); };
+  addEventListener('scroll', mark, { passive: true }); mark();
+})();
+</script>
 <script src="/me.js" defer></script></body>
 </html>

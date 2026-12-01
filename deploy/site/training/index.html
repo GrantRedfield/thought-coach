@@ -62,7 +62,7 @@
 <body>
 <main class="scale">
   <nav class="top"><p class="brand"><a href="/"><span class="mark"></span>Thought Coach</a></p><span class="sp"></span>
-    <a class="link" id="nav-games" href="/start" hidden>Home</a><a class="link" href="/puzzles/">Puzzles</a><a class="link" href="/questions">The four questions</a></nav>
+    <a class="link" id="nav-games" href="/start" hidden>Home</a><a class="link" href="/puzzles/">Master Moments</a><a class="link" href="/questions">The four questions</a></nav>
   <h1>Your training</h1>
   <div id="app"><p class="muted">Loading&hellip;</p></div>
   <footer>Thought Coach · <a href="/privacy">Privacy</a>: your positions, answers and notes are only shown to you.</footer>
@@ -93,7 +93,7 @@
   function label(ref) {
     const [k, id] = ref.split(/:(.*)/s);
     if (k === 'mine') { const p = TR.positions.find(x => x.id === id); return p ? `Your game vs ${p.opponent || '?'}, move ${p.number}` : 'One of your positions (no longer in your set)'; }
-    if (k === 'pz') { const i = D.puzzles.findIndex(p => p.id === id); return i >= 0 ? `Master puzzle #${i + 1}` : 'A master puzzle'; }
+    if (k === 'pz') { const i = D.puzzles.findIndex(p => p.id === id); return i >= 0 ? `Master moment #${i + 1}` : 'A master moment'; }
     if (k === 'dr') { const d = (D.drills || []).find(x => x.id === id); return d ? (d.kind === 'weakness' ? 'Weaknesses drill' : 'Worst-piece drill') : 'A drill'; }
     return 'Sample game position';
   }
@@ -131,7 +131,7 @@
   function signedOut() {
     app.innerHTML = `<div class="card focus"><h2>Sign in to train on your own games</h2><p>Your training uses positions from your reviewed games, so it
       needs to know who you are. Signing in uses your lichess account; we never see your lichess password.</p>
-      <div class="row2"><a class="btn primary" href="/api/login?next=/training/">Sign in with lichess</a><a class="btn" href="/puzzles/">Try master puzzles first</a></div></div>
+      <div class="row2"><a class="btn primary" href="/api/login?next=/training/">Sign in with lichess</a><a class="btn" href="/puzzles/">Try master moments first</a></div></div>
       ${how()}`;
   }
   function how() {

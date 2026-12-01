@@ -14,16 +14,16 @@
 <link rel="stylesheet" href="/site.css">
 <style>
   main.lpage { max-width:min(1480px, 94vw); margin:0 auto; }
-  .lhead h1 { margin:8px 0 12px; font-size:clamp(34px, 4.6vw, 62px); line-height:1.04; max-width:18ch; }
+  .lhead h1 { margin:0 0 8px; font-size:clamp(30px, 3vw, 44px); line-height:1.06; max-width:none; } main.lpage nav.top { margin-bottom:18px; }
   .lhead .lead { max-width:66ch; margin:0 0 10px; font-size:clamp(18px, 1.5vw, 23px); line-height:1.4; color:var(--fg); }
   .lhead .lead2 { max-width:70ch; margin:0; color:var(--fg2); font-size:17px; }
-  .cycle { list-style:none; display:flex; flex-wrap:wrap; gap:8px; padding:0; margin:26px 0 0; }
+  .cycle { list-style:none; display:flex; flex-wrap:wrap; gap:8px; padding:0; margin:14px 0 0; }
   .cycle li { display:flex; align-items:center; gap:8px; font-weight:700; font-size:16px; }
   .cycle li span { padding:8px 16px; border-radius:999px; background:var(--card); border:1px solid var(--line); }
   .cycle li + li::before { content:"→"; color:var(--muted); font-weight:400; }
-  .lpage h2 { margin:44px 0 6px; font-size:clamp(23px, 2.2vw, 31px); } .lpage h2 + .cap { margin:0 0 16px; color:var(--fg2); max-width:74ch; }
+  .lpage h2 { margin:26px 0 4px; font-size:clamp(21px, 1.7vw, 25px); } .lpage h2 + .cap { margin:0 0 10px; color:var(--fg2); max-width:74ch; }
   .lgrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap:14px; }
-  .lc { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px 22px; }
+  .lc { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 18px; }
   .lc h3 { margin:0 0 6px; font-size:19px; } .lc p { margin:0; color:var(--fg2); font-size:15.5px; } .lc p + p { margin-top:10px; }
   .lc .who { margin:0 0 4px; font-size:12.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--accent); }
   .lc .eg { padding:10px 12px; border-radius:10px; border:1px solid var(--line); font-size:14.5px; } .lc .eg b { color:var(--fg); }
@@ -31,14 +31,13 @@
   .three { grid-template-columns:repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
   .when { grid-template-columns:repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
   .lnote { margin:18px 0 0; max-width:84ch; font-size:14px; color:var(--muted); }
-  @media (min-width:1900px) { main.lpage { zoom:1.14; } } @media (min-width:2300px) { main.lpage { zoom:1.38; } }
-  @media (min-width:2800px) { main.lpage { zoom:1.66; } } @media (min-width:3300px) { main.lpage { zoom:1.95; } }
+  @media (min-width:2300px) and (min-height:1100px) { main.lpage { zoom:1.15; } } @media (min-width:3000px) and (min-height:1300px) { main.lpage { zoom:1.3; } }
 </style>
 </head>
 <body>
 <main class="lpage">
   <nav class="top"><p class="brand"><a href="/"><span class="mark"></span>Thought Coach</a></p><span class="sp"></span>
-    <a class="link" href="/questions">The four questions</a><a class="link" href="/puzzles/">Puzzles</a><a class="link" href="/start">Setup</a></nav>
+    <a class="link" href="/questions">The four questions</a><a class="link" href="/puzzles/">Master Moments</a><a class="link" href="/start">Setup</a></nav>
 
   <div class="lhead">
     <h1>Learn to think. Then learn to trust your thinking.</h1>
