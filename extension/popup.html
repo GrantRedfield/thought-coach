@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <title>Thought Coach</title>
 <style>
-  :root { color-scheme: light; --bg:#fcfcfb; --fg:#0b0b0b; --fg2:#52514e; --line:#e4e3dd; --accent:#2a78d6; --bad:#c0392b; --ok:#1e8e3e; }
-  @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { color-scheme: dark; --bg:#1a1a19; --fg:#f0efec; --fg2:#c3c2b7; --line:#2e2e2b; --accent:#3987e5; --bad:#e5675a; --ok:#4cbb6c; } }
-  :root[data-theme="dark"] { color-scheme: dark; --bg:#1a1a19; --fg:#f0efec; --fg2:#c3c2b7; --line:#2e2e2b; --accent:#3987e5; --bad:#e5675a; --ok:#4cbb6c; }
+  :root { color-scheme: light; --bg:#fcfcfb; --fg:#0b0b0b; --fg2:#52514e; --line:#e4e3dd; --accent:#b84d08; --accent-fg:#ffffff; --bad:#c0392b; --ok:#1e8e3e; }
+  @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { color-scheme: dark; --bg:#1a1a19; --fg:#f0efec; --fg2:#c3c2b7; --line:#2e2e2b; --accent:#f59331; --accent-fg:#1a1106; --bad:#e5675a; --ok:#4cbb6c; } }
+  :root[data-theme="dark"] { color-scheme: dark; --bg:#1a1a19; --fg:#f0efec; --fg2:#c3c2b7; --line:#2e2e2b; --accent:#f59331; --accent-fg:#1a1106; --bad:#e5675a; --ok:#4cbb6c; }
   body { background:var(--bg); color:var(--fg); font:13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; margin:0; width:340px; }
   header { display:flex; align-items:center; gap:8px; padding:12px 14px; border-bottom:1px solid var(--line); }
   header img { width:20px; height:20px; } header h1 { font-size:15px; margin:0; flex:1; }
@@ -24,7 +24,7 @@
   li:first-child { border-top:0; } li .id { font-family:ui-monospace, Consolas, monospace; } li .st { flex:1; color:var(--fg2); }
   li a { color:var(--accent); } li { flex-wrap:wrap; } li .why { flex-basis:100%; color:var(--bad); font-size:11.5px; margin-top:-2px; } li .why.wait { color:var(--muted, #8a8f98); }
   [hidden] { display:none !important; }
-  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-fg, #fff); font-weight:600; }
   details { margin-top:6px; } summary { cursor:pointer; font-size:12px; }
 </style>
 </head>

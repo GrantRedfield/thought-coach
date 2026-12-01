@@ -712,12 +712,12 @@
         p { margin:0 0 12px; color:#c3c2b7; font-size:13px; }
         .row { display:flex; gap:8px; }
         button { font:inherit; font-size:13.5px; font-weight:600; border-radius:10px; padding:8px 12px; cursor:pointer; border:1px solid #3a3a37; }
-        .yes { flex:1; background:#2a78d6; border-color:#2a78d6; color:#fff; }
+        .yes { flex:1; background:#f59331; border-color:#f59331; color:#1a1106; }
         .no { background:transparent; color:#f0efec; }
         button:focus-visible, input:focus-visible { outline:2px solid #86b6ef; outline-offset:2px; }
         label { display:flex; gap:8px; align-items:center; margin-top:10px; font-size:12.5px; color:#c3c2b7; cursor:pointer; }
         .bar { height:3px; background:#3a3a37; border-radius:2px; margin-top:12px; overflow:hidden; }
-        .bar span { display:block; height:100%; width:100%; background:#2a78d6; transform-origin:left; }
+        .bar span { display:block; height:100%; width:100%; background:#f59331; transform-origin:left; }
       </style>
       <div class="card" role="dialog" aria-labelledby="t" aria-describedby="d">
         <h2 id="t"><img src="${chrome.runtime.getURL('icon48.png')}" alt="">Review this game with Thought Coach?</h2>
