@@ -187,11 +187,16 @@
   // Expected seconds per stage (from the game's size), to place the bar and the time left.
   function plan() {
     const myMoves = Math.max(10, Math.round(((s.found || {}).moves || 70) / 2));
-    const chunks = (s.found || {}).audio_chunks || 0;
-    return { boot: bootS(), game: 4, engine: 6 + myMoves * 2.2, voice: 15 + chunks * 0.5, tagging: 10 + chunks * 0.25,
+    // The two voice steps scale with how much was said. (They used to be sized by the number of audio pieces, which is
+    // now always one, so a talkative game was given about 25 seconds for work that takes four minutes.) Measured on a
+    // real review: 353 s in all for 284 spoken segments. Until the count is known, assume about 4 segments a move.
+    const voiced = (s.found || {}).audio_chunks > 0 || (s.found || {}).said > 0;
+    const said = (s.found || {}).said || (voiced ? myMoves * 4 : 0);
+    return { boot: bootS(), game: 4, engine: 6 + myMoves * 2.2, voice: voiced ? 20 + said * 0.25 : 5, tagging: voiced ? 15 + said * 0.45 : 5,
              thinking: 3, report: 20 + myMoves * 0.5, strike: 12, story: 8 };
   }
 
+  let stageSeen = { k: null, t: 0 }, overNow = false;
   function progress() {
     const p = plan(), list = stageList().map(([k]) => k);
     const total = list.reduce((a, k) => a + p[k], 0);
@@ -201,8 +206,14 @@
     let within = 0;
     if (cur === 'boot') within = Math.min(0.95, (Date.now() / 1000 - (s.queued_at || Date.now() / 1000)) / bootS());
     if (cur === 'engine' && s.engine && s.engine[1]) within = s.engine[0] / s.engine[1];
+    // every other step moves with the clock, from when it began (the server says when; else when this page first saw it),
+    // so the countdown keeps going instead of jumping back to the same number at each update
+    if (cur !== stageSeen.k) stageSeen = { k: cur, t: Date.now() / 1000 };
+    const began = s.state === 'running' && s.stage === cur && s.stage_at ? s.stage_at : stageSeen.t;
+    const spent = Math.max(0, Date.now() / 1000 - began);
+    if (cur !== 'boot' && !(cur === 'engine' && s.engine && s.engine[1])) within = Math.min(0.95, spent / p[cur]);
     const done = before + p[cur] * within;
-    return { cur, list, frac: Math.min(0.99, done / total), left: total - done };
+    return { cur, list, frac: Math.min(0.99, done / total), left: total - done, over: cur !== 'boot' && spent > p[cur] * 1.25 };
   }
 
   function renderStages(cur, list) {
@@ -304,7 +315,7 @@
     $('bar').style.width = `${(p.frac * 100).toFixed(1)}%`;
     const text = (STAGES.find(([k]) => k === p.cur) || [, ''])[1];
     $('now').textContent = p.cur === 'engine' && s.engine && s.engine[1] > 1 ? `${text} · ply ${s.engine[0]} of ${s.engine[1]}` : text;
-    etaLeft = etaLeft === null ? p.left : Math.min(etaLeft + 15, Math.max(p.left, 5));  // never jumps up much
+    etaLeft = etaLeft === null ? p.left : Math.min(etaLeft + 15, Math.max(p.left, 5));  // never jumps up much overNow = !!p.over;
     renderCurve();
     findings();
   }
@@ -363,7 +374,7 @@
     if (finished || etaLeft === null) return;
     etaLeft = Math.max(5, etaLeft - 1);
     $('eta').textContent = fmt(etaLeft);
-    $('eta-label').textContent = 'left, about';
+    $('eta-label').textContent = overNow ? 'left, about · this step is taking longer than usual' : 'left, about';
     tip();
   }, 1000);
 

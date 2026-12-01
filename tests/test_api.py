@@ -536,10 +536,10 @@ def test_a_waiting_player_is_told_the_queue_and_when_it_is_long_what_would_short
             return {"Attributes": self.a}
     monkeypatch.setattr(api, "sqs", Q(0, 1))
     q = api.queue_info()
-    assert (q["waiting"], q["servers"], q["eta_min"], q["busy"]) == (0, 1, 5, False) and "donate" not in q
+    assert (q["waiting"], q["servers"], q["eta_min"], q["busy"]) == (0, 1, 7, False) and "donate" not in q
     monkeypatch.setattr(api, "sqs", Q(9, 1))  # ten games: five servers at two games each
     q = api.queue_info()
-    assert q["servers"] == 5 and 10 <= q["eta_min"] <= 16
+    assert q["servers"] == 5 and 14 <= q["eta_min"] <= 22
     monkeypatch.setattr(api, "sqs", Q(60, 9))  # far past the ceiling of nine servers: a long wait, and the note about servers
     q = api.queue_info()
     assert q["servers"] == 9 and q["busy"] and (q.get("donate") or not api.DONATE_URL)

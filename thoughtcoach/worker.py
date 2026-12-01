@@ -119,12 +119,17 @@ class Live:
         # reviewed before (a rollout re-reviewing old games): not "your game is being reviewed right now"
         rereview = bool(prev.get("rereview") or prev.get("finished_at") or prev.get("state") == "done")
         self.status = {**prev, "game_id": gid, "user": user, "state": "running", "rereview": rereview,
-                       "started_at": time.time(), "stage": "game", "found": {}, "moves": [], "engine": None}
+                       "started_at": time.time(), "stage": "game", "found": {}, "moves": [], "engine": None,
+                       "stage_at": time.time(), "stage_s": {}}  # when this step began, and how long each earlier one took
         self.last = 0.0
         self._write()
 
     def update(self, stage: str, data: dict) -> None:
         changed = stage != self.status["stage"]
+        if changed:  # how long the step just finished really took: the live page's countdown is calibrated from these
+            now = time.time()
+            self.status.setdefault("stage_s", {})[self.status["stage"]] = round(now - self.status.get("stage_at", now), 1)
+            self.status["stage_at"] = now
         self.status["stage"] = stage
         if "move" in data:
             self.status["moves"].append(data.pop("move"))
