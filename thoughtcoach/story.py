@@ -1548,8 +1548,13 @@ def render(story: dict, player: str | None = None) -> str:
 <h1>{_e(story['me'])}<span>vs</span>{_e(story['them'])}</h1>
 <p class='verdict'>{verdict}</p>{_type_tag(story.get('type'))}<div class='visual wide'>{_curve_svg(story['curve'], marks)}</div>
 <p class='lead'>Your win chance, move by move. {lead} <span class='dur'>__DURATION__</span></p>
-<div class='stats'><div><b>{story['arrows']}</b>arrows drawn</div><div><b>{story['said']}</b>speech segments recorded</div>
-<div><b>{story['moves_with_thoughts']}</b>moves with thoughts</div></div>"""))
+<div class='stats'><div title='Every arrow or circle you drew during the game'><b>{story['arrows']}</b>arrows drawn</div>
+<div title='One stretch of talking between two pauses'><b>{story['said']}</b>speech segments recorded</div>
+<div title='Your moves with at least one arrow or spoken chess idea tied to them'><b>{story['moves_with_thoughts']}</b>moves with thoughts</div></div>
+<details class='statnote'><summary>What these count</summary><p><b>Arrows drawn:</b> every arrow or circle. <b>Speech segments:</b> one stretch of
+talking between two pauses, so a long think can be several. <b>Moves with thoughts:</b> your moves that have at least one arrow or one spoken
+chess idea (a move, a square, a piece) tied to them. A later card may say you <i>talked through</i> more moves than that: talking during a move
+counts there even when no chess idea could be picked out of the words. The opening moves from memory are left out of the thinking measures.</p></details>"""))
     if story.get("voice"):
         slides.append(("voice", _voice_slide(story)))
     n = len(story["beats"])
@@ -1620,7 +1625,7 @@ def render(story: dict, player: str | None = None) -> str:
     tries = [p for p in (story.get("tries") or [])]
     back = urllib.parse.quote(game_url(story["id"], story=True), safe="/")
     cat = PUZZLES_FOR.get(f.get("key"))
-    more = (f"<a class='u-btn' href='/puzzles/#{cat[0]}/1'>Master moments: {cat[1]}</a>" if cat else "")
+    more = (f"<a class='u-btn' href='/puzzles/#{cat[0]}/1'>Master Moments: {cat[1]}</a>" if cat else "")
     if player:
         practice = ""
     elif tries:
@@ -1833,6 +1838,8 @@ blockquote { margin:0; padding:10px 14px; border-left:3px solid var(--accent); b
 .stats { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin-top:6px; }
 .stats div { background:#ffffff12; border-radius:12px; padding:12px 10px; font-size:13px; color:#ffffffb3; }
 .stats b { display:block; font-size:30px; color:#fff; line-height:1.1; }
+.statnote { margin-top:8px; font-size:13.5px; color:#ffffffb3; } .statnote summary { cursor:pointer; color:#ffd8a8; font-weight:600; padding:8px 0; list-style:none; min-height:28px; }
+.statnote summary::-webkit-details-marker { display:none; } .statnote summary::after { content:' ›'; } .statnote[open] summary::after { content:' ⌄'; } .statnote p { margin:2px 0 0; line-height:1.45; } .statnote b { color:#fff; }
 .habit { margin:0; font-size:22px; font-weight:600; padding:14px 16px; border-radius:12px; background:#ffffff14; }
 .gtype { display:inline-block; margin:8px 0 0; padding:4px 12px; border-radius:20px; font-size:14px; font-weight:700;
   background:color-mix(in srgb, var(--accent) 22%, transparent); color:#fff; }

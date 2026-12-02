@@ -14,21 +14,30 @@ Records your arrows, piece pickups and (optional) voice in your lichess games, t
 
 Thought Coach reviews how you think in your lichess games, not how you played.
 
-While you play, draw arrows for the moves you consider (yours and your opponent's) and, if you like, think out loud. Nothing is shown during the game. When lichess says the game is over, Thought Coach checks your thinking against the Stockfish chess engine and shows you:
+While you play on lichess, draw arrows for the moves you consider (yours and your opponent's) and, if you like, think out loud. Nothing is shown during the game. After it ends, Thought Coach compares your recorded thinking with the Stockfish engine.
 
-• the threats you saw, and the ones you missed
-• the good moves you never considered
-• the moment the game turned, and who struck first
-• a short story of your game, with one thing to focus on next time
-• your thinking style: how widely you look and whose idea you check first, next to where most masters sit
-• what to practice: positions from your own games and master moments chosen for your focus
-• whether it is working: the same habit measured again in the games you play next
+UNDERSTAND YOUR DECISIONS
+• Game Story: a short walk through your game, the moment it turned, who struck first, and one thing to focus on next
+• A board-first review: every move with the arrows you drew, what you said, and what the engine found
+• Evidence, not guesses: it reports what was and wasn't in your recorded thinking, and says so when there is too little to judge
 
-How to start: sign in with lichess at thoughtcoach.org/start, install the extension, and play. The setup page connects the extension to your account for you.
+DISCOVER YOUR THINKING TENDENCIES
+• Your Thinking Profile: how widely you look and whose idea you check first, next to where recorded masters sit
+• Patterns across your rapid and classical games, each with how much evidence it rests on
+• Progress game by game on the four questions strong players ask
 
-Fair play: the extension only reads the board. It shows nothing, adds nothing to the page and never touches your moves. A game is reviewed only after lichess says it is over, and only if you played in it.
+TRAIN WHAT MATTERS
+• Personalized training: positions from your own games, chosen by the habit that is costing you
+• Master Moments: real decisions from recorded master games. Think, decide, compare with what the master considered, learn
+• Whether it is working: the same habit measured again in the games you play next
 
-Privacy: signing in only tells us your lichess username. Voice recordings are deleted once they are transcribed. No ads, no tracking, and you can delete your data at any time. Free and open source.
+How to start: sign in with lichess at thoughtcoach.org/start, install the extension, and play a 10+0 or slower game. The setup page connects the extension to your account for you. Voice is optional: arrows alone give a full review.
+
+Fair play: strictly post-game. During a game the extension only records what you do; it shows nothing on the page, gives no evaluations, moves or hints, and never touches your moves. A game is reviewed only after lichess says it is over, and only if you played in it.
+
+Privacy: your reviews are private unless you share one. Signing in only tells us your lichess username. Voice audio is deleted once it has been transcribed. No ads and no third-party tracking or analytics; the site keeps simple counts of its own (pages opened, and for signed-in accounts which kinds of page are used, which you can switch off). You can delete your data at any time. Details: thoughtcoach.org/privacy
+
+Currently free and open source. Works with lichess.org in Chrome, Edge and Brave on a computer.
 
 Source code: https://github.com/GrantRedfield/thought-coach
 

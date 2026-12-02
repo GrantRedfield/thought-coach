@@ -157,7 +157,7 @@ def test_upload_needs_a_key_and_queues_for_that_player(api):
 def test_only_players_can_send_a_game(api):
     user = api.get_or_create_user("stranger", "Stranger")
     r = api.handler(event("POST", "/api/recordings", RECORDING, key=user["key"]), None)
-    assert r["statusCode"] == 403
+    assert r["statusCode"] == 422
 
 
 def test_daily_limit(api, monkeypatch):
@@ -323,9 +323,9 @@ def _seed(api):
 def test_reviews_are_private_by_default(api):
     _seed(api)
     r = _page(api, "/u/lucidchess/games/AbCd1234/")
-    assert r["statusCode"] == 403 and "This review is private" in r["body"] and "review" not in r["body"].split("<h1>")[0][-5:]
-    assert _page(api, "/u/lucidchess/")["statusCode"] == 403
-    assert _page(api, "/status/lucidchess/AbCd1234.json")["statusCode"] == 403
+    assert r["statusCode"] == 401 and "This review is private" in r["body"] and "review" not in r["body"].split("<h1>")[0][-5:]
+    assert _page(api, "/u/lucidchess/")["statusCode"] == 401
+    assert _page(api, "/status/lucidchess/AbCd1234.json")["statusCode"] == 401
     # the extension still learns the state, nothing more
     s = json.loads(api.handler(event("GET", "/api/u/lucidchess/games/AbCd1234"), None)["body"])
     assert s == {"game_id": "AbCd1234", "state": "done"}
@@ -337,8 +337,8 @@ def test_the_owner_sees_their_reviews_and_others_do_not(api):
     r = _page(api, "/u/lucidchess/games/AbCd1234", cookies=mine)  # (no trailing slash: index.html)
     assert r["statusCode"] == 200 and r["body"] == "<p>review</p>" and r["headers"]["Cache-Control"] == "private, no-store"
     other = [f"tc_session={api.make_session('someone')}"]
-    assert _page(api, "/u/lucidchess/games/AbCd1234/", cookies=other)["statusCode"] == 403
-    assert _page(api, "/u/lucidchess/../someone/", cookies=mine)["statusCode"] in (400, 403, 404)
+    assert _page(api, "/u/lucidchess/games/AbCd1234/", cookies=other)["statusCode"] == 401
+    assert _page(api, "/u/lucidchess/../someone/", cookies=mine)["statusCode"] in (400, 401, 404)
 
 
 def test_share_links_open_one_game_and_can_be_revoked(api):
@@ -353,12 +353,12 @@ def test_share_links_open_one_game_and_can_be_revoked(api):
     remembered = [f"tc_s_lucidchess={token}"]
     api.fake_s3.put_object("site", "u/lucidchess/games/AbCd1234/story/index.html", "<p>story</p>")
     assert _page(api, "/u/lucidchess/games/AbCd1234/story/", cookies=remembered)["statusCode"] == 200
-    assert _page(api, "/u/lucidchess/games/ZzZz9999/", cookies=remembered)["statusCode"] == 403
-    assert _page(api, "/u/lucidchess/games/AbCd1234/", query={"s": "guessed-token-guessed-token"})["statusCode"] == 403
+    assert _page(api, "/u/lucidchess/games/ZzZz9999/", cookies=remembered)["statusCode"] == 401
+    assert _page(api, "/u/lucidchess/games/AbCd1234/", query={"s": "guessed-token-guessed-token"})["statusCode"] == 401
     # revoked: gone at once, for the address and the remembered cookie alike
     api.handler(event("POST", "/api/share/revoke", body={"token": token}, cookies=mine), None)
-    assert _page(api, "/u/lucidchess/games/AbCd1234/", query={"s": token})["statusCode"] == 403
-    assert _page(api, "/u/lucidchess/games/AbCd1234/", cookies=remembered)["statusCode"] == 403
+    assert _page(api, "/u/lucidchess/games/AbCd1234/", query={"s": token})["statusCode"] == 401
+    assert _page(api, "/u/lucidchess/games/AbCd1234/", cookies=remembered)["statusCode"] == 401
 
 
 def test_making_reviews_public_and_private_again(api):
@@ -370,7 +370,7 @@ def test_making_reviews_public_and_private_again(api):
     info = json.loads(api.handler(event("GET", "/api/sharing", cookies=mine), None)["body"])
     assert info["visibility"] == "public"
     api.handler(event("POST", "/api/sharing", body={"visibility": "private"}, cookies=mine), None)
-    assert _page(api, "/u/lucidchess/")["statusCode"] == 403
+    assert _page(api, "/u/lucidchess/")["statusCode"] == 401
 
 
 # ---------------------------------------------------------------- puzzles
@@ -701,3 +701,23 @@ def test_voice_steps_carry_a_margin_until_real_voices_have_been_timed(api):
         r["stage_s"]["voice"] *= 2                                                             # people are slower to read than the test voice
     m2 = api.fit_eta(test + slow)
     assert m2["real_voiced"] == 5 and m2["voice_pad"] == api.VOICE_PAD_FITTED and abs(m2["voice_k"] - 0.10) < 0.001   # real voices take over
+
+
+def test_published_research_numbers_match_the_one_stats_file():
+    """Every page's marked figures come from deploy/site/research/stats.json: a page left behind after the file was
+    regenerated (as happened on 30 November 2026) fails here, before it can be deployed."""
+    import importlib.util
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "deploy"
+    spec = importlib.util.spec_from_file_location("publish_stats", root / "publish_stats.py")
+    ps = importlib.util.module_from_spec(spec); spec.loader.exec_module(ps)
+    stats = json.loads((root / "site" / "research" / "stats.json").read_text(encoding="utf-8"))
+    for page in ps.PAGES:
+        text = page.read_text(encoding="utf-8")
+        filled, missing = ps.fill(text, stats)
+        assert filled == text, f"{page.name} is out of date: run python deploy/publish_stats.py"
+        assert not missing, f"{page.name} marks figures the stats file doesn't have: {sorted(set(missing))}"
+    base = root.parent / "thoughtcoach" / "master_baseline.json"
+    if base.exists():   # the benchmarks the app compares players with: the same games as the published figures
+        b = json.loads(base.read_text(encoding="utf-8"))
+        assert (b["players"], b["games"]) == (stats["players"], stats["games"])

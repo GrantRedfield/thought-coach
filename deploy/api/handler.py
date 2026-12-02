@@ -152,15 +152,48 @@ def _exists(bucket: str, key: str) -> bool:
 
 
 def empty_home(name: str) -> str:
+    """A new account's own page, before its first review: the next step, what comes back, and what can be tried today."""
     n = _esc(name)
     return f"""<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Thought Coach</title>
-<link rel="stylesheet" href="/site.css"></head><body><main class="narrow">
-<p class="brand"><a href="/">Thought Coach</a></p><h1>{n}'s games</h1>
-<p class="lead">No reviews yet. Play a game on lichess with the extension on: the review shows up here
-a few minutes after the game ends.</p>
-<p><a class="btn primary" href="https://lichess.org/">Play on lichess</a> <a class="btn" href="/start">Setup</a>
-<a class="btn" href="/api/logout">Sign out</a></p></main></body></html>"""
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Welcome · Thought Coach</title>
+<meta name="robots" content="noindex"><link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="/site.css"><style>
+main {{ max-width:1100px; }} .w h1 {{ font-size:clamp(30px, 4vw, 46px); margin:18px 0 8px; }} .w .lead {{ font-size:18px; color:var(--fg2); max-width:60ch; margin:0 0 22px; }}
+.next {{ border:1.5px solid var(--accent); background:var(--card); border-radius:18px; padding:20px 22px; display:grid; gap:10px; }}
+.next h2 {{ margin:0; font-size:22px; text-transform:none; letter-spacing:0; }} .next p {{ margin:0; color:var(--fg2); font-size:16px; }}
+.next ol {{ margin:4px 0 4px; padding-left:22px; display:grid; gap:6px; font-size:16px; }} .row {{ display:flex; flex-wrap:wrap; gap:10px; margin-top:6px; }}
+.row .btn {{ min-height:46px; display:inline-flex; align-items:center; }}
+.g3 {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap:14px; margin:22px 0 0; }}
+.g3 a {{ display:grid; gap:4px; align-content:start; padding:18px 20px; border-radius:16px; border:1px solid var(--line); background:var(--card); color:var(--fg); text-decoration:none; min-height:44px; }}
+.g3 a:hover {{ border-color:var(--accent); }} .g3 small {{ color:var(--muted); font-size:12.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; }}
+.g3 b {{ font-size:18px; }} .g3 span {{ color:var(--fg2); font-size:14.5px; }} .g3 i {{ font-style:normal; color:var(--accent); font-weight:700; font-size:14.5px; margin-top:6px; }}
+.after {{ margin:26px 0 0; }} .after h2 {{ font-size:18px; margin:0 0 8px; text-transform:none; letter-spacing:0; }}
+.after ul {{ margin:0; padding-left:20px; display:grid; gap:6px; color:var(--fg2); font-size:15.5px; }} .after b {{ color:var(--fg); }}
+.foot {{ margin:26px 0 0; font-size:14px; color:var(--muted); }}
+</style></head><body><main class="w">
+<nav class="top"><p class="brand"><a href="/"><span class="mark"></span>Thought Coach</a></p><span class="sp"></span>
+<a class="link" href="/start">Settings</a><a class="link" href="/feedback">Help</a><a class="link" href="/api/logout">Sign out</a></nav>
+<h1>Welcome, {n}</h1>
+<p class="lead">Your dashboard fills in from your first reviewed game. Nothing here yet, which is expected: here is the one thing to do next.</p>
+<section class="next"><h2>Play one rapid game with the extension on</h2>
+<ol><li>Start a <b>10+0 or slower</b> game on lichess. Blitz is too fast to record much thinking.</li>
+<li><b>Draw arrows</b> for the moves you consider and for what your opponent wants, as the ideas come up. Talk if voice is on.</li>
+<li>When the game ends, the review starts by itself and opens here a few minutes later. Nothing is shown during the game.</li></ol>
+<p>You don't need to record every thought. A few arrows a move is plenty for a first review.</p>
+<div class="row"><a class="btn primary" href="https://lichess.org/">Play on lichess</a><a class="btn" href="/start">Check my setup</a>
+<a class="btn" href="/play">How to record your thinking</a></div></section>
+<div class="g3">
+<a href="/puzzles/#daily"><small>Try it now · no game needed</small><b>A Master Moment</b><span>A real position from a recorded master game: draw their idea and your candidates, then compare with what the master considered.</span><i>Try today's ›</i></a>
+<a href="/sample/"><small>See what you'll get</small><b>A sample review</b><span>A real game with its story, the full review and the thinking behind each move.</span><i>Open the sample ›</i></a>
+<a href="/questions"><small>The idea behind it</small><b>The four questions</b><span>What strong players ask themselves, and what Thought Coach looks for in your arrows and words.</span><i>Read ›</i></a>
+</div>
+<section class="after"><h2>What appears as you play</h2><ul>
+<li><b>After 1 game:</b> its Game Story, the full review, and positions from it to practice.</li>
+<li><b>After 2 games:</b> your accuracy game by game, and whether your focus is working.</li>
+<li><b>After about 5 rapid games:</b> your Thinking Profile settles, and the first patterns across games appear under Discoveries.</li>
+</ul></section>
+<p class="foot">Your reviews are private unless you share one. <a href="/privacy">Privacy and fair play</a></p>
+<script src="/me.js" defer></script></main></body></html>"""
 
 
 def _esc(s: str) -> str:
@@ -868,7 +901,7 @@ def _check_game(gid: str, user: str, facts: dict | None = None) -> dict | None:
     if not game["over"]:
         return reply(409, {"error": "lichess says this game is still in progress; try again when it is over"})
     if user not in game["players"]:
-        return reply(403, {"error": "you can only send your own games (you are not a player in this one)"})
+        return reply(422, {"error": "you can only send your own games (you are not a player in this one)"})
     if facts is not None:
         facts.update(game_facts(game.get("tags") or {}, user))
     return None
@@ -1014,6 +1047,11 @@ def _page_game(kind: str, rest: str) -> str | None:
     return m.group(1) if m else None
 
 
+# "This is private: sign in, or ask for a share link." 401, not 403: the site's CDN turns every 403 into its "that page
+# isn't here" page (a missing file in the bucket comes back as 403), and would replace this answer with it.
+PRIVATE_STATUS = 401
+
+
 def may_view(event: dict, uid: str, gid: str | None) -> tuple[bool, str | None]:
     """(allowed, share token that came in the address and should be remembered in a cookie)."""
     if signed_in(event) == uid or visibility(uid) == "public":
@@ -1048,8 +1086,8 @@ def serve_page(event: dict, path: str) -> dict:
     ok, remember = may_view(event, uid, gid)
     if not ok:
         if kind == "status":
-            return reply(403, {"error": "private"}, cors=False)
-        return {"statusCode": 403, "headers": {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store",
+            return reply(PRIVATE_STATUS, {"error": "private"}, cors=False)
+        return {"statusCode": PRIVATE_STATUS, "headers": {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store",
                                                "X-Robots-Tag": "noindex"}, "body": PRIVATE}
     key = f"{kind}/{uid}{rest}"
     if key.endswith("/"):

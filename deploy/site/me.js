@@ -14,9 +14,9 @@
   border-radius:0 10px 10px 0; background:#1d1d1be8; color:#e8e7e2; font:600 12.5px system-ui, sans-serif; letter-spacing:.02em; cursor:pointer; box-shadow:-4px 6px 18px #0007; }
 .tc-rep:hover, .tc-rep:focus-visible { background:#e8590c; color:#fff; outline:none; }
 /* phones: the side tab sat over the page's right edge, so it becomes a small button low in the corner, clear of the bottom bar */
-@media (max-width:700px) { .tc-rep { top:auto !important; bottom:calc(86px + env(safe-area-inset-bottom)) !important; right:10px !important; transform:none !important;
-  writing-mode:horizontal-tb !important; width:38px; height:38px; padding:0 !important; border:1px solid #ffffff40 !important; border-radius:50% !important; font-size:0 !important;
-  line-height:0 !important; overflow:hidden; opacity:.85; display:grid; place-items:center; } .tc-rep::before { content:"!"; font-size:17px; line-height:1; font-weight:800; } }
+@media (max-width:700px) { .tc-rep { position:static !important; transform:none !important; writing-mode:horizontal-tb !important; display:block; width:max-content; max-width:calc(100vw - 32px);
+  margin:22px auto calc(96px + env(safe-area-inset-bottom)) !important; padding:11px 18px !important; min-height:44px; border:1px solid #ffffff30 !important; border-radius:999px !important;
+  font-size:14.5px !important; box-shadow:none; } }
 dialog.tc-repd { border:1px solid #3a3a36; border-radius:18px; background:#1b1b19; color:#f0efec; padding:0; width:min(460px, calc(100vw - 24px)); font:15px/1.45 system-ui, sans-serif; }
 dialog.tc-repd::backdrop { background:#000a; } .tc-repd form { padding:20px; display:grid; gap:12px; }
 .tc-repd h2 { margin:0; font-size:20px; text-transform:none; letter-spacing:0; color:#f0efec; } .tc-repd p { margin:0; color:#c3c2b7; font-size:14px; }
@@ -24,7 +24,6 @@ dialog.tc-repd::backdrop { background:#000a; } .tc-repd form { padding:20px; dis
   background:#121211; color:#f0efec; resize:vertical; } .tc-repd .row { display:flex; gap:8px; flex-wrap:wrap; }
 .tc-repd button { font:inherit; font-weight:700; padding:10px 18px; border-radius:12px; border:1px solid #3a3a36; background:#ffffff10; color:#f0efec; cursor:pointer; min-height:44px; }
 .tc-repd button.go { background:#e8590c; border-color:#e8590c; color:#fff; } .tc-repd .msg { min-height:20px; font-size:14px; } .tc-repd .msg.ok { color:#8ce99a; } .tc-repd .msg.err { color:#ffa8a8; }
-@media (max-width:640px) { .tc-rep { padding:9px 5px; font-size:11.5px; top:34%; opacity:.9; } }
 @media print { .tc-rep { display:none; } }`;
   const tab = document.createElement('button');
   tab.type = 'button'; tab.className = 'tc-rep'; tab.textContent = 'Report a problem'; tab.setAttribute('aria-haspopup', 'dialog');
@@ -107,18 +106,18 @@ dialog.tc-repd::backdrop { background:#000a; } .tc-repd form { padding:20px; dis
       }
     }
     if (me.admin && !document.querySelector('a[href="/api/admin"]')) {  // admins get a way to the admin page from the app's sidebar
-      const s = document.querySelector("aside.side a.slink[href='/start']");
-      if (s) { const ad = s.cloneNode(true); ad.href = '/api/admin'; const t = ad.querySelector('span'); if (t) t.textContent = 'Admin'; s.parentNode.insertBefore(ad, s); }
-      // and a button at the top of every page: in the public pages' bar, or in the corner of the app
-      const bar = document.querySelector('nav.top'), top = document.createElement('a');
+      // a button at the top: of the app's sidebar (and its phone menu), or of the public pages' bar. Never floating over the page.
+      const bar = document.querySelector('nav.top'), head = document.querySelector('aside.side .shead'), top = document.createElement('a');
       top.href = '/api/admin'; top.textContent = 'Admin'; top.title = 'Queues, waits, players and page views';
-      if (bar) {
+      if (head) {
+        top.style.cssText = 'display:block;margin:4px 12px 10px;padding:9px 14px;border-radius:10px;font:700 14.5px system-ui,sans-serif;text-align:center;'
+          + 'color:#fff;background:#e8590c;text-decoration:none';
+        head.insertAdjacentElement('afterend', top);
+        const m = document.querySelector(".mmenu .mm a[href='/start']");
+        if (m) { const ad = m.cloneNode(true); ad.href = '/api/admin'; ad.textContent = 'Admin'; m.parentNode.insertBefore(ad, m); }
+      } else if (bar) {
         top.className = 'link'; top.style.cssText = 'font-weight:700;color:#fff;background:#e8590c;padding:6px 14px;border-radius:999px;text-decoration:none;white-space:nowrap';
         const before = bar.querySelector('.navcta, .sb-go, .btn'); before ? bar.insertBefore(top, before) : bar.appendChild(top);
-      } else if (s && innerWidth >= 900) {
-        top.style.cssText = 'position:fixed;z-index:60;top:14px;right:20px;padding:9px 18px;border-radius:999px;font:700 15px system-ui,sans-serif;'
-          + 'color:#fff;background:#e8590c;text-decoration:none;box-shadow:0 4px 14px #0007';
-        document.body.appendChild(top);
       }
     }
     if (location.pathname === '/') return;

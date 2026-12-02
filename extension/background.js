@@ -175,8 +175,16 @@ chrome.notifications.onClicked.addListener(async (id) => {
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === 'upload' && msg.recording && msg.recording.game_id) {
     const id = msg.recording.game_id;
-    chrome.storage.local
-      .set({ [`pending:${id}`]: msg.recording })
+    // A recording of this game handed over earlier and not yet reviewed (the page thought the game was over, and it
+    // went on): its audio is no longer in the page, so it is carried into this one. Nothing said is lost.
+    chrome.storage.local.get([`pending:${id}`, `kept:${id}`])
+      .then((had) => {
+        const earlier = had[`pending:${id}`] || (had[`kept:${id}`] || {}).recording;
+        const have = new Set((msg.recording.audio || []).map((a) => a.start_t));
+        const more = ((earlier && earlier.audio) || []).filter((a) => a && a.data_base64 && !have.has(a.start_t));
+        if (more.length) msg.recording.audio = [...more, ...(msg.recording.audio || [])].sort((a, b) => a.start_t - b.start_t);
+        return chrome.storage.local.set({ [`pending:${id}`]: msg.recording });
+      })
       .then(() => note(id, { state: 'uploading', error: null }))
       .then(() => {
         reply({ saved: true });

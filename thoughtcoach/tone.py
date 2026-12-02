@@ -62,6 +62,88 @@ def about_them(before: str, me: str | None = None) -> bool | None:
     return None
 
 
+# ---------------------------------------------------------------- who a remark is about
+# Players talk about their opponent constantly ("he is ...", "what is this guy doing"), and about the position and the
+# pieces ("my king is terrible"). A card about the PLAYER (hard on yourself, giving up) may only fire when the words
+# are about the player. who() reads the subject a phrase belongs to; None means the sentence doesn't say, and the
+# caller then looks at the sentence before, and stays silent if that doesn't say either.
+ME_SUBJECT = {"i", "i'm", "im", "i've", "ive", "i'd", "i'll", "me", "myself", "we", "we're", "we've", "us"}
+THEM_SUBJECT = THEM_WORDS | {"himself", "herself", "themselves", "theirs", "hers", "guy", "guys", "dude", "bro", "buddy", "pal", "man's",
+                             "opponents", "player", "kid", "bot", "computer", "stockfish", "engine", "lichess"}
+MY_OWN = {"move", "moves", "play", "playing", "fault", "mistake", "mistakes", "blunder", "blunders", "idea", "ideas", "calculation",
+          "calculating", "brain", "head", "game", "decision", "decisions", "choice", "thinking", "bad"}
+THING = {"position", "king", "queen", "rook", "rooks", "bishop", "bishops", "knight", "knights", "pawn", "pawns", "piece", "pieces",
+         "structure", "endgame", "opening", "middlegame", "square", "squares", "file", "diagonal", "center", "centre", "kingside",
+         "queenside", "line", "variation", "clock", "time", "mouse", "internet", "lag", "board", "sacrifice", "sac", "trade", "exchange",
+         "attack", "defence", "defense", "threat", "plan", "weakness", "it", "it's", "its", "this", "that", "that's", "these", "those",
+         "there", "there's", "here"}
+CLAUSE_END = re.compile(r"[.;:!?]|,| but | because | although | though | while | whereas | and then ")
+BY_ME = re.compile(r"^[^.,;!?]{0,22}?\b(?:(?:of|by|from) me|on my part|am i|was i|i am|i was|of mine)\b")
+BY_THEM = re.compile(r"^[^.,;!?]{0,22}?\b(?:(?:of|by|from|for) (?:him|her|them|his|their)|(?:of|by|from|for) (?:white|black)|is he|was he|is she|are they|(?:he|she|they)(?:'s| is| was| are| were))\b")
+
+
+def who(text: str, me: str | None = None, at: int | None = None, end: int | None = None) -> str | None:
+    """Who or what the words at text[at:end] are about: "me", "them", "thing" (the position, a piece, a move nobody is
+    named for), or None when the sentence doesn't say. With no span, the subject of the sentence's last clause.
+
+    What follows the phrase wins ("stupid of me", "a terrible move by him"); then the nearest subject before it in the
+    same clause ("he is ...", "my king is ...", "I am ..."). "White"/"black" are read with `me`, the player's colour."""
+    low = text.lower().replace("’", "'")
+    at = len(low) if at is None else at
+    end = at if end is None else end
+    after = low[end:end + 26]
+    if BY_ME.search(after):
+        return "me"
+    m = BY_THEM.search(after)
+    if m:
+        colour = re.search(r"(white|black)", m.group(0))
+        return "me" if colour and me and colour.group(1) == me else "them"
+    nxt = re.findall(r"[a-z']+", after)[:2]          # "horrible position", "terrible bishop": the thing it describes
+    following_thing = bool(nxt) and (nxt[0] in THING - {"it", "it's", "its", "this", "that", "that's", "these", "those", "there", "there's", "here"}
+                                     or (len(nxt) > 1 and nxt[0] in ("for", "looking") and False))
+    cut = 0
+    for b in CLAUSE_END.finditer(low[:at]):
+        cut = b.end()
+    words = re.findall(r"[a-z']+", low[cut:at])
+    seen_thing = following_thing
+    for i in range(len(words) - 1, max(-1, len(words) - 10), -1):
+        w = words[i]
+        nextw = words[i + 1] if i + 1 < len(words) else (nxt[0] if nxt else "")
+        if w in ("white", "white's", "black", "black's"):
+            return ("me" if w.startswith(me) else "them") if me in ("white", "black") else "them"
+        if w in THEM_SUBJECT or (w in ("this", "that", "the", "my") and nextw in ("guy", "dude", "opponent", "player", "kid", "bot", "computer", "engine")):
+            return "them"
+        if w == "my" or w == "mine":
+            if nextw in THING:
+                return "thing"            # "my king is terrible", "my position is awful": the position, not the player
+            if nextw in MY_OWN or w == "mine":
+                return "me"               # "my move was terrible", "my fault"
+            continue
+        if w in ME_SUBJECT:
+            # "I have a horrible position", "I think the bishop is awful": the harsh word describes a thing
+            return "thing" if seen_thing else "me"
+        if w in THING:
+            seen_thing = True
+    return "thing" if seen_thing else None
+
+
+def subject_of(text: str, me: str | None = None) -> str | None:
+    """Who a whole sentence is mainly about ("he just took on e5" -> "them"), for the sentence that follows it."""
+    low = text.lower().replace("’", "'")
+    words = re.findall(r"[a-z']+", low)
+    for i, w in enumerate(words[:8]):
+        nextw = words[i + 1] if i + 1 < len(words) else ""
+        if w in ("white", "white's", "black", "black's"):
+            return ("me" if w.startswith(me) else "them") if me in ("white", "black") else "them"
+        if w in THEM_SUBJECT or (w in ("this", "that", "the", "my") and nextw in ("guy", "dude", "opponent", "player", "kid", "bot", "computer", "engine")):
+            return "them"
+        if w in ME_SUBJECT or (w == "my" and nextw in MY_OWN):
+            return "me"
+        if w == "my" and nextw in THING:
+            return "thing"
+    return None
+
+
 # The local model (Ollama), when the review run has it: the word lists decide WHETHER a sentence
 # carries a mood (plain move talk stays neutral), the model reads the whole sentence (and the one
 # before) to decide WHICH mood, so negation, comparison and context come out right ("the king is
@@ -117,6 +199,47 @@ def llm_read(prev: str, text: str, me: str | None = None, nxt: str = "") -> dict
     return out
 
 
+ABOUT_INSTRUCTIONS = """You read what a chess player said out loud during their own game. The SENTENCE contains a harsh or critical remark. Decide who or what that remark is aimed at (the earlier sentence is only context).
+Answer with JSON only: {"about": "self" | "opponent" | "position" | "unclear"}
+- self: the player is criticising THEMSELVES, their own move or their own play ("I'm so stupid", "why did I do that", "what a terrible move by me").
+- opponent: aimed at the opponent or something the opponent did. "he", "she", "they", "this guy", "my opponent" are the opponent. "White"/"Black" is the opponent unless it is the player's own colour.
+- position: about the position, a piece, the clock, the engine, the mouse, or anything that is not a person.
+- unclear: the words don't say who it is about. When in doubt, answer unclear.
+Examples:
+"so he's kinda fucking stupid here" -> {"about": "opponent"}
+"I'm such an idiot" -> {"about": "self"}
+"my king is in a terrible spot" -> {"about": "position"}
+"what a stupid move" -> {"about": "unclear"}
+Earlier: "he just hung his knight" SENTENCE: "so dumb" -> {"about": "opponent"}
+Earlier: "I just hung my knight" SENTENCE: "so dumb" -> {"about": "self"}"""
+_about_cache: dict = {}
+
+
+def llm_about(prev: str, text: str, me: str | None = None) -> str | None:
+    """The model's reading of who a harsh remark is aimed at ("self", "opponent", "position", "unclear"), or None
+    without a model (the rules decide alone)."""
+    if not LLM:
+        return None
+    key = (prev, text, me)
+    if key in _about_cache:
+        return _about_cache[key]
+    import json
+
+    body = {"model": LLM["model"], "format": "json", "stream": False, "keep_alive": "30m",
+            "options": {"temperature": 0, **({} if LLM.get("gpu") else {"num_gpu": 0})},
+            "prompt": f"{ABOUT_INSTRUCTIONS}\n\n" + (f"The player is {me}. " if me else "")
+                      + f"Earlier: \"{prev}\"\nSENTENCE: \"{text}\"\nJSON:"}
+    out = None
+    try:
+        from .voice import _post
+        a = json.loads(_post(f"{LLM['url']}/api/generate", body, 120)["response"]).get("about")
+        out = a if a in ("self", "opponent", "position", "unclear") else None
+    except Exception:  # noqa: BLE001 - no model, or an odd answer: the rules decide
+        out = None
+    _about_cache[key] = out
+    return out
+
+
 def mood(text: str, prev: str = "", me: str | None = None, nxt: str = "") -> tuple[int, list[str]]:
     """Like score(), but when a mood word is there and the model is available, the model reads the
     whole sentence (with the ones either side, and your colour) to decide which way it goes."""
@@ -168,7 +291,7 @@ def score(text: str, me: str | None = None) -> tuple[int, list[str]]:
             if set(before) & NEGATIONS and not phrase.startswith(("not ", "no ")):
                 s = -s  # "isn't good", "no danger"
             if phrase in BAD_FOR_SUBJECT | GOOD_FOR_SUBJECT and (
-                    about_them(low[:at], me) or re.match(r" ?(for|to) (him|her|them)\b", low[at + len(phrase) + 1:])):
+                    about_them(low[:at], me) or who(low, me, at, at + len(phrase) + 1) == "them" or re.match(r" ?(for|to) (him|her|them)\b", low[at + len(phrase) + 1:])):
                 # about the opponent: bad for them is good news for you ("he's in trouble", "too late for him")
                 s = 1 if phrase in BAD_FOR_SUBJECT else -1
                 if set(before) & NEGATIONS:

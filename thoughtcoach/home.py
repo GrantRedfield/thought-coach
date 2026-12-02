@@ -117,7 +117,7 @@ def _games_chart(rows: list[dict]) -> str:
         h = max(2.0, y(0) - y(a)) if a is not None else 2.0
         tip = (f"{r['date'] or ''} vs {r['opp']} ({r['outcome']}): accuracy {acc(a)}, "
                f"{r['costly']} costly move{'s' * (r['costly'] != 1)}")
-        parts.append(f"<a href='{_e(game_url(r['id']))}' class='col {r['outcome']}' data-tip='{_e(tip)}'>"
+        parts.append(f"<a href='{_e(game_url(r['id']))}' class='col {r['outcome']}' data-tip='{_e(tip)}' aria-label='{_e(tip)}'>"
                      f"<rect class='hit' x='{cx - slot / 2:.1f}' y='{T}' width='{slot:.1f}' height='{H - T - B}'/>"
                      f"<rect class='bar' x='{cx - bw / 2:.1f}' y='{y(0) - h:.1f}' width='{bw:.1f}' height='{h:.1f}' rx='3'/></a>")
         if a is not None:
@@ -145,7 +145,7 @@ def recent_row(rows: list[dict]) -> str:
         f"<span class='num'>{acc(r['acc']) if r.get('acc') is not None else '–'}</span><span class='go'>&#9654; Story</span></a>"
         for r in reversed(rows[-4:]))
     return ("<div class='hrow'><section class='card hgames'><p class='k'>Recent games</p>"
-            f"<div class='rgs'>{games}</div><span class='links'><a href='#games' data-open-tab='games'>All {len(rows)} games</a></span></section>"
+            f"<div class='rgs'>{games}</div><span class='links'><a href='#games' data-open-tab='games'>{'All ' + str(len(rows)) + ' games' if len(rows) > 1 else 'Your game'}</a></span></section>"
             "<section class='card hchart'><p class='k'>Your accuracy, game by game</p>"
             f"{_games_chart(rows)}<span class='links'><a href='#form' data-open-tab='form'>See your progress</a></span></section></div>")
 
@@ -449,7 +449,7 @@ def focus_lead(items: list[dict], story: dict | None) -> str:
         return ""
     cat = story_mod.PUZZLES_FOR.get(cur.get("key"))
     go = ("<p class='pfgo'><a class='u-btn go' href='/training/'>Practice this focus</a>"
-          + (f"<a class='u-btn' href='/puzzles/#{cat[0]}/1'>Master moments: {cat[1]}</a>" if cat else "") + ""
+          + (f"<a class='u-btn' href='/puzzles/#{cat[0]}/1'>Master Moments: {cat[1]}</a>" if cat else "") + ""
           "<a class='u-btn' href='#games' data-open-tab='games' data-game-speed='slow'>The games behind it</a></p>")
     return f"<section class='pfocus'><h2>Is your focus working?</h2>{body}{go}</section>"
 
@@ -792,10 +792,10 @@ def library(rows: list[dict], loaded: list[dict], stories: dict[str, dict], stat
     n_w, n_d, n_l = (sum(r["outcome"] == k for r in rows) for k in ("won", "draw", "lost"))
     accs = [r["acc"] for r in rows if r.get("acc") is not None]
     avg = f"<div><b>{acc(sum(accs) / len(accs))}</b><small>average accuracy</small></div>" if accs else ""
-    vis = (f"<div class='lib-vis'><div class='lv-t'><div><b>{n_w}<i>W</i> {n_d}<i>D</i> {n_l}<i>L</i></b><small>{len(rows)} reviewed games</small></div>"
+    vis = (f"<div class='lib-vis'><div class='lv-t'><div><b>{n_w}<i>W</i> {n_d}<i>D</i> {n_l}<i>L</i></b><small>{len(rows)} reviewed game{'s' * (len(rows) != 1)}</small></div>"
            f"{avg}</div><svg viewBox='0 0 {len(recent) * W_} {H_}' preserveAspectRatio='none' role='img' "
            f"aria-label='Accuracy of your last {len(recent)} games, coloured by result'>{bars}</svg>"
-           f"<p class='lv-c'>Your last {len(recent)} games, oldest to newest: taller is more accurate.</p></div>")
+           f"<p class='lv-c'>{'Your last ' + str(len(recent)) + ' games, oldest to newest: taller is more accurate.' if len(recent) > 1 else 'Your first game. Each new one adds a bar: taller is more accurate.'}</p></div>")
     feature = (f"<section class='card lib-top'><div class='lib-main'><p class='k'>Your latest game</p><h3>{res} {_e(last['opp'])}"
                f"{' (' + _e(last['opp_elo']) + ')' if last.get('opp_elo') else ''} {chip}</h3><p class='b'>{bits}</p>"
                + (f"<p class='act'>{_e(insight)}</p>" if insight else "")
@@ -828,7 +828,7 @@ def library(rows: list[dict], loaded: list[dict], stories: dict[str, dict], stat
     return (head + feature + (f"<div class='grid'>{pending}</div>" if pending else "")
             + f"<section class='lib' aria-label='Game history'><div class='lib-bar'><input type='search' data-lib='q' placeholder='Search by opponent' "
             f"aria-label='Search by opponent'><details class='lib-f'><summary>Filter and sort</summary><div class='lib-fs'>{filters}"
-            f"<button type='button' class='u-btn' data-lib-reset>Clear</button></div></details><span class='lib-n' data-lib-count>{len(rows)} games</span></div>"
+            f"<button type='button' class='u-btn' data-lib-reset>Clear</button></div></details><span class='lib-n' data-lib-count>{len(rows)} game{'s' * (len(rows) != 1)}</span></div>"
             f"<div class='lib-list'>{''.join(out)}</div><p class='pempty' data-lib-none hidden><b>No games match</b>Clear the filters to see them all.</p></section>")
 
 
@@ -847,7 +847,7 @@ def training_panel(slow: list[dict], latest_story: dict | None, syn: dict | None
     lib = ("<div class='cards'>"
            + tile("/training/", "Due for review", "<span data-train-due>Your review queue</span>", "Positions you have tried before, back when they are due.")
            + tile("/puzzles/#mine/1", "My Mistakes", "Positions from your own games", "Where your thinking slipped, on the board again.")
-           + (tile(f"/puzzles/#{fcat[0]}/1", "Master moments for your focus", fcat[1], "Positions from master games that train this one habit.") if fcat else
+           + (tile(f"/puzzles/#{fcat[0]}/1", "Master Moments for your focus", fcat[1], "Positions from master games that train this one habit.") if fcat else
               tile("/puzzles/", "Master Moments", "Think first, then compare", "Draw their idea and your candidates, then see what a master considered."))
            + "</div>")
     flex = ""
@@ -874,7 +874,7 @@ def discoveries_panel(found: list[dict], slow: list[dict], parts: dict, note: st
     if focus.get("title"):
         practice = (f"<div class='card'><p class='k'>Your current focus</p><h3>{_e(focus['title'])}</h3><p class='b'>{_e(focus.get('habit') or '')}</p>"
                     "<span class='links'><a href='/training/'>Today's session</a>"
-                    + (f"<a href='/puzzles/#{cat[0]}/1'>Master moments: {cat[1]}</a>" if cat else "")
+                    + (f"<a href='/puzzles/#{cat[0]}/1'>Master Moments: {cat[1]}</a>" if cat else "")
                     + "<a href='#form' data-open-tab='form'>Is it changing?</a></span></div>")
     # one set, what may be costing you first and the surest first within that; each card says what it is about, so the
     # filter above can show one subject at a time. A discovery sits in exactly one subject.
@@ -927,7 +927,7 @@ DISC_CAT = {"said_drawn": "decision", "quiet_phase": "decision", "quiet_cost": "
 EMPTY = {"form": ("Your progress starts with your first rapid game", "It is measured on rapid and classical games (10+0 or slower)."),
          "profile": ("Your Thinking Profile starts with your first rapid game", "It is built from the arrows you draw and the order you draw them in."),
          "games": ("No games yet", "Play on lichess with the extension on: the review arrives about five minutes after the game."),
-         "training": ("Training starts with your first review", "Until then, master moments are ready."),
+         "training": ("Training starts with your first review", "Until then, Master Moments are ready."),
          "discoveries": ("Nothing to discover yet", "Patterns appear after a handful of recorded rapid games.")}
 
 
@@ -1328,7 +1328,7 @@ JS = """
       });
       const key = ctl.sort.value, num = (r) => parseFloat(r.dataset[key]) || 0;
       [...rows].sort((a, b) => key === 'date' ? rows.indexOf(a) - rows.indexOf(b) : num(b) - num(a)).forEach(r => list.appendChild(r));
-      lib.querySelector('[data-lib-count]').textContent = shown === rows.length ? `${rows.length} games` : `${shown} of ${rows.length} games`;
+      lib.querySelector('[data-lib-count]').textContent = shown === rows.length ? `${rows.length} game${rows.length === 1 ? '' : 's'}` : `${shown} of ${rows.length} games`;
       lib.querySelector('[data-lib-none]').hidden = shown > 0;
       const on = ['res', 'color', 'speed', 'style'].filter(k => ctl[k].value).length + (key !== 'date');
       lib.querySelector('.lib-f > summary').textContent = on ? `Filter and sort (${on} on)` : 'Filter and sort';

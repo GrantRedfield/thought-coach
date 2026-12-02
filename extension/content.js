@@ -21,7 +21,10 @@
   const STROKE_TO_BRUSH = { '#15781b': 'green', '#882020': 'red', '#e68f00': 'yellow', '#003088': 'blue' };
   const PIECE_LETTER = { pawn: 'p', knight: 'n', bishop: 'b', rook: 'r', queen: 'q', king: 'k' };
   const TRANSLATE = /translate\(\s*(-?[\d.]+)px\s*,\s*(-?[\d.]+)px\s*\)/;
-  const CLOCKS_STOPPED_MS = 5000; // timed games: clocks stopped this long => game over
+  // Timed games with no result shown yet: both clocks stopped this long, with no move in between => game over.
+  // (It was 5 s, counted from the first time the clocks ever stopped: in a time scramble that declared the game over
+  // again and again, and each false alarm sent the recording off and deleted its audio.)
+  const CLOCKS_STOPPED_MS = 15000;
   const HOVER_MS = 700; // holding a picked-up piece over a square this long counts as considering that move
 
   // ------------------------------------------------------------------ storage (extension)
@@ -254,6 +257,7 @@
   // server; once the extension has the recording, the audio is deleted from this browser.
 
   const AUDIO_DB = 'thoughtcoach-audio';
+  const loadedKeys = new Map();  // game id -> the stored audio pieces that went into its last hand-over
   const voice = { recorder: null, stream: null, gameId: null, starting: false, error: null, pending: new Set() };
 
   function voiceEnabled() {
@@ -283,12 +287,11 @@
   /** All audio for a game as segments (one per recording session, e.g. before/after a reload). */
   async function loadAudio(gameId) {
     const db = await openAudioDb();
-    const chunks = await new Promise((resolve, reject) => {
-      const req = db.transaction('chunks').objectStore('chunks').index('game').getAll(gameId);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
+    const index = () => db.transaction('chunks').objectStore('chunks').index('game');
+    const ask = (req) => new Promise((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
+    const [chunks, keys] = await Promise.all([ask(index().getAll(gameId)), ask(index().getAllKeys(gameId))]);
     db.close();
+    loadedKeys.set(gameId, keys);  // exactly these pieces are in the recording being handed over
     const segments = new Map();
     for (const c of chunks) {
       if (!segments.has(c.start_t)) segments.set(c.start_t, { start_t: c.start_t, mime: c.mime, parts: [] });
@@ -299,18 +302,26 @@
       .map((s) => ({ start_t: s.start_t, mime: s.mime, blob: new Blob(s.parts.sort((a, b) => a.seq - b.seq).map((p) => p.blob), { type: s.mime }) }));
   }
 
+  /** Delete the audio that was handed over: only the pieces that were read for it. A piece recorded since then
+   *  (the game went on after a false "game over") stays, or the next hand-over would start without its beginning. */
   async function deleteAudio(gameId) {
+    const handed = loadedKeys.get(gameId);
+    loadedKeys.delete(gameId);
     const db = await openAudioDb();
     await new Promise((resolve) => {
       const tx = db.transaction('chunks', 'readwrite');
-      const req = tx.objectStore('chunks').index('game').openKeyCursor(IDBKeyRange.only(gameId));
-      req.onsuccess = () => {
-        const cursor = req.result;
-        if (cursor) {
-          tx.objectStore('chunks').delete(cursor.primaryKey);
-          cursor.continue();
-        }
-      };
+      if (handed) {
+        handed.forEach((k) => tx.objectStore('chunks').delete(k));
+      } else {
+        const req = tx.objectStore('chunks').index('game').openKeyCursor(IDBKeyRange.only(gameId));
+        req.onsuccess = () => {
+          const cursor = req.result;
+          if (cursor) {
+            tx.objectStore('chunks').delete(cursor.primaryKey);
+            cursor.continue();
+          }
+        };
+      }
       tx.oncomplete = tx.onerror = resolve;
     });
     db.close();
@@ -437,6 +448,7 @@
 
     const fen = placement(wrap);
     if (fen && fen !== d.placement) {
+      rec.clocksStoppedSince = null;  // a move was played: the game is going on, whatever the clocks looked like
       if (d.ended_at) {
         // Board changed after a "game over" (e.g. a false alarm): keep going, export again at the real end.
         d.ended_at = null;

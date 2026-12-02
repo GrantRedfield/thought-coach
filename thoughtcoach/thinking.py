@@ -73,7 +73,7 @@ def identity(prof: dict, talk: dict | None, decs: list[dict]) -> str:
     """Level 1: the style in a sentence, what it rests on, and whether it has settled."""
     st = name_of(prof)
     if not st:
-        return ("<section class='tp-id'><p class='tp-eyebrow'>Your thinking profile</p><h1>Still taking shape</h1>"
+        return ("<section class='tp-id'><p class='tp-eyebrow'>Your thinking profile</p><h2 class='tp-name'>Still taking shape</h2>"
                 "<p class='tp-lead'>Your style shows once your arrows cover enough decisions. Draw each move you consider, "
                 "and what your opponent wants, in rapid or classical games.</p></section>")
     settled = all(prof[ax].get("label") for ax in style.AXES)
@@ -90,7 +90,7 @@ def identity(prof: dict, talk: dict | None, decs: list[dict]) -> str:
     state = ("Settled enough to name" if settled else
              f"Still developing: it takes {style.MIN_MOVES} recorded decisions over {style.MIN_GAMES} games to settle")
     return (f"<section class='tp-id tp-hero' style='--qc:{COLOR[st[1]]}'><div><p class='tp-eyebrow'>Your thinking profile · beta</p>"
-            f"<h1>The {_e(full_name(prof, st))}</h1><p class='tp-lead'>{who(st[3])}</p>"
+            f"<h2 class='tp-name'>The {_e(full_name(prof, st))}</h2><p class='tp-lead'>{who(st[3])}</p>"
             f"<ul class='tp-facts'>{''.join(f'<li>{f}</li>' for f in facts)}</ul>"
             f"<p class='tp-ev'>{_e(state)} · {games} rapid or classical game{'s' * (games != 1)} · {b['n']} recorded decisions</p>"
             "<p class='tp-note'>This describes how you have been deciding, from your arrows. It is not a fixed type, "
@@ -383,15 +383,22 @@ def coach(syn: dict | None) -> str:
             f"<h2>{_e(syn['text'])}</h2><p class='try'><b>An experiment to try:</b> {_e(syn['try'])}</p>"
             "<p class='tp-fine'>Something to add to how you think, not a change of style. It's an association from your games "
             "so far, and the next games will show whether it holds.</p>"
-            "<p><a class='u-btn go' href='/training/'>Practice this approach</a> <a class='u-btn' href='/puzzles/'>Master moments</a></p></section>")
+            "<p><a class='u-btn go' href='/training/'>Practice this approach</a> <a class='u-btn' href='/puzzles/'>Master Moments</a></p></section>")
 
 
 def panel(slow: list[dict], srows: list[dict]) -> str:
     """The whole Thinking Profile tab."""
     prof = style.profile(slow) if slow else {}
-    if not slow or not any(prof.get(ax, {}).get("n") for ax in style.AXES):
+    if not slow:
         return ("<div class='pempty'><b>Your Thinking Profile starts with your first rapid game</b>It is built from the arrows "
                 "you draw and the order you draw them in. Play 10+0 or slower with the extension on.</div>")
+    if not any(prof.get(ax, {}).get("n") for ax in style.AXES):
+        # rapid games, but nothing drawn in them: saying "starts with your first rapid game" would be wrong
+        n = len(slow)
+        return (f"<div class='pempty'><b>Your Thinking Profile needs your arrows</b>Your {'rapid game has' if n == 1 else f'{n} rapid games have'} "
+                "too few arrows to describe how you decide. In your next game, draw an arrow for each move you consider, yours and "
+                "your opponent's, as the ideas come up: a few a move is plenty. <a href='/play'>How to record your thinking</a> · "
+                "<a href='/puzzles/'>Practice drawing on a Master Moment</a></div>")
     talk = style.talk_profile(slow)
     decs = deep.decisions(slow)
     dec, bg = deep.by_decision(decs), deep.by_game(slow, srows)
@@ -484,7 +491,7 @@ b.w-me { color:#ffc078 !important; background:#ffc0781f; } b.w-them { color:#e59
 .tp-mapcap { margin:10px 0 0; font-size:13px; color:var(--muted); text-align:center; }
 @media (max-width:900px) { .tp-hero { grid-template-columns:1fr; } .tp-hmap { order:-1; max-width:420px; width:100%; margin:0 auto; } }
 .tp-id { padding:6px 0 10px; } .tp-eyebrow { margin:0 0 6px; font-size:13px; color:var(--fg2); font-weight:600; }
-.tp-id h1 { margin:0 0 6px; font-size:clamp(34px, 3vw, 46px); line-height:1.02; letter-spacing:-.02em; color:var(--qc, var(--fg)); }
+.tp-id .tp-name { margin:0 0 6px; text-transform:none; font-size:clamp(34px, 3vw, 46px); line-height:1.02; letter-spacing:-.02em; color:var(--qc, var(--fg)); }
 .tp-lead { margin:0 0 12px; font-size:clamp(17px, 2vw, 21px); line-height:1.4; max-width:44ch; }
 .tp-facts { list-style:none; margin:0 0 12px; padding:0; display:flex; flex-wrap:wrap; gap:8px; }
 .tp-facts li { padding:6px 12px; border-radius:999px; background:var(--card); border:1px solid var(--line); font-size:14px; color:var(--fg2); }

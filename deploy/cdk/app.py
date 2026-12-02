@@ -246,12 +246,22 @@ class ThoughtCoach(Stack):
                 origin=origins.S3BucketOrigin.with_origin_access_control(site),
                 viewer_protocol_policy=cf.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
                 function_associations=[cf.FunctionAssociation(function=rewrite, event_type=cf.FunctionEventType.VIEWER_REQUEST)]),
+            # A page that isn't in the bucket comes back from S3 as a bare XML "Access Denied" (403): show the site's own
+            # "that page isn't here" instead, as a 404. This applies to every origin, so the API never answers 403 itself
+            # (handler.PRIVATE_STATUS): its 401s and 404s go through untouched.
+            error_responses=[cf.ErrorResponse(http_status=403, response_http_status=404, response_page_path="/404/index.html",
+                                              ttl=Duration.seconds(30))],
             # Players' reviews and live status go through the API, which serves them only to the player, to a share link,
             # or to anyone when the player made them public (never straight from the bucket).
             additional_behaviors={"/api/*": api_behavior, "/health": api_behavior, "/u/*": api_behavior, "/status/*": api_behavior})
         # The landing and setup pages, and the extension download. Never removes anything else
         # (the players' review pages live in the same bucket).
         build_extension_zip()
+        # The pages' research figures are filled from the one published file on every deploy, so a regenerated
+        # stats.json can't go out next to pages still showing the previous numbers.
+        import importlib.util
+        _ps = importlib.util.spec_from_file_location("publish_stats", os.path.join(ROOT, "deploy", "publish_stats.py"))
+        _mod = importlib.util.module_from_spec(_ps); _ps.loader.exec_module(_mod); _mod.main()
         # The example videos and their opening frames get a new file name whenever they change, so browsers and
         # the CDN may keep them: the homepage video starts without re-checking them on every visit.
         media = ["example/*.mp4", "example/*.jpg", "example/*.m4a"]
@@ -262,7 +272,7 @@ class ThoughtCoach(Stack):
         s3_deploy.BucketDeployment(
             self, "SitePages", destination_bucket=site, sources=[s3_deploy.Source.asset(SITE_DIR)], prune=False, exclude=media,
             cache_control=[s3_deploy.CacheControl.from_string("no-cache")], distribution=dist,
-            distribution_paths=["/", "/index.html", "/start*", "/privacy*", "/terms*", "/questions*", "/learn*", "/play*", "/img/*", "/example/*", "/sample*", "/research*", "/puzzles*", "/feedback*", "/robots.txt", "/sitemap.xml", "/live*", "/site.css", "/favicon.png", "/favicon.ico", "/icon.svg", "/apple-touch-icon.png", "/og.jpg", "/training*", "/thoughtcoach-extension.zip"])
+            distribution_paths=["/", "/index.html", "/start*", "/privacy*", "/terms*", "/questions*", "/learn*", "/play*", "/img/*", "/example/*", "/sample*", "/research*", "/puzzles*", "/feedback*", "/robots.txt", "/sitemap.xml", "/live*", "/site.css", "/favicon.png", "/favicon.ico", "/icon.svg", "/apple-touch-icon.png", "/og.jpg", "/training*", "/404*", "/me.js", "/thoughtcoach-extension.zip"])
         if zone:
             route53.ARecord(self, "Alias", zone=zone, target=route53.RecordTarget.from_alias(targets.CloudFrontTarget(dist)))
 

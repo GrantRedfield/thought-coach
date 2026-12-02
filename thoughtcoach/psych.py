@@ -96,6 +96,9 @@ def defeated(text: str, me: str | None = None) -> bool:
             return True
         if about_them(low[:m.start()] + " " + said.split()[0], me) is True or re.search(r"\b(for|to) (him|her|them)\b", low[m.end():m.end() + 12]):
             continue  # "he is just losing", "it's too late for him": the opponent's game
+        colour = re.search(r"\b(?:for|to) (white|black)\b", low[m.end():m.end() + 14])
+        if colour and me and colour.group(1) != me:
+            continue  # "this just loses for black" when you're white
         return True
     return False
 
@@ -200,23 +203,82 @@ def instinct(g) -> list[dict]:
              "loss": round(lost, 3)}]
 
 
-def judging(text: str) -> bool:
-    """A verdict on yourself, not denied: "so stupid" yes, "it's not horrible" no."""
-    low = text.lower().replace("’", "'")
-    for m in JUDGING.finditer(low):
-        before = set(re.findall(r"[a-z']+", low[:m.start()])[-3:])
-        if not before & NOT:
+# A harsh word, and who it is about. "He's kinda stupid here" is about the opponent and "this position is awful" is
+# about the position: neither is being hard on yourself. The word counts only when the sentence (or, for a bare
+# exclamation, the sentence before it) ties it to the player; see tone.who.
+HARSH = re.compile(r"\b(?:stupid(?:ly)?|idiot|idiotic|dumb|moron|terribl[ey]|awful(?:ly)?|horribl[ey]|so bad(?:ly)?|trash|garbage|"
+                   r"embarrassing|ridiculous|pathetic|clueless|useless)\b")
+SELF_ALWAYS = re.compile(r"\b(?:why did i|what am i doing|what was i (?:thinking|doing)|i suck|i'?m (?:such )?an? (?:idiot|moron|fool))\b")
+BARE = re.compile(r"^(?:(?:oh|ugh|god|man|just|so|such|really|fucking|freaking|absolutely|how)\s+)*"
+                  r"(?:stupid|idiot|idiotic|dumb|moron|pathetic|embarrassing)(?:\s+(?:stupid|idiot|dumb))*$")  # no noun: "what a stupid move" is whose?
+
+
+def judging(text: str, me: str | None = None, prev: str = "") -> bool:
+    """A harsh verdict on yourself: not denied, and not about your opponent, the position or a piece.
+
+    "I'm so stupid", "stupid of me", "why did I do that" and a bare "so stupid!" count; "it's not horrible", "he's
+    kinda stupid here", "my king is terrible" and "what a stupid move" (whose?) don't. `prev` is the sentence said just
+    before: a bare exclamation right after "he just hung his knight" is about him."""
+    from .tone import subject_of, who
+
+    low = re.sub(r"\s+", " ", text.lower().replace("’", "'")).strip(" .!?,")
+
+    def denied(start: int) -> bool:
+        return bool(set(re.findall(r"[a-z']+", low[:start])[-3:]) & NOT)
+
+    m = SELF_ALWAYS.search(low)
+    if m and not denied(m.start()):
+        return True
+    for m in HARSH.finditer(low):
+        if denied(m.start()):
+            continue
+        about = who(low, me, m.start(), m.end())
+        if about == "me":
             return True
+        if about is None and BARE.match(low) and subject_of(prev, me) not in ("them", "thing"):
+            return True  # nothing in it or before it points at anyone else: an exclamation at yourself
     return False
+
+
+def bare_exclamation(text: str) -> bool:
+    """Only a harsh word, with no subject at all ("so stupid", "idiot")."""
+    low = re.sub(r"\s+", " ", text.lower().replace("’", "'")).strip(" .!?,")
+    return bool(BARE.match(low))
+
+
+def _their_move_just_played(g, pos: int) -> bool:
+    """With position `pos` on the board, is it the player's turn (so the last move was the opponent's)?"""
+    try:
+        return g.boards[pos].turn == g.me
+    except (AttributeError, IndexError, TypeError):
+        return False
+
+
+def harsh_on_self(text: str, me: str | None = None, prev: str = "") -> bool:
+    """judging(), then the local model's reading when the review run has one: both must say the remark is about the
+    player. A card that tells someone they were hard on themselves has to be right about who they meant."""
+    from . import tone
+
+    if not judging(text, me, prev):
+        return False
+    return tone.llm_about(prev, text, me) in (None, "self")
 
 
 def inner(g, v: Voice) -> list[dict]:
     remarks = []
-    for c in v.clauses:
-        if judging(c["text"]):
-            pos = v.position_at(c["t"])
-            if pos is not None:
-                remarks.append((pos, _clean(c["text"])))
+    colour = "white" if g.me else "black"
+    from .tone import subject_of
+
+    for i, c in enumerate(v.clauses):
+        prev = v.clauses[i - 1]["text"] if i else ""
+        if not harsh_on_self(c["text"], colour, prev):
+            continue
+        pos = v.position_at(c["t"])
+        if pos is None:
+            continue
+        if bare_exclamation(c["text"]) and subject_of(prev, colour) is None and _their_move_just_played(g, pos):
+            continue  # "so stupid!" with nothing said about whom, right after the OPPONENT moved: most likely about their move
+        remarks.append((pos, _clean(c["text"])))
     if not remarks:
         return []
     per_move = statistics.mean(m["wp_loss"] for m in g.mine.values()) if g.mine else 0

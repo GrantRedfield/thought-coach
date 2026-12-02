@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import sys
 import tempfile
 import threading
 import urllib.error
@@ -67,16 +68,70 @@ def decode_16k_mono(path: Path):
     return np.concatenate(chunks).astype(np.float32) if chunks else np.zeros(0, dtype=np.float32)
 
 
+# A recording whose first piece is missing has no header and can't be opened ("Invalid data found when processing
+# input"): the extension once deleted that piece when it wrongly thought a game was over. What is left is still sound:
+# everything from its first cluster on, behind the standard header Chrome writes for 48 kHz mono Opus.
+WEBM_HEAD = base64.b64decode("GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwEAAAAAAAPGEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggFOTbuMU6uEHFO7a1OsggOw7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNjMuMTcuMTAwV0GNTGF2ZjYzLjE3LjEwMESJiECPgAAAAAAAFlSua/GuAQAAAAAAAGjXgQFzxYhcj08gvPMrCJyBACK1nIN1bmSIgQCGhkFfT1BVU1aqg2MuoFa7hATEtACDgQIj44OEATEtAOGRn4EBtYhA53AAAAAAAGJkgRBV7oEAY6KTT3B1c0hlYWQBATgBgLsAAAAAABJUw2f9c3OgY8CAZ8iaRaOHRU5DT0RFUkSHjUxhdmY2My4xNy4xMDBzc9djwItjxYhcj08gvPMrCGfIokWjh0VOQ09ERVJEh5VMYXZjNjMuMjUuMTAyIGxpYm9wdXNnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAxLjAwODAwMDAwMAA=")
+_EBML, _CLUSTER = bytes.fromhex("1a45dfa3"), bytes.fromhex("1f43b675")
+
+
+def repair_webm(raw: bytes) -> tuple[bytes, int] | None:
+    """(a playable file, how many ms into the recording its sound starts) for a WebM file that lost its beginning;
+    None when it has a header already or nothing can be saved."""
+    if raw[:4] == _EBML:
+        return None
+    i = raw.find(_CLUSTER)
+    if i < 0:
+        return None
+    offset = 0
+    try:  # the cluster's own time: <id> <size> E7 <length> <ms since the recording began>
+        j = i + 4
+        n, mask = 1, 0x80
+        while n < 8 and not raw[j] & mask:
+            n, mask = n + 1, mask >> 1
+        j += n
+        if raw[j] == 0xE7:
+            ln = raw[j + 1] & 0x7F
+            offset = int.from_bytes(raw[j + 2:j + 2 + ln], "big")
+    except IndexError:
+        offset = 0
+    return WEBM_HEAD + raw[i:], offset
+
+
+def load_audio(path: Path):
+    """(sound at 16 kHz mono, ms to add to the segment's start, repaired?) or None when it can't be read at all."""
+    try:
+        return decode_16k_mono(path), 0, False
+    except Exception:  # noqa: BLE001 - try to save what is there
+        fixed = repair_webm(path.read_bytes())
+        if not fixed:
+            return None
+        mended = path.with_name(path.stem + "-mended.webm")
+        mended.write_bytes(fixed[0])
+        try:
+            return decode_16k_mono(mended), fixed[1], True
+        except Exception:  # noqa: BLE001
+            return None
+
+
 def transcribe(recording: dict, model_size: str = "small.en", device: str = "cpu") -> dict:
     """Words and segments with wall-clock times (ms since 1970)."""
     from faster_whisper import WhisperModel  # imported here: only needed when there is audio
 
     model = WhisperModel(model_size, device=device, compute_type="int8" if device == "cpu" else "float16")
-    words, segments = [], []
+    words, segments, unreadable, repaired = [], [], 0, 0
     with tempfile.TemporaryDirectory() as tmp:
         for start_t, path in audio_files(recording, Path(tmp)):
+            got = load_audio(path)
+            if got is None:  # a piece that can't be opened is left out: the rest of the review doesn't wait on it
+                unreadable += 1
+                print(f"{recording.get('game_id')}: an audio piece could not be read, left out", file=sys.stderr)
+                continue
+            sound, late_ms, mended = got
+            start_t += late_ms
+            repaired += mended
             parts, _info = model.transcribe(
-                decode_16k_mono(path), word_timestamps=True, vad_filter=True, initial_prompt=WHISPER_PROMPT,
+                sound, word_timestamps=True, vad_filter=True, initial_prompt=WHISPER_PROMPT,
                 language="en",
             )
             for part in parts:
@@ -93,7 +148,7 @@ def transcribe(recording: dict, model_size: str = "small.en", device: str = "cpu
                         "words": seg_words,
                     }
                 )
-    return {"model": model_size, "words": words, "segments": segments}
+    return {"model": model_size, "words": words, "segments": segments, "unreadable": unreadable, "repaired": repaired}
 
 
 # ---------------------------------------------------------------- 2. mentions

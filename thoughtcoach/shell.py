@@ -126,7 +126,11 @@ a.card:hover { border-color:var(--fg2); } .card .k { margin:0 0 6px; font-size:1
 .card h3 { margin:0 0 6px; font-size:clamp(19px, 2vw, 22px); line-height:1.25; } .card .b { margin:0 0 10px; color:var(--fg2); font-size:15px; line-height:1.45; }
 .card span.go { font-weight:700; font-size:14.5px; color:var(--c-action); } .card span.go::after { content:" ›"; }
 .card .act { margin:8px 0 0; font-size:15px; } .card .links { display:flex; flex-wrap:wrap; gap:6px 16px; margin:10px 0 0; font-size:14.5px; font-weight:600; }
-.card .links a, .card .links button { all:unset; cursor:pointer; color:var(--accent); } .card .links a:hover, .card .links button:hover { text-decoration:underline; }
+.card .links a, .card .links button { all:unset; cursor:pointer; color:var(--accent); }
+@media (max-width:640px) { .card .links a, .card .links button { display:inline-flex; align-items:center; min-height:40px; }
+  details.fold > summary, details.pcard > summary { min-height:40px; display:flex; align-items:center; } .fpw { min-height:40px; }
+  .panel details:not(.fold):not(.pcard) > summary { padding-top:9px; padding-bottom:9px; } a.pplay { display:inline-flex; align-items:center; min-height:40px; }
+  .mtop .sbrand { min-height:40px; display:inline-flex; align-items:center; } } .card .links a:hover, .card .links button:hover { text-decoration:underline; }
 .vs { display:grid; gap:8px; margin:10px 0 8px; } .vs .r { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:4px 10px; align-items:center; }
 .vs .l { font-size:13.5px; color:var(--fg2); } .vs .v { font-weight:800; font-size:17px; font-variant-numeric:tabular-nums; } .vs .v small { font-weight:500; font-size:12px; color:var(--muted); margin-left:6px; }
 .vs .t { grid-column:1 / -1; height:10px; border-radius:5px; background:color-mix(in srgb, var(--fg) 8%, transparent); overflow:hidden; } .vs .t i { display:block; height:100%; border-radius:5px; background:var(--c-neutral); }

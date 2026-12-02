@@ -1,8 +1,27 @@
 # Thought Coach
 
-Free, open-source chess coaching tool. It compares what you were **thinking** during a game
-(lichess arrows, voice notes) with Stockfish's analysis of the same positions, to find gaps
-in your thinking.
+**Understand your decisions. Discover how you think. Train what matters.**
+
+Open-source chess coaching that reviews how you think, not how you played. Website: <https://thoughtcoach.org>
+
+Engine review tells you what you should have played. It can't tell you why you didn't: whether you never looked at the
+move, saw it and dropped it, or missed what your opponent wanted. Thought Coach records the thinking you already show
+while you play on lichess (the arrows you draw and, if you like, what you say out loud) and, after the game, compares
+it with Stockfish's analysis of the same positions. What comes back is about your decisions:
+
+- **Game Story and a board-first review** of each game: the moment it turned, what was and wasn't in your recorded
+  thinking, and one thing to focus on next.
+- **A Thinking Profile and discoveries** across your rapid and classical games: how widely you look, whose idea you
+  check first, and which habits go with your costly moves, each shown with how much evidence it rests on.
+- **Training** from your own games and from Master Moments (real decisions from recorded master games), and whether
+  the habit changes in the games you play next.
+
+It reports recorded evidence, not mind-reading: an idea you didn't draw isn't proof you never had it. How the
+benchmarks are built, and their limits, is on the [research page](https://thoughtcoach.org/research); the published
+figures are in [one file](deploy/site/research/stats.json).
+
+The hosted service at thoughtcoach.org is currently free. The code here is open source (AGPL-3.0) and can be run on
+your own PC or hosted yourself.
 
 **Fair play:** nothing here runs during a game. All analysis happens after the game is over.
 
@@ -21,10 +40,11 @@ Signed in, the site is organised around five places, each answering one question
 | **Progress** | Am I deciding better? Your current focus before and since, and the four questions over time. |
 | **Thinking Profile** | How do I think, and when does it work? Your style on a four-corner map (Guardian, Surveyor, Hunter, Creator), your tendencies next to where most masters sit, and which way of deciding has gone wrong least for you, with how far each finding can be trusted. |
 | **Games** | What happened? Every reviewed game, searchable and filterable, with its story and full review. |
-| **Training** | What do I practice? Positions from your own games and master moments chosen for your focus. |
+| **Training** | What do I practice? Positions from your own games and Master Moments chosen for your focus. |
 
-Each review is built on four questions, asked in this order: what does my opponent want, where are the
-weaknesses, which piece is doing least, and what are my candidate moves. Three come from Jacob Aagaard's
+Each review is built on four questions: what does my opponent want, where are the weaknesses, which piece is doing
+least, and what are my candidate moves. They are for building awareness, not a checklist for every move: the position
+decides which ones matter. Three come from Jacob Aagaard's
 teaching; the fourth, about candidates, is ours. Thinking styles describe recorded behaviour, not ability: no
 style is better than another, and small samples say "not enough yet" rather than naming a winner.
 
@@ -474,6 +494,13 @@ userscript/               Tampermonkey userscript (arrow capture)
 thoughtcoach/__main__.py  command line
 tests/                    pytest + a sample PGN
 ```
+
+## Contributing
+
+Bug reports and ideas are welcome: open an issue, or use the feedback form at <https://thoughtcoach.org/feedback>.
+For a code change, run the tests first (`python -m pytest tests`) and keep a change to one thing. Coaching text
+follows one rule: say what the recording shows ("this move was not among your recorded candidates"), not what the
+player was thinking. Please don't add anything that runs during a game.
 
 ## License
 

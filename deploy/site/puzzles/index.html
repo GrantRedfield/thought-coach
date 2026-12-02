@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Master moments · Thought Coach</title>
-<meta property="og:title" content="Master moments · Thought Coach">
+<title>Master Moments · Thought Coach</title>
+<meta property="og:title" content="Master Moments · Thought Coach">
 <meta property="og:description" content="Positions from real master games. Find the move, then see what the master was thinking: the moves they considered, what they said, and what the engine says.">
 <meta property="og:image" content="https://thoughtcoach.org/og.jpg"><meta property="og:image:secure_url" content="https://thoughtcoach.org/og.jpg"><meta property="og:image:type" content="image/jpeg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Thought Coach: review how you think, not just what you played"><meta name="twitter:image" content="https://thoughtcoach.org/og.jpg">
 <meta property="og:url" content="https://thoughtcoach.org/puzzles/">
@@ -404,7 +404,7 @@
 
   // ---------------------------------------------------------------- the list
   function list() {
-    $('one').hidden = true; $('list').hidden = false; document.title = 'Master moments · Thought Coach';
+    $('one').hidden = true; $('list').hidden = false; document.title = 'Master Moments · Thought Coach';
     const grid = $('grid'); grid.textContent = '';
     D.puzzles.forEach((p, i) => {
       const li = document.createElement('li'), a = document.createElement('a'), svg = el('svg', { viewBox: '0 0 360 360' });
@@ -430,7 +430,7 @@
     }
     // My Mistakes: your own positions, once your reviews have some; otherwise what to do meanwhile
     const mm = document.createElement('li'), mine = mineList();
-    const mmd = 'Positions from your own rapid and classical games where your thinking slipped: a threat left unanswered, a good move you drew and dropped, a candidate you never looked at. Picked by the habit, not by the size of the mistake.';
+    const mmd = 'Positions from your own rapid and classical games where your thinking slipped: a threat left unanswered, a good move you drew and dropped, a strong move missing from your recorded candidates. Picked by the habit, not by the size of the mistake.';
     if (mine.length) {
       const tried = mine.filter(x => done['mine:' + x.id]).length, firstNew = Math.max(0, mine.findIndex(x => !done['mine:' + x.id]));
       const rec = focus && mine.some(p => p.skill === focus.key);
@@ -508,7 +508,7 @@
   function frame(k, title) {  // the parts every position shares: where it is in the mode, the board's state, the panels
     if (st.replayT) clearTimeout(st.replayT);
     $('list').hidden = true; $('one').hidden = false; window.scrollTo(0, 0);
-    document.title = `${title} · Master moments`;
+    document.title = `${title} · Master Moments`;
     $('pos').textContent = `${modeOf(MODE).t} · ${k + 1} of ${modeLen(MODE)}`;
     $('gate').hidden = true; $('replaycap').hidden = true;
     $('verdict').hidden = true; $('reveal').hidden = true; $('retry').hidden = true; $('compare').hidden = true; $('acts').hidden = true;
