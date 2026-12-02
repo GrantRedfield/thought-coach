@@ -72,12 +72,61 @@ dialog.tc-repd::backdrop { background:#000a; } .tc-repd form { padding:20px; dis
     document.querySelectorAll('.brand a, a.sbrand, a.brand, a.sb-home').forEach((b) => {
       try { if (new URL(b.href, location.href).pathname === '/') { b.href = home; b.title = 'Your Thought Coach home'; b.dataset.tcBrand = '1'; } } catch (e) {}
     });
+    // which kind of page a signed-in player opens (the kind only: never which game, or anything on it). Off in Settings.
+    if (me.usage !== false) {
+      const PANEL = { form: 'progress' };
+      const kind = () => {
+        const p = location.pathname.replace(/index\.html$/, '');
+        const m = /^\/u\/[^/]+\/(.*)$/.exec(p);
+        if (m) {
+          if (/^games\/[^/]+\/story/.test(m[1])) return 'story';
+          if (/^games\/[^/]+/.test(m[1])) return 'review';
+          const h = location.hash.replace(/^#/, '').split('/').map((x) => x.replace(/[^a-z]/g, '').slice(0, 14));
+          const a = PANEL[h[0]] || h[0] || 'home';
+          return /^(home|progress|profile|games|training|discoveries)$/.test(a) ? a + (h[1] && h[1].length > 1 ? '/' + h[1] : '') : 'home';
+        }
+        const top = (p.split('/')[1] || 'public').toLowerCase();
+        return /^(puzzles|training|learn|research|start|live|sample|questions|feedback|public)$/.test(top) ? top : 'other';
+      };
+      let last = null;
+      const send = () => { const k = kind(); if (k === last) return; last = k;
+        fetch('/api/view', { method: 'POST', credentials: 'same-origin', keepalive: true, body: JSON.stringify({ page: k }) }).catch(() => {}); };
+      send(); addEventListener('hashchange', send);
+      // said once, where it will be seen: this is new, and it can be switched off
+      let told = true; try { told = !!localStorage.getItem('tc-usage-note'); } catch (e) {}
+      if (!told && /^\/u\//.test(location.pathname)) {
+        const n = document.createElement('div');
+        n.setAttribute('role', 'status');
+        n.style.cssText = 'position:fixed;z-index:80;left:50%;bottom:76px;transform:translateX(-50%);width:min(92vw,620px);box-sizing:border-box;padding:12px 16px;'
+          + 'border-radius:14px;background:#26221f;border:1px solid #ffffff30;color:#eee;font:14.5px/1.4 system-ui,sans-serif;box-shadow:0 10px 30px #000a;display:flex;gap:12px;align-items:center';
+        n.innerHTML = '<span style="flex:1">New: while you are signed in, Thought Coach counts which kinds of page you open, to see what is useful. '
+          + 'Never what is on them. <a href="/start#sharing" style="color:#ffb067">Switch it off in Settings</a>.</span>'
+          + '<button type="button" style="flex:none;min-height:38px;padding:6px 16px;border-radius:10px;border:0;background:#e8590c;color:#fff;font:inherit;font-weight:700;cursor:pointer">OK</button>';
+        n.querySelector('button').onclick = () => { try { localStorage.setItem('tc-usage-note', '1'); } catch (e) {} n.remove(); };
+        document.body.appendChild(n);
+      }
+    }
+    if (me.admin && !document.querySelector('a[href="/api/admin"]')) {  // admins get a way to the admin page from the app's sidebar
+      const s = document.querySelector("aside.side a.slink[href='/start']");
+      if (s) { const ad = s.cloneNode(true); ad.href = '/api/admin'; const t = ad.querySelector('span'); if (t) t.textContent = 'Admin'; s.parentNode.insertBefore(ad, s); }
+      // and a button at the top of every page: in the public pages' bar, or in the corner of the app
+      const bar = document.querySelector('nav.top'), top = document.createElement('a');
+      top.href = '/api/admin'; top.textContent = 'Admin'; top.title = 'Queues, waits, players and page views';
+      if (bar) {
+        top.className = 'link'; top.style.cssText = 'font-weight:700;color:#fff;background:#e8590c;padding:6px 14px;border-radius:999px;text-decoration:none;white-space:nowrap';
+        const before = bar.querySelector('.navcta, .sb-go, .btn'); before ? bar.insertBefore(top, before) : bar.appendChild(top);
+      } else if (s && innerWidth >= 900) {
+        top.style.cssText = 'position:fixed;z-index:60;top:14px;right:20px;padding:9px 18px;border-radius:999px;font:700 15px system-ui,sans-serif;'
+          + 'color:#fff;background:#e8590c;text-decoration:none;box-shadow:0 4px 14px #0007';
+        document.body.appendChild(top);
+      }
+    }
     if (location.pathname === '/') return;
     if (here === home) return;
     const same = (a) => { try { return new URL(a.href, location.href).pathname.replace(/\/?$/, '/') === home; } catch (e) { return false; } };
     if ([...document.querySelectorAll('a[href]')].some((a) => !a.dataset.tcBrand && same(a) && a.offsetParent !== null)) return;
     const a = document.createElement('a');
-    a.href = home; a.textContent = 'My games'; a.title = 'Back to your Thought Coach page';
+    a.href = home; a.textContent = 'My dashboard'; a.title = 'Open your Thought Coach dashboard';
     const nav = document.querySelector('nav.top, nav.samplebar, .tcs');
     if (nav) {
       a.className = 'link tc-mine';

@@ -107,6 +107,38 @@ def _strip_audio(s3, data: str, user: str, gid: str, path: Path) -> None:
                       Body=json.dumps(recording).encode())
 
 
+def _n_moves(st: dict) -> int:
+    """How many of the player's moves the review covered (a later step replaces the list with their number)."""
+    m = st.get("moves")
+    if isinstance(m, list) and m:
+        return len(m)
+    plies = m if isinstance(m, int) else (st.get("found") or {}).get("plies") or (st.get("size") or {}).get("plies") or 0
+    return int(plies) // 2
+
+
+def timing_record(st: dict, done_at: float) -> dict:
+    """How long each step of one review took, with the sizes that drive it (plies, arrows, what was said, the game's
+    length). No player and no game id: only numbers, for calibrating the waiting page's estimate."""
+    stage_s = dict(st.get("stage_s") or {})
+    stage_s[st.get("stage") or "story"] = round(done_at - st.get("stage_at", done_at), 1)  # the last step, up to "done"
+    found, size, eng = st.get("found") or {}, st.get("size") or {}, st.get("engine") or [0, 0]
+    re_ = bool(st.get("rereview"))
+    started, queued = st.get("started_at") or done_at, st.get("queued_at")
+    return {"at": round(done_at), "rereview": re_, "stage_s": stage_s, "total_s": round(done_at - started, 1),
+            "wait_s": round(started - queued, 1) if queued and not re_ and 0 <= started - queued < 6 * 3600 else None,
+            "boot": st.get("boot_kind") if not re_ else None, "est_s": st.get("est_s") if not re_ else None,
+            "plies": (eng[1] if eng and (eng[1] or 0) > 1 else None) or found.get("plies") or size.get("plies"), "my_moves": _n_moves(st),
+            "arrows": found.get("arrows") if found.get("arrows") is not None else size.get("arrows"),
+            "said": found.get("said"), "game_s": size.get("game_s"), "voice": bool(size.get("voice") or found.get("said"))}
+
+
+def _timing(s3, data: str, st: dict, done_at: float) -> None:
+    import uuid
+
+    key = f"timings/{time.strftime('%Y-%m-%d', time.gmtime(done_at))}/{uuid.uuid4().hex[:10]}.json"
+    s3.put_object(Bucket=data, Key=key, Body=json.dumps(timing_record(st, done_at)).encode(), ContentType="application/json")
+
+
 class Live:
     """Publishes a running review's progress for the live page: the stage, and what each stage has
     found so far (the win-chance curve move by move, the arrows, what was said)."""
@@ -131,10 +163,19 @@ class Live:
             self.status.setdefault("stage_s", {})[self.status["stage"]] = round(now - self.status.get("stage_at", now), 1)
             self.status["stage_at"] = now
         self.status["stage"] = stage
-        if "move" in data:
-            self.status["moves"].append(data.pop("move"))
+        # "moves" is the list of analysed moves (the curve). The first step also reports how many plies the game has
+        # under the same name: that used to replace the list with a number, every later move then failed to be added,
+        # and the live page had no curve and no findings for the whole of a first review.
         if "moves" in data:
-            self.status["moves"] = data.pop("moves")
+            v = data.pop("moves")
+            if isinstance(v, list):
+                self.status["moves"] = v
+            else:
+                data["plies"] = v
+        if "move" in data:
+            if not isinstance(self.status.get("moves"), list):
+                self.status["moves"] = []
+            self.status["moves"].append(data.pop("move"))
         if "done" in data:
             self.status["engine"] = [data.pop("done"), data.pop("total", None)]
         self.status["found"].update(data)
@@ -152,7 +193,7 @@ class Live:
 USER = re.compile(r"^[a-z0-9_-]{2,30}$")  # a lichess id (lowercase username)
 
 
-def review_one(s3, data: str, site: str, user: str, gid: str) -> None:
+def review_one(s3, data: str, site: str, user: str, gid: str, reanalyse: bool = False) -> None:
     from . import fmt, progress
     from .__main__ import build_parser, cmd_review
 
@@ -169,7 +210,7 @@ def review_one(s3, data: str, site: str, user: str, gid: str) -> None:
     if json.loads(path.read_text(encoding="utf-8")).get("audio"):
         (out / f"{gid}.transcript.json").unlink(missing_ok=True)  # new audio: transcribe it again
     fmt.SITE["base"] = f"/u/{user}"
-    args = build_parser().parse_args(["review", str(path), "--out", str(out), "--games", str(games)])
+    args = build_parser().parse_args(["review", str(path), "--out", str(out), "--games", str(games)] + (["--reanalyse"] if reanalyse else []))
     progress.HOOK = live.update
     try:
         cmd_review(args)
@@ -185,7 +226,12 @@ def review_one(s3, data: str, site: str, user: str, gid: str) -> None:
     except Exception:  # noqa: BLE001
         traceback.print_exc()
     _strip_audio(s3, data, user, gid, path)
-    _status(s3, site, user, gid, "done", finished_at=time.time(), **first_insight(out, gid))
+    done_at = time.time()
+    _status(s3, site, user, gid, "done", finished_at=done_at, **first_insight(out, gid))
+    try:  # what the waiting page's time estimate is calibrated from
+        _timing(s3, data, live.status, done_at)
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
 
 
 def _pgn(s3, data: str, user: str, gid: str, games: Path) -> Path:
@@ -473,7 +519,7 @@ def run() -> int:
         gid, user = job["game_id"], job.get("user", "")
         print(f"reviewing {gid} for {user}", file=sys.stderr)
         try:
-            review_one(s3, data, site, user, gid)
+            review_one(s3, data, site, user, gid, reanalyse=bool(job.get("calibrate")))  # calibrate: time the engine again
         except Exception as err:  # report on the game; the job is not retried forever
             traceback.print_exc()
             if USER.match(user):

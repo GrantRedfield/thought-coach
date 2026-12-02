@@ -210,13 +210,14 @@ class ThoughtCoach(Stack):
                                           "TC_QUEUE_URL": jobs.queue_url, "TC_WORKER_GROUP": group.auto_scaling_group_name,
                                           "TC_BACKFILL_URL": backfill.queue_url, "TC_BURST_GROUP": burst.auto_scaling_group_name,
                                           "TC_UPLOAD_KEY": upload_key, "TC_DOMAIN": domain or "",
-                                          "TC_OWNER": owner or ""})
+                                          "TC_OWNER": owner or "", "TC_DEAD_URL": dead.queue_url})
         data.grant_read_write(api_fn)
         site.grant_read_write(api_fn)
         jobs.grant_send_messages(api_fn)
         backfill.grant_send_messages(api_fn)
         jobs.grant(api_fn, "sqs:GetQueueAttributes")
         backfill.grant(api_fn, "sqs:GetQueueAttributes")
+        dead.grant(api_fn, "sqs:GetQueueAttributes")  # the admin page says when a review has been given up on
         api_fn.add_to_role_policy(iam.PolicyStatement(
             actions=["autoscaling:SetDesiredCapacity", "autoscaling:DescribeAutoScalingGroups",
                      "autoscaling:DescribeWarmPool"], resources=["*"]))
@@ -261,7 +262,7 @@ class ThoughtCoach(Stack):
         s3_deploy.BucketDeployment(
             self, "SitePages", destination_bucket=site, sources=[s3_deploy.Source.asset(SITE_DIR)], prune=False, exclude=media,
             cache_control=[s3_deploy.CacheControl.from_string("no-cache")], distribution=dist,
-            distribution_paths=["/", "/index.html", "/start*", "/privacy*", "/terms*", "/questions*", "/learn*", "/play*", "/img/*", "/example/*", "/sample*", "/research*", "/puzzles*", "/feedback*", "/robots.txt", "/sitemap.xml", "/live*", "/site.css", "/favicon.png", "/favicon.ico", "/icon.svg", "/apple-touch-icon.png", "/thoughtcoach-extension.zip"])
+            distribution_paths=["/", "/index.html", "/start*", "/privacy*", "/terms*", "/questions*", "/learn*", "/play*", "/img/*", "/example/*", "/sample*", "/research*", "/puzzles*", "/feedback*", "/robots.txt", "/sitemap.xml", "/live*", "/site.css", "/favicon.png", "/favicon.ico", "/icon.svg", "/apple-touch-icon.png", "/og.jpg", "/training*", "/thoughtcoach-extension.zip"])
         if zone:
             route53.ARecord(self, "Alias", zone=zone, target=route53.RecordTarget.from_alias(targets.CloudFrontTarget(dist)))
 

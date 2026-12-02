@@ -59,6 +59,7 @@ DATA, SITE = os.environ["TC_DATA_BUCKET"], os.environ["TC_SITE_BUCKET"]
 QUEUE, GROUP, KEY = os.environ["TC_QUEUE_URL"], os.environ["TC_WORKER_GROUP"], os.environ["TC_UPLOAD_KEY"]
 BACKFILL = os.environ.get("TC_BACKFILL_URL", "")  # low priority: games that ended a while ago
 BURST = os.environ.get("TC_BURST_GROUP", "")  # spot servers for a backlog
+DEAD = os.environ.get("TC_DEAD_URL", "")  # reviews given up on after two tries
 FRESH_HOURS = 6  # a game that ended this recently goes to the front
 PER_SERVER, MAX_BURST = 2, 8
 REVIEW_MIN = 7  # a fresh review with voice, start to finish (measured: about six minutes, plus the server waking)
@@ -382,7 +383,7 @@ def me(event: dict) -> dict:
     titled = bool(user.get("title")) and str(user.get("title")).upper() != "BOT"
     return reply(200, {"signed_in": True, "id": user["id"], "name": user["name"], "key": user["key"],
                        "home": f"/u/{user['id']}/", "title": user.get("title") if titled else None,
-                       "benchmark": is_master(user), "puzzles": puzzle_sharing(user)}, cors=False)
+                       "benchmark": is_master(user), "puzzles": puzzle_sharing(user), "admin": is_admin(uid), "usage": usage_on(user)}, cors=False)
 
 
 def set_puzzle_sharing(event: dict) -> dict:
@@ -400,6 +401,70 @@ def set_puzzle_sharing(event: dict) -> dict:
     user["puzzles"] = on
     _put_json(DATA, f"users/{uid}.json", user)
     return reply(200, {"puzzles": puzzle_sharing(user)}, cors=False)
+
+
+# ---------------------------------------------------------------- which pages a signed-in player opens
+# Per account and day: how many times each kind of page was opened (the page's kind only, never its content or which
+# game). On by default, with a switch on the setup page; switching it off also deletes what was kept. Deleted with
+# the account. Read on the admin page to see what gets used and who comes back.
+PAGES = {"home", "progress", "profile", "games", "training", "discoveries", "review", "story", "puzzles", "learn", "research",
+         "start", "live", "sample", "questions", "feedback", "public", "other"}
+PAGE_KIND = re.compile(r"^[a-z]{2,12}(/[a-z]{2,14})?$")
+
+
+def usage_on(user: dict) -> bool:
+    return user.get("usage", True) is not False
+
+
+def page_view(event: dict) -> dict:
+    uid = signed_in(event)
+    user = uid and _get_json(DATA, f"users/{uid}.json")
+    if not user or not usage_on(user):
+        return reply(204, {}, cors=False)
+    try:
+        page = str(json.loads(_body(event) or "{}").get("page", ""))[:30]
+    except (ValueError, AttributeError):
+        page = ""
+    if not PAGE_KIND.match(page) or page.split("/")[0] not in PAGES:
+        return reply(400, {"error": "unknown page"}, cors=False)
+    now = time.time()
+    key = f"activity/{uid}/{time.strftime('%Y-%m-%d', time.gmtime(now))}.json"
+    a = _get_json(DATA, key) or {"views": {}, "first": now}
+    if sum(a["views"].values()) < 2000:  # a stuck page can't fill the file
+        a["views"][page] = a["views"].get(page, 0) + 1
+        a["last"] = now
+        _put_json(DATA, key, a)
+    return reply(204, {}, cors=False)
+
+
+def set_usage(event: dict) -> dict:
+    """A player switching the page counts on or off ({"on": true|false}). Off deletes what was kept."""
+    uid = signed_in(event)
+    user = uid and _get_json(DATA, f"users/{uid}.json")
+    if not user:
+        return reply(401, {"error": "not signed in"}, cors=False)
+    try:
+        on = json.loads(_body(event) or "{}").get("on")
+    except (ValueError, AttributeError):
+        on = None
+    if not isinstance(on, bool):
+        return reply(400, {"error": "say on: true or false"}, cors=False)
+    user["usage"] = on
+    _put_json(DATA, f"users/{uid}.json", user)
+    if not on:
+        _delete_prefix(DATA, f"activity/{uid}/")
+    return reply(200, {"usage": on}, cors=False)
+
+
+def activity(days: int = 30) -> dict:
+    """{user: {day: {"views": {page: n}, "first": t, "last": t}}} for the last `days` days."""
+    since = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 86400 * (days - 1)))
+    out = {}
+    for o in _list(DATA, "activity/", limit=20000):
+        parts = o["Key"].split("/")
+        if len(parts) == 3 and parts[2][:-5] >= since:
+            out.setdefault(parts[1], {})[parts[2][:-5]] = _get_json(DATA, o["Key"]) or {}
+    return out
 
 
 def set_benchmark(event: dict) -> dict:
@@ -441,7 +506,7 @@ def delete_account(event: dict) -> dict:
         s3.delete_object(Bucket=DATA, Key=f"keys/{_key_hash(user['key'])}.json")
     for key in (f"users/{uid}.json", f"usage/{uid}.json", f"puzzles/players/{uid}.json"):
         s3.delete_object(Bucket=DATA, Key=key)
-    for prefix in (f"recordings/{uid}/", f"data/{uid}/", f"incoming/{uid}/", f"shares/{uid}/", f"puzzles/voice/{uid}/"):
+    for prefix in (f"recordings/{uid}/", f"data/{uid}/", f"incoming/{uid}/", f"shares/{uid}/", f"puzzles/voice/{uid}/", f"activity/{uid}/"):
         _delete_prefix(DATA, prefix)
     for prefix in (f"u/{uid}/", f"status/{uid}/"):
         _delete_prefix(SITE, prefix)
@@ -514,7 +579,11 @@ def queue_info() -> dict:
     except Exception:  # noqa: BLE001 - the queue can't be read: say nothing rather than guess
         return {}
     servers = max(1, min(1 + MAX_BURST, -(-(waiting + reviewing) // PER_SERVER)))
-    eta = round(REVIEW_MIN * (1 + waiting / servers))
+    try:
+        review_min = eta_model()["review_s"] / 60 if eta_model().get("fresh", 0) >= ETA_MIN else REVIEW_MIN
+    except Exception:  # noqa: BLE001
+        review_min = REVIEW_MIN
+    eta = max(1, round(review_min * (1 + waiting / servers)))
     out = {"waiting": waiting, "reviewing": reviewing, "servers": servers, "eta_min": eta, "busy": eta >= LONG_WAIT_MIN}
     if out["busy"] and DONATE_URL:
         out["donate"] = DONATE_URL
@@ -522,6 +591,199 @@ def queue_info() -> dict:
 
 
 BOOT_WARM_S, BOOT_COLD_S = 60, 160  # starting the stopped server from the warm pool / building a new one
+
+# ---------------------------------------------------------------- how long a review will take
+# Each step's time is a fixed part plus a rate times the size that drives it (plies for the engine, the game's length
+# for transcribing, spoken segments for tagging, arrows for the comparison, moves for the first strike). The rates
+# start from measurements and are then re-fitted from how long real reviews took (timings/, written by the worker:
+# numbers only, no player or game), so the estimate follows the servers as they change.
+ETA_DEFAULT = {"game": 1.0, "engine0": 0.0, "engine_k": 0.21, "voice0": 2.0, "voice_k": 0.055, "said_k": 0.2, "tag0": 10.0, "tag_k": 0.45,
+               "thinking": 1.0, "report0": 2.0, "report_m": 0.11, "report_s": 0.18, "strike0": 1.3, "strike_k": 0.13, "story": 4.0,
+               "boot_warm": 115.0, "boot_cold": 185.0, "review_s": 200.0, "n": 0, "fresh": 0}
+ETA_RANGE = {"engine_k": (0.05, 6), "voice_k": (0.01, 0.6), "said_k": (0.02, 1.5), "tag_k": (0.05, 3),
+             "strike_k": (0.03, 1), "game": (0.5, 30), "story": (0.5, 60), "boot_warm": (20, 300), "boot_cold": (60, 600), "review_s": (60, 1800)}
+ETA_MIN = 3  # reviews needed before a rate is taken from them
+_eta_cache = {"at": 0.0, "model": None}
+
+
+def _median(v: list[float]) -> float | None:
+    v = sorted(v)
+    return None if not v else v[len(v) // 2] if len(v) % 2 else (v[len(v) // 2 - 1] + v[len(v) // 2]) / 2
+
+
+def _fit3(rows: list[tuple[float, float, float]]) -> tuple[float, float, float] | None:
+    """Least squares for t = a + b*x + c*y (the comparison step: moves and spoken segments). None if it can't be solved
+    or gives a rate below zero (too few or too alike games): the caller keeps what it had."""
+    n = len(rows)
+    sx = sum(r[0] for r in rows); sy = sum(r[1] for r in rows); st = sum(r[2] for r in rows)
+    sxx = sum(r[0] ** 2 for r in rows); syy = sum(r[1] ** 2 for r in rows); sxy = sum(r[0] * r[1] for r in rows)
+    sxt = sum(r[0] * r[2] for r in rows); syt = sum(r[1] * r[2] for r in rows)
+    A = [[n, sx, sy, st], [sx, sxx, sxy, sxt], [sy, sxy, syy, syt]]
+    for i in range(3):
+        piv = max(range(i, 3), key=lambda k: abs(A[k][i]))
+        if abs(A[piv][i]) < 1e-9:
+            return None
+        A[i], A[piv] = A[piv], A[i]
+        for k in range(3):
+            if k != i:
+                f = A[k][i] / A[i][i]
+                A[k] = [a - f * b for a, b in zip(A[k], A[i])]
+    a, b, c = (A[i][3] / A[i][i] for i in range(3))
+    return (a, b, c) if b >= 0 and c >= 0 and -5 <= a <= 30 else None
+
+
+def fit_eta(records: list[dict]) -> dict:
+    """The model from real reviews: each rate is the typical (median) seconds per unit, so one odd review can't move it."""
+    m = dict(ETA_DEFAULT)
+    fresh = [r for r in records if not r.get("rereview")]
+
+    def rate(key: str, rows: list[dict], stage: str, size, fixed: float = 0.0) -> None:
+        v = []
+        for r in rows:
+            t, n = (r.get("stage_s") or {}).get(stage), size(r)
+            if t is not None and n and t > 1:  # a step served from a saved result takes no time: not a measurement
+                v.append(max(0.0, t - fixed) / n)
+        if len(v) >= ETA_MIN:
+            lo, hi = ETA_RANGE[key]
+            m[key] = round(min(hi, max(lo, _median(v))), 4)
+
+    def typical(key: str, v: list[float]) -> None:
+        v = [x for x in v if x is not None]
+        if len(v) >= ETA_MIN:
+            lo, hi = ETA_RANGE[key]
+            m[key] = round(min(hi, max(lo, _median(v))), 1)
+
+    rate("engine_k", records, "engine", lambda r: r.get("plies"), m["engine0"])  # a re-review that ran the engine again counts too
+    rate("voice_k", fresh, "voice", lambda r: r.get("game_s") if r.get("voice") else None, m["voice0"])
+    rate("tag_k", fresh, "tagging", lambda r: r.get("said"), m["tag0"])
+    def line(k0: str, k1: str, stage: str, size) -> None:
+        """A fixed part and a rate together (least squares), once there are enough reviews with that step: a short game
+        shows the fixed part and a long one the rate, which one rate through zero can't do."""
+        pts = [(float(size(r)), (r.get("stage_s") or {}).get(stage)) for r in fresh if size(r)]
+        pts = [(x, t) for x, t in pts if t is not None and t > 1]
+        n = len(pts)
+        if n < 5:
+            return
+        mx, mt = sum(x for x, _ in pts) / n, sum(t for _, t in pts) / n
+        den = sum((x - mx) ** 2 for x, _ in pts)
+        if den <= 0:
+            return
+        k = sum((x - mx) * (t - mt) for x, t in pts) / den
+        c = mt - k * mx
+        lo, hi = ETA_RANGE[k1]
+        if lo <= k <= hi and -10 <= c <= 60:
+            m[k0], m[k1] = round(max(0.0, c), 2), round(k, 4)
+
+    line("voice0", "voice_k", "voice", lambda r: r.get("game_s") if r.get("voice") else None)
+    line("tag0", "tag_k", "tagging", lambda r: r.get("said"))
+    rep = [(float(r.get("my_moves") or 0), float(r.get("said") or 0), (r.get("stage_s") or {}).get("report")) for r in records]
+    rep = [r for r in rep if r[2] is not None and r[0]]
+    got = _fit3(rep) if len(rep) >= 8 else None
+    if got:
+        m["report0"], m["report_m"], m["report_s"] = round(max(0.0, got[0]), 2), round(min(1.5, got[1]), 4), round(min(1.5, got[2]), 4)
+    rate("strike_k", records, "strike", lambda r: r.get("my_moves"), m["strike0"])
+    said = [r["said"] / r["game_s"] for r in fresh if r.get("said") and r.get("game_s")]
+    if len(said) >= ETA_MIN:
+        m["said_k"] = round(min(ETA_RANGE["said_k"][1], max(ETA_RANGE["said_k"][0], _median(said))), 4)
+    typical("game", [(r.get("stage_s") or {}).get("game") for r in records])
+    typical("story", [(r.get("stage_s") or {}).get("story") for r in records])
+    typical("boot_warm", [r.get("wait_s") for r in fresh if r.get("boot") == "warm"])
+    typical("boot_cold", [r.get("wait_s") for r in fresh if r.get("boot") == "cold"])
+    typical("review_s", [r.get("total_s") for r in fresh])
+    m["n"], m["fresh"] = len(records), len(fresh)
+    return m
+
+
+def timings(limit: int = 80) -> list[dict]:
+    """The latest reviews' step times (newest last)."""
+    keys = sorted(o["Key"] for o in _list(DATA, "timings/", limit=5000) if o["Key"].endswith(".json") and o["Key"].count("/") == 2)
+    return [r for r in (_get_json(DATA, k) for k in keys[-limit:]) if r]
+
+
+def eta_model(now: float | None = None) -> dict:
+    """The fitted model: kept in memory for five minutes and in the bucket for an hour, so a page asking costs one read."""
+    now = now or time.time()
+    if _eta_cache["model"] and now - _eta_cache["at"] < 300:
+        return _eta_cache["model"]
+    saved = _get_json(DATA, "timings/model.json")
+    if not saved or now - saved.get("fitted_at", 0) > 3600:
+        try:
+            saved = {**fit_eta(timings()), "fitted_at": now}
+            _put_json(DATA, "timings/model.json", saved)
+        except Exception:  # noqa: BLE001 - an estimate must never stop a review being shown
+            saved = saved or dict(ETA_DEFAULT)
+    _eta_cache.update(at=now, model={**ETA_DEFAULT, **saved})
+    return _eta_cache["model"]
+
+
+def review_plan(st: dict, m: dict) -> dict:
+    """Expected seconds for each step of this review, from what is known about it so far (more is known as it runs)."""
+    found, size, eng = st.get("found") or {}, st.get("size") or {}, st.get("engine") or [0, 0]
+    mv = st.get("moves")
+    n_mv = len(mv) if isinstance(mv, list) else 0  # the player's analysed moves so far
+    plies = ((eng[1] if eng and (eng[1] or 0) > 1 else None) or found.get("plies") or size.get("plies")
+             or (mv if isinstance(mv, int) else 0) or 2 * n_mv or 80)
+    mine = n_mv if st.get("stage") not in (None, "game", "engine") and n_mv else plies / 2
+    voiced = bool(size.get("voice") or (found.get("audio_chunks") or 0) > 0 or (found.get("said") or 0) > 0)
+    game_s = size.get("game_s") or mine * 25
+    # how much was said isn't known until the audio is read: until then, this player's own usual rate (from their
+    # earlier reviews) if there is one, else everyone's
+    said = found.get("said") or game_s * (size.get("said_k") or m["said_k"])
+    out = {"boot": float(st.get("boot_s") or 0), "game": m["game"], "engine": m["engine0"] + plies * m["engine_k"],
+           "voice": m["voice0"] + game_s * m["voice_k"] if voiced else 0.0, "tagging": m["tag0"] + said * m["tag_k"] if voiced else 0.0,
+           "thinking": m["thinking"], "report": m["report0"] + mine * m["report_m"] + (said * m["report_s"] if voiced else 0), "strike": m["strike0"] + mine * m["strike_k"],
+           "story": m["story"]}
+    return {k: round(v, 1) for k, v in out.items()}
+
+
+_queue_cache = {"at": 0.0, "v": (0, 0)}
+
+
+def queue_wait(m: dict, now: float | None = None) -> float:
+    """Seconds a game that is still waiting can expect before a server takes it, when servers are already running:
+    the games ahead of it, each taking a typical review, shared between the servers at work. (Read at most every
+    ten seconds: the waiting page asks often.)"""
+    now = now or time.time()
+    if now - _queue_cache["at"] > 10:
+        try:
+            a = sqs.get_queue_attributes(QueueUrl=QUEUE, AttributeNames=[
+                "ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible"])["Attributes"]
+            _queue_cache.update(at=now, v=(int(a["ApproximateNumberOfMessages"]), int(a["ApproximateNumberOfMessagesNotVisible"])))
+        except Exception:  # noqa: BLE001
+            _queue_cache.update(at=now, v=(0, 0))
+    waiting, reviewing = _queue_cache["v"]
+    servers = max(1, min(1 + MAX_BURST, -(-(waiting + reviewing) // PER_SERVER)))
+    ahead = max(0, waiting - 1) + 0.5 * min(reviewing, servers)  # a review under way is, on average, half done
+    return round(ahead * m["review_s"] / servers, 1)
+
+
+def talk_rate(user: str, last: int = 6) -> float | None:
+    """Spoken segments per second of game in this player's latest reviews with voice (None without two of them).
+    Some players say a sentence a move and some talk all game: the tagging step's time follows it."""
+    objs = s3.list_objects_v2(Bucket=SITE, Prefix=f"status/{user}/").get("Contents", [])
+    said = secs = n = 0
+    for o in sorted(objs, key=lambda o: o["LastModified"], reverse=True)[:last * 2]:
+        st = _get_json(SITE, o["Key"]) or {}
+        k, g = (st.get("found") or {}).get("said"), (st.get("size") or {}).get("game_s")
+        if st.get("state") == "done" and k and g:
+            said, secs, n = said + k, secs + g, n + 1
+            if n >= last:
+                break
+    return round(min(1.5, max(0.01, said / secs)), 4) if n >= 2 and secs else None
+
+
+def upload_size(rec: dict) -> dict:
+    """What a recording says about how long its review will take, known the moment it is sent in."""
+    events = rec.get("events") or []
+    seen = max((e.get("positions_seen") or 0 for e in events if isinstance(e, dict)), default=0) or rec.get("positions_seen") or 0
+    ts = [e["t"] for e in events if isinstance(e, dict) and isinstance(e.get("t"), (int, float))]
+    game_s = (max(ts) - min(ts)) / 1000 if len(ts) > 1 else 0
+    out = {"arrows": sum(1 for e in events if e.get("type") == "shape_add"), "voice": bool(rec.get("audio"))}
+    if seen > 1:
+        out["plies"] = int(seen) - 1
+    if 0 < game_s < 6 * 3600:
+        out["game_s"] = round(game_s)
+    return out
 
 
 def wake_worker() -> int:
@@ -678,18 +940,39 @@ def accept(raw: str, user: str, expected: str | None, checked: bool) -> dict:
         return reply(202, {**(status(user, gid) or {"game_id": gid, "state": "done"}), **urls,
                            "kept": "earlier recording"})
     if user != OWNER and not _count_today(user):  # the person running the site has no daily limit
+        try:  # how often the limit is reached, for the admin page (a count, not who)
+            k = f"events/{time.strftime('%Y-%m-%d', time.gmtime())}.json"
+            c = _get_json(DATA, k) or {}
+            c["limit_hit"] = c.get("limit_hit", 0) + 1
+            _put_json(DATA, k, c)
+        except Exception:  # noqa: BLE001
+            pass
         return reply(429, {"error": f"that's {MAX_PER_DAY} reviews today: the rest wait until tomorrow (UTC)"})
     s3.put_object(Bucket=DATA, Key=key, Body=json.dumps(rec).encode())
     queue = QUEUE if fresh(rec) or not BACKFILL else BACKFILL
     sqs.send_message(QueueUrl=queue, MessageBody=json.dumps({"game_id": gid, "user": user}))
     boot_s = wake_worker()
+    boot_kind = {BOOT_WARM_S: "warm", BOOT_COLD_S: "cold"}.get(boot_s)
+    model = eta_model()
+    if boot_kind:  # how long a server really takes to start, from the last ones that did
+        boot_s = round(model[f"boot_{boot_kind}"])
     try:
         grow_burst()
     except Exception:  # noqa: BLE001 - extra servers are a nicety; the warm one is on its way
         pass
     events = rec.get("events") or []
+    size = upload_size(rec)
+    if size.get("voice"):
+        try:
+            rate = talk_rate(user)
+            if rate is not None:
+                size["said_k"] = rate
+        except Exception:  # noqa: BLE001 - an estimate must never stop an upload
+            pass
+    first = {"size": size, "boot_s": boot_s, "found": {}}
     _put_json(SITE, f"status/{user}/{gid}.json", {
         "game_id": gid, "user": user, "state": "queued", "queued_at": time.time(), "cold_start": boot_s > 0, "boot_s": boot_s,
+        "boot_kind": boot_kind, "size": size, "ext": str(rec.get("script_version") or "")[:20], "est_s": round(sum(review_plan(first, model).values())),  # the first number the player is shown
         "facts": facts, "found": {"arrows": sum(1 for e in events if e.get("type") == "shape_add"),
                                   "pickups": sum(1 for e in events if e.get("type") == "pick_up"),
                                   "audio_chunks": len(rec.get("audio") or [])}}, CacheControl="no-store")
@@ -1462,13 +1745,57 @@ EVENTS = {"home", "sample_open", "sample_story", "sample_review", "sample_end", 
           "src_direct", "src_search", "src_lichess", "src_reddit", "src_youtube", "src_social", "src_other"}
 
 
+def count_visitor(event: dict) -> None:
+    """How many different visitors a day, without knowing who. The address and browser name are scrambled with a random
+    key made new each day; only that one-day code is kept, and only until the next day starts, when the key and the
+    codes are thrown away and just the number stays. So a visitor can't be followed from one day to the next, and no
+    address is ever stored. No cookie is set."""
+    headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+    ip = (headers.get("x-forwarded-for", "").split(",")[0].strip()
+          or ((event.get("requestContext") or {}).get("http") or {}).get("sourceIp") or "")
+    if not ip:
+        return
+    now = time.time()
+    day = time.strftime("%Y-%m-%d", time.gmtime(now))
+    key = f"visitors/{day}.json"
+    v = _get_json(DATA, key)
+    if not v or "salt" not in v:
+        v = {"salt": secrets.token_hex(16), "seen": [], "n": 0}
+        before = f"visitors/{time.strftime('%Y-%m-%d', time.gmtime(now - 86400))}.json"
+        old = _get_json(DATA, before)
+        if old and ("salt" in old or "seen" in old):  # yesterday is over: keep its number, drop the key and the codes
+            _put_json(DATA, before, {"n": old.get("n", 0)})
+    code = hmac.new(bytes.fromhex(v["salt"]), f"{ip}|{headers.get('user-agent', '')}".encode(), hashlib.sha256).hexdigest()[:16]
+    if code in v["seen"] or len(v["seen"]) >= 50000:
+        return
+    v["seen"].append(code)
+    v["n"] = len(v["seen"])
+    _put_json(DATA, key, v)
+
+
+def visitors(days: int = 30) -> dict:
+    """{day: how many different visitors} for the last `days` days."""
+    out = {}
+    for i in range(days):
+        day = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 86400 * i))
+        v = _get_json(DATA, f"visitors/{day}.json")
+        if v:
+            out[day] = v.get("n", 0)
+    return out
+
+
 def count_event(event: dict) -> dict:
     """An anonymous page event ('sample_open'): one daily counter per name, kept in the data bucket.
-    No cookie, no user id, no IP, no page content: just how many times each step happened that day,
-    to see where people stop between the home page and their first review."""
+    No cookie, no user id, no stored address, no page content: just how many times each step happened that day,
+    to see where people stop between the home page and their first review; and how many different visitors that day
+    (count_visitor)."""
     name = _body(event)[:40].strip()
     if name not in EVENTS:
         return reply(400, {"error": "unknown event"})
+    try:
+        count_visitor(event)
+    except Exception:  # noqa: BLE001 - a visitor count must never break the page count
+        pass
     key = f"events/{time.strftime('%Y-%m-%d', time.gmtime())}.json"
     counts = _get_json(DATA, key) or {}
     counts[name] = counts.get(name, 0) + 1  # (a rare lost count under load is fine for this)
@@ -1486,15 +1813,45 @@ def funnel(days: int = 14) -> list[tuple[str, dict]]:
     return out
 
 
+def admins() -> list[str]:
+    """Players the owner has let see the admin page (lichess names, lower case). The owner is always one."""
+    return [a for a in (_get_json(DATA, "admins.json") or {}).get("admins", []) if isinstance(a, str) and PLAYER.match(a)]
+
+
+def is_admin(uid: str | None) -> bool:
+    return bool(uid and OWNER and (uid == OWNER or uid in admins()))
+
+
+def set_admins(event: dict) -> dict:
+    """The owner adds or removes an admin. Admins can read the admin page; only the owner can change who they are."""
+    if not OWNER or signed_in(event) != OWNER:
+        return reply(404, {"error": "not found"}, cors=False)
+    try:
+        f = json.loads(_body(event) or "{}")
+    except ValueError:
+        return reply(400, {"error": "bad request"}, cors=False)
+    name = str(f.get("add") or f.get("remove") or "").strip().lower()
+    if not PLAYER.match(name) or name == OWNER:
+        return reply(400, {"error": "that isn't a lichess name"}, cors=False)
+    now = [a for a in admins() if a != name]
+    if f.get("add"):
+        if len(now) >= 20:
+            return reply(400, {"error": "too many admins"}, cors=False)
+        now.append(name)
+    _put_json(DATA, "admins.json", {"admins": now, "updated": time.time()})
+    return reply(200, {"admins": now}, cors=False)
+
+
 def admin(event: dict) -> dict:
-    """Everything at a glance, for the owner only (anyone else gets 'not found'): players, every
+    """Everything at a glance, for the owner and the admins they name (anyone else gets 'not found'): players, every
     game submitted and its review, the 'doesn't make sense' reports, and the queues and servers."""
     import html as H
 
-    if not OWNER or signed_in(event) != OWNER:
+    viewer = signed_in(event)
+    if not is_admin(viewer):
         return reply(404, {"error": "not found"})
     esc = lambda x: H.escape(str(x if x is not None else ""))  # noqa: E731
-    when = lambda t: time.strftime("%Y-%m-%d %H:%M", time.gmtime(t)) if t else ""  # noqa: E731
+    when = lambda t: time.strftime("%Y-%m-%d %H:%M", time.gmtime(t - 6 * 3600)) if t else ""  # noqa: E731  (US Central, shown as CST)
     day = time.strftime("%Y-%m-%d", time.gmtime())
 
     users = []
@@ -1523,12 +1880,40 @@ def admin(event: dict) -> dict:
         p["done"] += g.get("state") == "done"
         p["failed"] += g.get("state") == "error"
         p["last"] = max(p["last"], g["_t"])
+    act = activity(30)
+    week = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 86400 * 6))
+
+    def used(uid: str) -> str:
+        a = act.get(uid) or {}
+        if not a:
+            return "<td></td><td></td><td></td><td></td>"
+        tot = {}
+        for d, v in a.items():
+            if d >= week:
+                for k, n in (v.get("views") or {}).items():
+                    tot[k.split("/")[0]] = tot.get(k.split("/")[0], 0) + n
+        top = " · ".join(f"{esc(k)} {n}" for k, n in sorted(tot.items(), key=lambda x: -x[1])[:4])
+        return (f"<td>{sum(1 for d in a if d >= week)} / {len(a)}</td><td>{sum(tot.values()) or ''}</td>"
+                f"<td>{when(max((v.get('last') or 0) for v in a.values()))}</td><td>{top}</td>")
+
+    feat = {}
+    for uid, a in act.items():
+        for d, v in a.items():
+            for k, n in (v.get("views") or {}).items():
+                f = feat.setdefault(k, {"w": set(), "m": set(), "n": 0})
+                f["m"].add(uid)
+                f["n"] += n
+                if d >= week:
+                    f["w"].add(uid)
+    rows_feat = "".join(f"<tr><td>{esc(k)}</td><td>{len(f['w'])}</td><td>{len(f['m'])}</td><td>{f['n']}</td></tr>"
+                        for k, f in sorted(feat.items(), key=lambda x: (-len(x[1]["m"]), -x[1]["n"]))) or "<tr><td colspan='4'>Nothing counted yet.</td></tr>"
+    off = sum(1 for u in users if not usage_on(u))
     rows_u = "".join(
         f"<tr><td><a href='/u/{esc(u.get('id'))}/'>{esc(u.get('name') or u.get('id'))}</a></td>"
         f"<td>{when(u.get('created'))}</td><td>{per.get(u.get('id'), {}).get('games', 0)}</td>"
         f"<td>{per.get(u.get('id'), {}).get('done', 0)}</td><td class='bad'>{per.get(u.get('id'), {}).get('failed', 0) or ''}</td>"
         f"<td>{(_get_json(DATA, f'usage/{u.get(chr(105) + chr(100))}.json') or {}).get(day, 0)}</td>"
-        f"<td>{when(per.get(u.get('id'), {}).get('last'))}</td></tr>"
+        f"<td>{when(per.get(u.get('id'), {}).get('last'))}</td>{used(u.get('id'))}</tr>"
         for u in sorted(users, key=lambda u: -per.get(u.get("id"), {}).get("last", 0)))
     rows_g = "".join(
         f"<tr class='{esc(g.get('state'))}'><td>{when(g['_t'])}</td><td>{esc(g['user'])}</td>"
@@ -1561,6 +1946,160 @@ def admin(event: dict) -> dict:
 
     done = sum(g.get("state") == "done" for g in games)
     failed = sum(g.get("state") == "error" for g in games)
+    # In the queue now: games waiting or being reviewed (a status left "running" for hours is a review that died, shown apart)
+    now_t = time.time()
+    span = lambda s: f"{int(s // 3600)} h {int(s % 3600 // 60)} min" if s >= 3600 else f"{int(s // 60)} min {int(s % 60)} s"  # noqa: E731
+    live = [g for g in games if g.get("state") in ("queued", "running")]
+    rows_q = "".join(
+        f"<tr class='{'error' if now_t - g['_t'] > 3600 else esc(g.get('state'))}'><td>{esc(g['user'])}</td>"
+        f"<td><a href='https://lichess.org/{esc(g['game_id'])}' target='_blank' rel='noopener'>{esc(g['game_id'])}</a></td>"
+        f"<td>{esc((g.get('facts') or {}).get('opp'))}</td>"
+        f"<td>{'being reviewed' if g.get('state') == 'running' else 'waiting'}{(' · ' + esc(g.get('stage'))) if g.get('stage') else ''}</td>"
+        f"<td>{when(g.get('queued_at'))}</td><td>{span(now_t - g['queued_at']) if g.get('queued_at') else ''}</td>"
+        f"<td>{span(now_t - g['_t'])} ago{' · looks stuck' if now_t - g['_t'] > 3600 else ''}</td></tr>"
+        for g in sorted(live, key=lambda g: g.get("queued_at") or g["_t"])) or "<tr><td colspan='7'>Nothing is waiting or being reviewed.</td></tr>"
+    day_ago = sum(1 for g in games if g.get("state") == "done" and now_t - g["_t"] < 86400)
+    active_day = len({g["user"] for g in games if now_t - g["_t"] < 86400})
+    # Is it working: how long a player waits for a review, how often one fails, and who is using the site.
+    def mid(v: list[float], q: float = 0.5) -> str:
+        return span(sorted(v)[min(len(v) - 1, int(len(v) * q))]) if v else "-"
+
+    def health(days: float) -> str:
+        recent = [g for g in games if now_t - g["_t"] < days * 86400]
+        fin = [g for g in recent if g.get("state") == "done" and g.get("finished_at")]
+        # a first review only: a re-review keeps its old queue time, so its wait would be meaningless
+        waits = [g["finished_at"] - g["queued_at"] for g in fin if g.get("queued_at") and not g.get("rereview") and 0 < g["finished_at"] - g["queued_at"] < 6 * 3600]
+        starts = [g["started_at"] - g["queued_at"] for g in fin if g.get("queued_at") and g.get("started_at") and not g.get("rereview") and 0 < g["started_at"] - g["queued_at"] < 6 * 3600]
+        took = [g["finished_at"] - g["started_at"] for g in fin if g.get("started_at") and 0 < g["finished_at"] - g["started_at"] < 6 * 3600]
+        bad = sum(g.get("state") == "error" for g in recent)
+        rate = f"{bad / (bad + len(fin)):.0%}" if bad + len(fin) else "-"
+        avg = span(sum(waits) / len(waits)) if waits else "-"
+        return (f"<td>{len(fin)}</td><td>{len(waits)}</td><td><b>{avg}</b></td><td>{mid(waits)}</td><td>{mid(waits, 0.9)}</td>"
+                f"<td>{mid(starts)}</td><td>{mid(took)}</td><td class='{'bad' if bad else ''}'>{bad}</td><td>{rate}</td>"
+                f"<td>{len({g['user'] for g in recent})}</td>"
+                f"<td>{sum(1 for u in users if u.get('created') and now_t - u['created'] < days * 86400)}</td>")
+
+    rows_h = "".join(f"<tr><td>{label}</td>{health(d)}</tr>" for label, d in (("Last 24 hours", 1), ("Last 7 days", 7), ("Last 30 days", 30), ("All time", 36500)))
+    stuck = sum(1 for g in live if now_t - g["_t"] > 3600)
+    oldest = max((now_t - (g.get("queued_at") or g["_t"]) for g in live if now_t - g["_t"] <= 3600), default=0)
+    last_done = max((g["_t"] for g in games if g.get("state") == "done"), default=0)
+    views = funnel(30)
+    uniq = visitors(30)
+    uniq_days = sorted(uniq, reverse=True)
+    uniq_txt = (f"Different visitors today (UTC day): <b>{uniq.get(day, 0)}</b> · average a day over the last "
+                f"{min(7, len(uniq_days))} counted: <b>{sum(uniq[d] for d in uniq_days[:7]) / min(7, len(uniq_days)):.0f}</b> · busiest day: "
+                f"<b>{max(uniq.values())}</b>" if uniq else "Different visitors a day: counting starts with the first visit after this release.")
+    seen = lambda k, d: sum(c.get(k, 0) for _, c in views[:d])  # noqa: E731
+    rows_v = "".join(f"<tr><td>{label}</td><td>{seen(k, 1)}</td><td>{seen(k, 7)}</td><td>{seen(k, 30)}</td></tr>" for label, k in (
+        ("Home page", "home"), ("Sample opened", "sample_open"), ("Setup page", "start_page"), ("Store click", "store_click"),
+        ("A player's own dashboard", "profile_view"), ("A player's own story opened", "story_open"), ("Story read to the end", "story_end"),
+        ("Master Moments opened", "practice_open"), ("Daily puzzle", "daily_puzzle")))
+    by_day = {}
+    for g in games:
+        d = by_day.setdefault(time.strftime("%Y-%m-%d", time.gmtime(g["_t"])), {"done": 0, "failed": 0, "who": set()})
+        d["done"] += g.get("state") == "done"
+        d["failed"] += g.get("state") == "error"
+        d["who"].add(g["user"])
+    # ---- what needs attention, first
+    def count(q: str) -> tuple[int, int]:
+        if not q:
+            return 0, 0
+        try:
+            a = sqs.get_queue_attributes(QueueUrl=q, AttributeNames=["ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible"])["Attributes"]
+            return int(a.get("ApproximateNumberOfMessages", 0)), int(a.get("ApproximateNumberOfMessagesNotVisible", 0))
+        except Exception:  # noqa: BLE001
+            return 0, 0
+
+    def running(group: str) -> int:
+        try:
+            return len(asg.describe_auto_scaling_groups(AutoScalingGroupNames=[group])["AutoScalingGroups"][0]["Instances"]) if group else 0
+        except Exception:  # noqa: BLE001
+            return 0
+
+    fresh_w, fresh_f = count(QUEUE)
+    dead_n = sum(count(DEAD))
+    up = running(GROUP) + running(BURST)
+    slow = [g for g in live if not g.get("rereview") and g.get("queued_at") and now_t - g["queued_at"] > 600 and now_t - g["_t"] <= 3600]
+    failed_day = [g for g in games if g.get("state") == "error" and now_t - g["_t"] < 86400]
+    never = [u for u in users if u.get("id") not in per and u.get("created") and now_t - u["created"] > 86400]
+    no_review = [u for u in users if per.get(u.get("id"), {}).get("games") and not per[u.get("id")]["done"]]
+    alerts = []
+    if fresh_w + fresh_f and not up:
+        alerts.append(f"<b>{fresh_w + fresh_f} game(s) in the queue and no server running.</b> One should start within five minutes by itself; if not, a release may have stopped it.")
+    if slow:
+        alerts.append(f"<b>{len(slow)} game(s) have waited more than 10 minutes</b> (longest: {span(max(now_t - g['queued_at'] for g in slow))}).")
+    if stuck:
+        alerts.append(f"<b>{stuck} review(s) look stuck</b>: no update for over an hour.")
+    if dead_n:
+        alerts.append(f"<b>{dead_n} review(s) were given up on</b> after two tries (the failed-reviews queue). They need a look and a retry.")
+    if failed_day:
+        alerts.append(f"<b>{len(failed_day)} review(s) failed in the last 24 hours</b>: " + "; ".join(sorted({esc((g.get('error') or 'unknown').split(':')[0]) for g in failed_day})) + ".")
+    if no_review:
+        alerts.append(f"<b>{len(no_review)} player(s) sent a game and have no finished review</b>: " + ", ".join(esc(u.get("name") or u.get("id")) for u in no_review[:8]) + ".")
+    attention = ("<div class='att bad'><h2>Needs attention</h2><ul>" + "".join(f"<li>{a}</li>" for a in alerts) + "</ul></div>" if alerts
+                 else "<div class='att'><h2>Needs attention</h2><p>Nothing right now: no game waiting long, nothing stuck, no failures in the last 24 hours.</p></div>")
+
+    # ---- from signing in to coming back
+    n_acc = len(users)
+    sent = sum(1 for u in users if per.get(u.get("id"), {}).get("games"))
+    got = sum(1 for u in users if per.get(u.get("id"), {}).get("done"))
+    two = sum(1 for u in users if per.get(u.get("id"), {}).get("done", 0) >= 2)
+    five = sum(1 for u in users if per.get(u.get("id"), {}).get("done", 0) >= 5)
+    share = lambda a, b: f"{a / b:.0%}" if b else "-"  # noqa: E731
+    rows_act = "".join(f"<tr><td>{label}</td><td>{n}</td><td>{share(n, n_acc)}</td><td>{share(n, prev)}</td></tr>" for label, n, prev in (
+        ("Signed in", n_acc, n_acc), ("Sent in a game", sent, n_acc), ("Got a review back", got, sent), ("Two or more reviews", two, got), ("Five or more reviews", five, two)))
+    never_txt = (", ".join(f"{esc(u.get('name') or u.get('id'))} (joined {when(u.get('created'))[:10]})" for u in sorted(never, key=lambda u: -u["created"])[:30])
+                 or "none")
+
+    # ---- how much thinking gets recorded, and why reviews fail
+    month = [g for g in games if g.get("state") == "done" and now_t - g["_t"] < 30 * 86400]
+    arrows_n = sorted((g.get("found") or {}).get("arrows") or 0 for g in month)
+    voiced_n = sum(1 for g in month if ((g.get("found") or {}).get("said") or 0) > 0)
+    thin_n = sum(1 for g in month if (g.get("insight") or {}).get("thin"))
+    none_n = sum(1 for a in arrows_n if a == 0)
+    rec_txt = (f"Of {len(month)} games reviewed in the last 30 days: a typical game has <b>{arrows_n[len(arrows_n) // 2]}</b> arrows; "
+               f"<b>{share(voiced_n, len(month))}</b> had spoken thinking; <b>{thin_n}</b> had too little recorded to judge the thinking; "
+               f"<b>{none_n}</b> had no arrows at all." if month else "No reviews in the last 30 days.")
+    why = {}
+    for g in games:
+        if g.get("state") == "error" and now_t - g["_t"] < 30 * 86400:
+            k = (g.get("error") or "unknown").split(":")[0][:60]
+            w = why.setdefault(k, {"n": 0, "who": set(), "last": 0, "eg": (g.get("error") or "")[:160]})
+            w["n"] += 1
+            w["who"].add(g["user"])
+            w["last"] = max(w["last"], g["_t"])
+    rows_why = "".join(f"<tr><td>{esc(k)}</td><td>{w['n']}</td><td>{len(w['who'])}</td><td>{when(w['last'])}</td><td class='err'>{esc(w['eg'])}</td></tr>"
+                       for k, w in sorted(why.items(), key=lambda x: -x[1]["n"])) or "<tr><td colspan='5'>No failed reviews in the last 30 days.</td></tr>"
+    exts = {}
+    for g in games:
+        if g.get("ext") and g.get("queued_at") and now_t - g["queued_at"] < 30 * 86400:
+            e = exts.setdefault(g["ext"], {"n": 0, "who": set()})
+            e["n"] += 1
+            e["who"].add(g["user"])
+    ext_txt = (" · ".join(f"{esc(k)}: {len(e['who'])} player(s), {e['n']} game(s)" for k, e in sorted(exts.items(), reverse=True))
+               or "recorded from the next game sent in")
+    limit_txt = f"{seen('limit_hit', 1)} today, {seen('limit_hit', 7)} in 7 days, {seen('limit_hit', 30)} in 30 days"
+    est = [(r["est_s"], (r.get("wait_s") or 0) + r["total_s"]) for r in timings(60) if r.get("est_s") and r.get("total_s") and not r.get("rereview")]
+    errs = sorted(abs(a - e) for e, a in est)
+    mdl = eta_model()
+    est_txt = ((f"Over the last {len(est)} first reviews the first estimate shown was typically <b>{span(errs[len(errs) // 2])}</b> from the real "
+                f"time (worst: {span(errs[-1])}); <b>{sum(1 for x in errs if x <= 30)}</b> of {len(est)} were within 30 seconds. ")
+               if est else "No first review has been timed since the estimate started being recorded. ")
+    est_txt += (f"The rates are fitted from {mdl.get('n', 0)} timed reviews ({mdl.get('fresh', 0)} of them first reviews): a first review typically "
+                f"takes {span(mdl['review_s'])}; a server starts in about {span(mdl['boot_warm'])} from the warm pool, {span(mdl['boot_cold'])} new.")
+    team = admins()
+    team_html = ("<h2>Admins</h2><p class='muted'>Admins can open this page: players' names, their games and states, reports and counts. "
+                 "They can't open anyone's private review, change who is an admin, or keep or withdraw puzzles.</p><p>"
+                 + (" ".join(f"<span class='adm'>{esc(a)} <button type='button' data-rm='{esc(a)}' aria-label='Remove {esc(a)}'>remove</button></span>" for a in team)
+                    or "No other admins yet.")
+                 + "</p><form id='adm'><input name='n' placeholder='lichess name' maxlength='30' aria-label='Lichess name to add as an admin'>"
+                 "<button>Add admin</button> <span id='admmsg' class='muted'></span></form>"
+                 "<script>(()=>{const m=document.getElementById('admmsg'),go=b=>fetch('/api/admin/admins',{method:'POST',credentials:'same-origin',"
+                 "headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json().then(d=>{if(r.ok)location.reload();else m.textContent=d.error||'That did not save.';}))"
+                 ".catch(()=>{m.textContent='That did not save.';});"
+                 "document.getElementById('adm').onsubmit=e=>{e.preventDefault();const v=e.target.n.value.trim();if(v)go({add:v});};"
+                 "document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>go({remove:b.dataset.rm}));})();</script>"
+                 if viewer == OWNER else "")
     # The way in, day by day: anonymous page events, then sign-ups and first finished reviews (the
     # number that matters: a player who got their own review back).
     first_done = {}
@@ -1594,6 +2133,8 @@ def admin(event: dict) -> dict:
         + f"<td>{sum(1 for u in users if u.get('created') and ymd(u['created']) == d) or ''}</td>"
         + f"<td><b>{sum(1 for t in first_done.values() if ymd(t) == d) or ''}</b></td><td>{c.get('profile_view', '') or ''}</td>"
         + f"<td>{c.get('story_open', '') or ''}</td><td>{c.get('story_end', '') or ''}</td><td>{c.get('daily_puzzle', '') or ''}</td>"
+        + f"<td>{uniq.get(d, '') or ''}</td><td>{by_day.get(d, {}).get('done', '') or ''}</td><td class='bad'>{by_day.get(d, {}).get('failed', '') or ''}</td>"
+        + f"<td>{len(by_day.get(d, {}).get('who', ())) or ''}</td>"
         + f"<td>{' · '.join(f'{k} {c[chr(115) + chr(114) + chr(99) + chr(95) + k]}' for k in srcs if c.get('src_' + k))}</td></tr>"
         for d, c in funnel())
     pz_rows = puzzle_quality_rows(esc)
@@ -1607,31 +2148,70 @@ table {{ width:100%; border-collapse:collapse; font-size:13.5px; }} th, td {{ te
   border-bottom:1px solid var(--line); vertical-align:top; }} th {{ color:var(--muted); font-weight:600; }}
 .scroll {{ overflow-x:auto; }} tr.error td {{ background:#e0313114; }} tr.running td, tr.queued td {{ background:#3987e514; }}
 .bad, .err {{ color:#ff8787; }} .err {{ font-family:ui-monospace, Consolas, monospace; font-size:12px; }}
+.att {{ border:1px solid var(--line); border-radius:14px; padding:4px 18px 12px; margin:14px 0; background:var(--card); }}
+.att.bad {{ border-color:#e03131; background:#e0313112; }} .att h2 {{ margin:12px 0 6px; }} .att ul {{ margin:0; padding-left:20px; display:grid; gap:6px; }}
+.adm {{ display:inline-flex; gap:8px; align-items:center; padding:4px 10px; border:1px solid var(--line); border-radius:999px; margin:0 6px 6px 0; }}
+.adm button {{ background:none; border:0; color:var(--fg2); text-decoration:underline; cursor:pointer; font:inherit; font-size:13px; padding:0; }}
+#adm input {{ min-height:38px; padding:6px 10px; border-radius:10px; border:1.5px solid var(--line); background:var(--bg); color:var(--fg); font:inherit; }}
+#adm button {{ min-height:38px; padding:6px 14px; border-radius:10px; border:0; background:var(--c-action, #e8590c); color:#fff; font:inherit; font-weight:700; cursor:pointer; }}
 </style></head><body><main>
 <nav class="top"><p class="brand"><a href="/"><span class="mark"></span>Thought Coach</a></p><span class="sp"></span>
-<a class="link" href="/u/{esc(OWNER)}/">Your games</a></nav>
-<h1>Admin</h1><p class="muted">Only you can see this page. Times are UTC.</p>
+<a class="link" href="/u/{esc(viewer)}/">My dashboard</a></nav>
+<h1>Admin</h1><p class="muted">Only admins can see this page. Times are US Central (CST); the day-by-day table counts UTC days.
+<a href="/api/admin">Refresh</a></p>
+{attention}
 <div class="k"><div><b>{len(users)}</b><span>players</span></div><div><b>{len(games)}</b><span>games submitted</span></div>
 <div><b>{done}</b><span>reviewed</span></div><div><b class="bad">{failed}</b><span>failed</span></div>
-<div><b>{len(reports)}</b><span>reports</span></div></div>
+<div><b>{len(reports)}</b><span>reports</span></div><div><b>{len(live)}</b><span>in the queue now</span></div>
+<div><b>{day_ago}</b><span>reviewed in the last 24 h</span></div><div><b>{active_day}</b><span>players active in the last 24 h</span></div></div>
 <h2>Right now</h2><p>Fresh games: {depth(QUEUE)} · Backlog: {depth(BACKFILL)}<br>
 Warm server: {servers(GROUP)} · Spot servers: {servers(BURST)}</p>
+<p>Longest current wait: <b>{span(oldest) if oldest else 'none'}</b> · Looks stuck (no update for an hour): <b class="{'bad' if stuck else ''}">{stuck}</b> ·
+Last review finished: <b>{when(last_done) or '-'}{' CST' if last_done else ''}</b> ({span(now_t - last_done) + ' ago' if last_done else 'none yet'})</p>
+<div class="scroll"><table><tr><th>Player</th><th>Game</th><th>Opponent</th><th>State</th><th>Sent in</th><th>Waiting for</th>
+<th>Last update</th></tr>{rows_q}</table></div>
+<h2>Is it working</h2><p class="muted">The wait is from a game being sent in to its review being ready, for first reviews only
+(a re-review after a release keeps its old queue time). "Reviews finished" and "review took" include re-reviews.</p>
+<div class="scroll"><table><tr><th></th><th>Reviews finished</th><th>First reviews timed</th><th>Average wait</th><th>Typical wait</th>
+<th>Slowest 1 in 10</th><th>Typical time to start</th><th>Typical review took</th><th>Failed</th><th>Failure rate</th>
+<th>Accounts with a game</th><th>New accounts</th></tr>{rows_h}</table></div>
+<h2>The time estimate</h2><p>{est_txt}</p>
+<h2>From signing in to coming back</h2>
+<div class="scroll"><table style="max-width:720px"><tr><th>Step</th><th>Accounts</th><th>Of everyone</th><th>Of the step before</th></tr>{rows_act}</table></div>
+<p>Signed in more than a day ago and never sent a game: {never_txt}</p>
+<h2>What gets recorded</h2><p>{rec_txt}</p>
+<p>Extension versions sending games (30 days): {ext_txt}<br>Daily review limit reached: {limit_txt}<br>
+Reviews given up on after two tries (waiting in the failed-reviews queue): <b class="{'bad' if dead_n else ''}">{dead_n}</b></p>
+<h2>Why reviews failed, last 30 days</h2>
+<div class="scroll"><table><tr><th>Reason</th><th>Reviews</th><th>Players</th><th>Latest</th><th>Example</th></tr>{rows_why}</table></div>
+<h2>Visitors and page views</h2><p>{uniq_txt}</p>
+<p class="muted">Visitors are counted per day without a cookie: a one-day scrambled code per visitor, thrown away when the day ends,
+so a week's figure is visitor-days, not different people. A visitor is anyone who opened a counted page (home, sample, setup,
+a dashboard, a story, Master Moments). The table below counts pages opened, not people. Unique accounts are in the table above.</p>
+<div class="scroll"><table style="max-width:640px"><tr><th>Page</th><th>Today (UTC)</th><th>Last 7 days</th><th>Last 30 days</th></tr>{rows_v}</table></div>
 <h2>The way in, last 14 days</h2><p class="muted">Anonymous page counts (no cookies or ids), then sign-ups and
 first finished reviews from the stored accounts. A first finished review is the number that matters.</p>
 <div class="scroll"><table><tr><th>Day</th><th>Home</th><th>Sample opened</th><th>Sample story</th><th>Sample review</th>
 <th>Sample to the end</th><th>Get started</th><th>Setup page</th><th>Store click</th><th>Extension seen</th><th>Sign-ups</th><th>First review</th>
-<th>Own home page</th><th>Own story opened</th><th>Story finished</th><th>Daily puzzle</th><th>Where home visits came from</th></tr>{rows_e}</table></div>
+<th>Own home page</th><th>Own story opened</th><th>Story finished</th><th>Daily puzzle</th><th>Different visitors</th><th>Reviews finished</th><th>Failed</th>
+<th>Accounts with a game</th><th>Where home visits came from</th></tr>{rows_e}</table></div>
 <p>Players with a finished review: {len(done_t)} · more than one review: {repeat} · back after 7 days: {back(7)} ·
 back after 30 days: {back(30)}</p>
 <p>What players said about story cards (latest 40; claims to check, not ground truth): {esc(said_txt)}</p>
 <h2>Players</h2><div class="scroll"><table><tr><th>Player</th><th>Joined</th><th>Games</th><th>Reviewed</th><th>Failed</th>
-<th>Reviews today</th><th>Last activity</th></tr>{rows_u}</table></div>
+<th>Reviews today</th><th>Last game activity</th><th>Days on the site (7 / 30)</th><th>Pages opened (7 days)</th><th>Last seen</th>
+<th>Most opened (7 days)</th></tr>{rows_u}</table></div>
+<h2>What signed-in players use</h2><p class="muted">Counted per account from the pages they open while signed in (the kind of page
+only). {off} of {len(users)} accounts have switched this off and aren't counted. "progress/skills" is a view inside a page. Days are UTC days.</p>
+<div class="scroll"><table style="max-width:720px"><tr><th>Page or view</th><th>Accounts, last 7 days</th><th>Accounts, last 30 days</th>
+<th>Times opened, 30 days</th></tr>{rows_feat}</table></div>
 <h2>"Doesn't make sense?" reports</h2><div class="scroll"><table><tr><th>When</th><th>From</th><th>Game</th><th>Card</th>
 <th>Reason</th><th>Comment</th></tr>{rows_f}</table></div>
 <h2>Puzzle quality, last 30 days</h2><p class="muted">Anonymous counts (opened, answered, shown the answer) and
 rated tries by signed-in players. "Left" is opened but never answered or shown. A report is a claim to check, not proof
 the answer is wrong: read the position, then keep it or withdraw it (withdrawn puzzles disappear from the page).</p>
 {pz_rows}
+{team_html}
 <h2>Games, newest first</h2><div class="scroll"><table><tr><th>Updated</th><th>Player</th><th>Game</th><th>Opponent</th>
 <th>Result</th><th>State</th><th>Open</th><th>Error</th></tr>{rows_g}</table></div>
 </main></body></html>"""
@@ -1757,6 +2337,13 @@ def handler(event: dict, context) -> dict:
                 return reply(404, {"error": "unknown game"})
             if not may_view(event, m.group(1), m.group(2))[0]:  # the extension only needs to know when it's done
                 s = {k: s[k] for k in ("game_id", "state", "error", "story", "dashboard", "updated") if k in s}
+            elif s.get("state") in ("queued", "running"):
+                try:
+                    s["plan"] = review_plan(s, eta_model())  # expected seconds per step, for the waiting page's countdown
+                    if s.get("state") == "queued" and not s.get("cold_start"):
+                        s["plan"]["queue"] = queue_wait(eta_model())  # servers are up but busy: the games ahead
+                except Exception:  # noqa: BLE001
+                    pass
             return reply(200, s)
         m = re.fullmatch(r"/api/games/([A-Za-z0-9]{8})", path)  # extensions before 0.8 (the owner's games)
         if m and OWNER:
@@ -1773,6 +2360,10 @@ def handler(event: dict, context) -> dict:
         return count_event(event)
     if path == "/api/benchmark":
         return set_benchmark(event)
+    if path == "/api/view":
+        return page_view(event)
+    if path == "/api/usage":
+        return set_usage(event)
     if path == "/api/puzzle-sharing":
         return set_puzzle_sharing(event)
     if path == "/api/sharing":
@@ -1793,6 +2384,8 @@ def handler(event: dict, context) -> dict:
         return puzzle_seen(event)
     if path == "/api/admin/puzzle":
         return puzzle_review(event)
+    if path == "/api/admin/admins":
+        return set_admins(event)
     if path == "/api/puzzles/attempt":
         return puzzle_attempt(event)
     if path == "/api/puzzles/voice":

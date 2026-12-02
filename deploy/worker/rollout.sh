@@ -36,6 +36,20 @@ done
 echo "build: $STATUS"
 [ "$STATUS" = SUCCEEDED ] || exit 1
 
+# A game someone has just played comes first: wait (up to 15 minutes) until none is waiting or being reviewed, so
+# parking the workers doesn't stop a player's review halfway. (A stopped review only comes back to the queue half an
+# hour later: on 1 December 2026 a release did exactly that to a new player's game.)
+FRESH=$(aws sqs list-queues --queue-name-prefix ThoughtCoach-Reviews --query 'QueueUrls[0]' --output text 2>/dev/null || echo None)
+if [ -n "$FRESH" ] && [ "$FRESH" != None ]; then
+  for i in $(seq 90); do
+    BUSY=$(aws sqs get-queue-attributes --queue-url "$FRESH" --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible \
+      --query 'Attributes.[ApproximateNumberOfMessages,ApproximateNumberOfMessagesNotVisible]' --output text | tr -d '\r' | awk '{print $1 + $2}')
+    [ "${BUSY:-0}" = 0 ] && break
+    [ "$i" = 1 ] && echo "waiting for $BUSY fresh review(s) to finish before parking"
+    sleep 10
+  done
+fi
+
 # Park every worker, the warm one and any spot servers still about from an earlier backlog: a
 # running worker keeps the image it started with. Scale both to 0 and wait until none is in service
 # (a review in progress goes back on the queue and is picked up again by the next start).

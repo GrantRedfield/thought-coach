@@ -267,6 +267,43 @@ def write_story(report: dict, analysis: dict, thinking: dict | None, game, out_d
     return story.render(built)
 
 
+def early_findings(thinking: dict, analysis: dict) -> dict:
+    """What the arrows alone show, before any of the voice is read: counts over the moves with a drawn candidate, the
+    move with the most arrows, and one moment where the best move was drawn and another was played."""
+    best = {m["ply"]: m for m in analysis.get("moves", []) if not m.get("skipped")}
+    out = {"moves": len(best), "decisions": 0, "drew_best": 0, "their": 0, "wide": 0, "busiest": None, "dropped": None}
+    most = 0
+    for w in thinking.get("windows", []):
+        shapes = [s for s in w.get("shapes", []) if s.get("source") == "arrow"]
+        cands = {s.get("move_san") for s in shapes if s.get("kind") == "candidate" and s.get("move_san")}
+        out["their"] += any(s.get("kind") == "opponent_idea" for s in shapes)
+        label = f"{w.get('move_number')}{'.' if w.get('ply', 1) % 2 else '...'} {w.get('move_san')}"
+        if len(shapes) > most:
+            most, out["busiest"] = len(shapes), {"move": label, "arrows": len(shapes)}
+        m = best.get(w.get("ply"))
+        if not cands or not m:
+            continue
+        out["decisions"] += 1
+        out["wide"] += len(cands) >= 3
+        if m.get("best_move_san") in cands:
+            out["drew_best"] += 1
+            loss = m.get("wp_loss") or 0
+            if m.get("move_san") != m.get("best_move_san") and loss >= 0.05 and loss > (out["dropped"] or {}).get("loss", 0):
+                out["dropped"] = {"move": label, "best": m["best_move_san"], "loss": round(loss, 3)}
+    return out
+
+
+def live_stats(report: dict) -> dict:
+    """A few counts from the finished comparison, for the live page while the story is still being written."""
+    ms = [m for m in report.get("moves", []) if not m.get("skipped")]
+    thought = [m for m in ms if (m.get("order") or {}).get("ideas")]
+    return {"decisions": len(thought),
+            "best_found": sum(1 for m in thought if m.get("best_move_san") in ((m.get("q4") or {}).get("found") or [])),
+            "their_first": sum(1 for m in thought if (m.get("order") or {}).get("threat_first")),
+            "wide": sum(1 for m in thought if (m.get("order") or {}).get("ideas", 0) >= 3),
+            "accurate": sum(1 for m in ms if (m.get("wp_loss") or 0) < 0.02), "moves": len(ms)}
+
+
 def cmd_review(args: argparse.Namespace) -> int:
     """Engine analysis (cached), alignment and the gap report for each recorded game."""
     out_dir = Path(args.out)
@@ -308,6 +345,18 @@ def cmd_review(args: argparse.Namespace) -> int:
                 for r in analysis["moves"]:  # analyses saved before opp_clock existed
                     r.setdefault("opp_clock", opp.get(r["ply"]))
 
+            # Reading the voice is the long part of a review (about two thirds of it). Before it starts, tell the live
+            # page what the arrows and the engine already show: who struck first, and what the arrows alone say.
+            early_strike = None
+            if recording.get("audio"):
+                try:
+                    report_progress("voice", early=early_findings(align(game, recording, me, None), analysis))
+                    early_strike = find_strike(game, analysis, me, strike_threats(engine, game, analysis, me, rules.wp_model))
+                    report_progress("voice", strike=(early_strike.get("text") or "")[:300])
+                except Exception as err:  # noqa: BLE001 - a preview must never stop the review
+                    print(f"{gid}: no early findings ({err})", file=sys.stderr)
+                    early_strike = None
+
             # 2. Voice (if the recording has audio): transcript (cached) -> tagged mentions.
             spoken = None
             # A recording reviewed before keeps its transcript after the audio is removed (hosted
@@ -339,8 +388,8 @@ def cmd_review(args: argparse.Namespace) -> int:
             report["verdict"] = verdict(report, analysis, report["insights"])
             report["tone"] = analyse_tone(game, me, report, recording, transcript, utterances)  # mood against play
             # what your voice showed, for the live page while the rest of the review runs
-            report_progress("strike", voice_notes=tone_mod.live_notes(report["tone"]))
-            report["strike"] = find_strike(game, analysis, me, strike_threats(engine, game, analysis, me, rules.wp_model))
+            report_progress("strike", voice_notes=tone_mod.live_notes(report["tone"]), stats=live_stats(report))
+            report["strike"] = early_strike or find_strike(game, analysis, me, strike_threats(engine, game, analysis, me, rules.wp_model))
             brk = first_break(game, analysis, me)
             st = report["strike"]
             if brk and not (st.get("side") and brk["ply"] <= st["ply"] <= brk["end"]):
@@ -349,7 +398,7 @@ def cmd_review(args: argparse.Namespace) -> int:
             write(out_dir / f"{gid}.gaps.txt", render_gaps(report))
 
             # 5. Dashboard: every observation on one screen, critical moments on boards.
-            report_progress("story", costly=sum(1 for m in report["moves"] if m.get("mistake")))
+            report_progress("story", costly=sum(1 for m in report["moves"] if m.get("mistake")), strike=(st.get("text") or "")[:300])
             page = out_dir / f"{gid}.html"
             def line_for(fen: str, uci: str) -> str:
                 board = chess.Board(fen)

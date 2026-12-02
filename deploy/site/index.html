@@ -8,9 +8,9 @@
 <link rel="canonical" href="https://thoughtcoach.org/">
 <meta property="og:type" content="website"><meta property="og:site_name" content="Thought Coach">
 <meta property="og:title" content="Thought Coach — Chess Thinking Analysis">
-<meta property="og:description" content="Review how you think, not just what you played. See a real sample review, then try it free on your own lichess games.">
-<meta property="og:url" content="https://thoughtcoach.org/"><meta property="og:image" content="https://thoughtcoach.org/apple-touch-icon.png">
-<meta name="twitter:card" content="summary">
+<meta property="og:description" content="Review how you think, not how you played. See a real sample review, then try it free on your own lichess games.">
+<meta property="og:url" content="https://thoughtcoach.org/"><meta property="og:image" content="https://thoughtcoach.org/og.jpg"><meta property="og:image:secure_url" content="https://thoughtcoach.org/og.jpg"><meta property="og:image:type" content="image/jpeg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Thought Coach: review how you think, not just what you played"><meta name="twitter:image" content="https://thoughtcoach.org/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <script>window.tcExample = fetch('/example/card.html').then((r) => r.ok ? r.text() : Promise.reject());</script>
 <link rel="stylesheet" href="/site.css">
@@ -61,7 +61,7 @@
   /* 1. hero beside the real example */
   .top2 { display:grid; grid-template-columns:minmax(0, 0.75fr) minmax(0, 1.25fr); gap:32px; align-items:center; margin-top:24px; }
   .hero h1 { font-size:clamp(32px, 3.8vw, 54px); line-height:1.04; margin:0 0 16px; letter-spacing:-.02em; }
-  .hero h1 em { font-style:normal; color:var(--accent); }
+  .hero h1 em { font-style:normal; color:var(--accent); } .hero h1 .nw { white-space:nowrap; }
   .hero .sub2 { font-size:clamp(16px, 1.45vw, 19px); color:var(--fg2); margin:0 0 22px; max-width:46ch; }
   .hero .row .btn { padding:12px 20px; }
   .hero .alt { margin:12px 0 0; font-size:14.5px; color:var(--fg2); } .hero .alt a { color:var(--accent); font-weight:600; }
@@ -291,7 +291,7 @@
        buttons, or by the setup page) stays on larger screens */
     .hero .trustline { display:none; }
     .top2 > .hero > .sub2 { margin-top:2px; }
-    .hero h1 br { display:none; }  /* the desktop line break makes ragged lines here: let the lines balance */
+    .hero h1 br { display:none; } .hero h1 .nw { white-space:normal; }  /* the desktop line break makes ragged lines here: let the lines balance */
     main .hero h1 { text-wrap:balance; margin-bottom:22px; }
     main.wide nav.top { margin-bottom:8px; position:relative; flex-wrap:nowrap; }
     .menu-btn { display:grid; gap:5px; align-content:center; justify-items:center; width:44px; height:44px; padding:0; border-radius:10px;
@@ -351,7 +351,7 @@
   <!-- 1. hero, beside a real example -->
   <div class="top2">
     <section class="hero">
-      <h1>Review how you <em>think</em>, <br>not just what you played.</h1>
+      <h1><span class="nw">Review how you <em>think</em>,</span> <br>not how you played.</h1>
       <p class="sub2">Draw arrows for the moves you consider while you play on lichess, and talk if you like.
         After the game, see exactly where your thinking went wrong.</p>
       <div class="row" id="cta">

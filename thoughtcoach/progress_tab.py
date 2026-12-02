@@ -332,10 +332,12 @@ FINGERPRINT = [
      "Deliberate", "Quick",
      "Few of your moves are played quickly: you take time over most decisions. More gets checked; the clock pays for it.",
      "Many of your moves are played within a few seconds. It keeps your clock healthy; a hard position can go by without a real look."),
-    ("plans", "What you point at", "the share of what you record that is a square, a piece's route or a badly placed piece, not a specific move",
-     "Moves", "Plans",
-     "Most of what you record is a specific move: yours, or your opponent's. Concrete and checkable; the plan behind the moves can go unsaid.",
-     "Much of what you record is a square, a route or a piece to improve, not one move. It keeps the plan in view; the exact move still has to be checked."),
+    # shown the other way round from how it is counted (style.plans_profile counts the strategic share), so the concrete
+    # end sits on the right like Lines and deeper lines do
+    ("plans", "What you point at", "the share of what you record that is a specific move, not a square, a piece's route or a badly placed piece",
+     "Plans", "Moves",
+     "Much of what you record is a square, a route or a piece to improve, not one move. It keeps the plan in view; the exact move still has to be checked.",
+     "Most of what you record is a specific move: yours, or your opponent's. Concrete and checkable; the plan behind the moves can go unsaid."),
     ("talk", "How you talk it through", "the share of your spoken sentences that are lines, of lines and verdicts together",
      "Verdicts", "Lines",
      "When you talk, it is mostly verdicts: “this looks better for me”. Quick to say; it can skip the concrete line.",
@@ -372,25 +374,29 @@ def fingerprint(games: list[dict]) -> str:
         band = p["band"] if key == "plans" else depth.MASTER_RANGE if key == "follow" else style.TEMPO_RANGE if key == "tempo" else style.MASTER_RANGE.get(key)
         if key == "plans":  # arrows and words are counted apart: say which this strip rests on, and each one's own figure
             ps = p["parts"]
-            counted = (counted + {"both": f". Your arrows ({ps['arrow']:.0%}; masters about {style.PLAN_CENTRE['arrow']:.0%}) and your words "
-                                          f"({ps['voice']:.0%}; masters about {style.PLAN_CENTRE['voice']:.0%}) are counted apart and averaged, because "
+            counted = (counted + {"both": f". Your arrows ({1 - ps['arrow']:.0%}; masters about {1 - style.PLAN_CENTRE['arrow']:.0%}) and your words "
+                                          f"({1 - ps['voice']:.0%}; masters about {1 - style.PLAN_CENTRE['voice']:.0%}) are counted apart and averaged, because "
                                           "speech names squares far more than arrows do" if p["basis"] == "both" else "",
                                   "arrow": ", in your arrows only (too few spoken ideas to count)",
                                   "voice": ", in what you say only (too few arrows to count)"}[p["basis"]])
         names[key] = p.get("label")
+        flip = key == "plans"
+        x = (lambda v: 100 - _fp_x(v, c, top)) if flip else (lambda v: _fp_x(v, c, top))  # noqa: E731
         mine_pct, c_pct = round(p["mean"] * 100), round(c * 100)
+        if flip:
+            mine_pct, c_pct = 100 - mine_pct, 100 - c_pct
         band_html = ""
         if band:
-            b0, b1 = _fp_x(band[0], c, top), _fp_x(band[1], c, top)
+            b0, b1 = sorted((x(band[0]), x(band[1])))
             band_html = f"<i class='fpm' style='left:{b0:.1f}%;width:{b1 - b0:.1f}%'></i>"
-        i0, i1 = _fp_x(p["lo"], c, top), _fp_x(p["hi"], c, top)
+        i0, i1 = sorted((x(p["lo"]), x(p["hi"])))
         rows.append(
             f"<div class='fpr'><p class='fpt'>{_e(title)}</p>"
             f"<div class='fpp'><button type='button' class='fpw' data-k='{key}-lo'>{_e(lo_w)}</button>"
             f"<button type='button' class='fpw' data-k='{key}-hi'>{_e(hi_w)}</button></div>"
             f"<div class='fpb' role='img' aria-label='{_e(title)}: you {mine_pct}%, masters average {c_pct}%'>{band_html}"
             f"<i class='fpi' style='left:{i0:.1f}%;width:{max(1.0, i1 - i0):.1f}%'></i>"
-            f"<i class='fpd' style='left:{_fp_x(p['mean'], c, top):.1f}%'><span>You {mine_pct}%</span></i></div></div>")
+            f"<i class='fpd' style='left:{x(p['mean']):.1f}%'><span>You {mine_pct}%</span></i></div></div>")
         for side, word, text in (("lo", lo_w, lo_t), ("hi", hi_w, hi_t)):
             you = " · you" if {"Calculator": "Lines", "Judge": "Verdicts"}.get(p.get("label"), p.get("label")) == word else ""  # the talk strip's own words
             info.append(f"<p class='fpx' data-k='{key}-{side}' hidden><b>{_e(word)}{you}</b>{_e(text)} "

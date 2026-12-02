@@ -12,7 +12,7 @@ Records your arrows, piece pickups and (optional) voice in your lichess games, t
 
 **Description:**
 
-Thought Coach reviews how you think in your lichess games, not just the moves you played.
+Thought Coach reviews how you think in your lichess games, not how you played.
 
 While you play, draw arrows for the moves you consider (yours and your opponent's) and, if you like, think out loud. Nothing is shown during the game. When lichess says the game is over, Thought Coach checks your thinking against the Stockfish chess engine and shows you:
 

@@ -6,9 +6,9 @@
 <title>Get started · Thought Coach — Chess Thinking Analysis</title>
 <meta property="og:title" content="Get started · Thought Coach — Chess Thinking Analysis">
 <meta property="og:description" content="Set up Thought Coach in about two minutes: sign in with lichess, add the free extension, and play a rapid game. Arrows alone give a full review; voice is optional.">
-<meta property="og:image" content="https://thoughtcoach.org/apple-touch-icon.png">
+<meta property="og:image" content="https://thoughtcoach.org/og.jpg"><meta property="og:image:secure_url" content="https://thoughtcoach.org/og.jpg"><meta property="og:image:type" content="image/jpeg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Thought Coach: review how you think, not just what you played"><meta name="twitter:image" content="https://thoughtcoach.org/og.jpg">
 <meta property="og:url" content="https://thoughtcoach.org/start">
-<meta name="twitter:card" content="summary">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="description" content="Set up Thought Coach in about two minutes: sign in with lichess, add the free extension, and play a rapid game. Arrows alone give a full review; voice is optional.">
 <link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/site.css">
@@ -128,6 +128,13 @@
             Switching it off stops new positions being used. <a href="/privacy#puzzles">More on this</a></p>
           <label class="switch"><input type="checkbox" id="pz-on" checked> <span>Let my games be used for puzzles and pooled research</span></label>
         </div>
+        <div class="note" id="use-share" hidden>
+          <p style="margin:0 0 6px"><b>Which pages you open.</b> While you are signed in, Thought Coach counts which kinds of page
+            you open (Progress, a review, Training and so on) and on which days, to see what is useful and what nobody finds.
+            Never what is on a page or which game it was. Switching it off also deletes what was counted.
+            <a href="/privacy#usage">More on this</a></p>
+          <label class="switch"><input type="checkbox" id="use-on" checked> <span>Count which pages I open</span></label>
+        </div>
       </details>
     </li>
 
@@ -196,7 +203,10 @@
     if (signed && me.title) { $('title').textContent = me.title; $('bench').checked = !!me.benchmark; }
     $('pz-share').hidden = !(signed && me.puzzles);
     if (signed && me.puzzles) $('pz-on').checked = me.puzzles.on;
-    $('sharing').hidden = !(signed && (me.title || me.puzzles));
+    $('use-share').hidden = !signed;
+    if (signed) $('use-on').checked = me.usage !== false;
+    $('sharing').hidden = !signed;
+    if (signed && location.hash === '#sharing') { $('sharing').open = true; $('sharing').scrollIntoView(); }
 
     // 2: install, then link (automatic once signed in); one status line, never "installed" and "sign in" at once
     mark('s-ext', linked ? 'done' : (signed && !unsupported) ? 'now' : 'later');
@@ -256,6 +266,10 @@
   };
   $('bench').onchange = async (e) => {
     const r = await fetch('/api/benchmark', { method: 'POST', body: JSON.stringify({ on: e.target.checked }) }).catch(() => null);
+    if (!r || !r.ok) { e.target.checked = !e.target.checked; alert('Could not save that: please try again.'); }
+  };
+  $('use-on').onchange = async (e) => {
+    const r = await fetch('/api/usage', { method: 'POST', body: JSON.stringify({ on: e.target.checked }) }).catch(() => null);
     if (!r || !r.ok) { e.target.checked = !e.target.checked; alert('Could not save that: please try again.'); }
   };
   async function savePuzzleSharing(body, undo) {

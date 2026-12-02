@@ -115,3 +115,17 @@ def test_plans_or_moves_counts_arrows_and_words_apart():
     assert p["basis"] == "both" and abs(p["mean"] - p["centre"]) < 0.02 and p["label"] is None
     only = style.plans_profile([{"plans": {"a": [10, 100], "v": [0, 0]}}] * 6)
     assert only["basis"] == "arrow" and only["label"] == "Moves"
+
+
+def test_early_findings_come_from_arrows_alone():
+    from thoughtcoach.__main__ import early_findings
+    arrow = lambda kind, san=None: {"kind": kind, "source": "arrow", "move_san": san}  # noqa: E731
+    thinking = {"windows": [
+        {"ply": 1, "move_number": 1, "move_san": "e4", "shapes": [arrow("candidate", "e4"), arrow("candidate", "d4"), arrow("candidate", "c4"), arrow("opponent_idea")]},
+        {"ply": 3, "move_number": 2, "move_san": "Nf3", "shapes": [arrow("candidate", "Nc3"), {"kind": "candidate", "source": "voice", "move_san": "Nf3"}]},
+        {"ply": 5, "move_number": 3, "move_san": "Bc4", "shapes": []}]}
+    analysis = {"moves": [{"ply": 1, "move_san": "e4", "best_move_san": "e4", "wp_loss": 0.0}, {"ply": 3, "move_san": "Nf3", "best_move_san": "Nc3", "wp_loss": 0.09},
+                          {"ply": 5, "move_san": "Bc4", "best_move_san": "Bb5", "wp_loss": 0.01}]}
+    e = early_findings(thinking, analysis)
+    assert e["moves"] == 3 and e["decisions"] == 2 and e["drew_best"] == 2 and e["their"] == 1 and e["wide"] == 1
+    assert e["busiest"] == {"move": "1. e4", "arrows": 4} and e["dropped"] == {"move": "2. Nf3", "best": "Nc3", "loss": 0.09}

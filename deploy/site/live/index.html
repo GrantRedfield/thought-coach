@@ -211,13 +211,13 @@
   }
   $('home').href = `/u/${user}/`;
   const STAGES = [
-    ['boot', 'Starting a review server for you'], ['game', 'Fetching your game from lichess'],
+    ['boot', 'Starting a review server for you'], ['queue', 'Waiting for a free review server'], ['game', 'Fetching your game from lichess'],
     ['engine', 'Stockfish checks every move you played'], ['voice', 'Transcribing what you said'],
     ['tagging', 'Picking out the moves you talked about'], ['thinking', 'Lining up your arrows and words with each move'],
     ['report', 'Comparing your thinking with the engine'], ['strike', 'Finding who struck first'],
     ['story', 'Writing your game story'],
   ];
-  const bootS = () => s.boot_s || 150;  // starting a server: from the warm pool (~1 min) or a new one
+  const bootS = () => (s.plan && s.plan.boot) || s.boot_s || 150;  // starting a server: from the warm pool (~1 min) or a new one
   let s = {}, shown = new Set(), etaLeft = null, lastTip = 0, tipI = 0, finished = false;
 
   const fmt = (sec) => sec >= 90 ? `${Math.round(sec / 60)} min` : `${Math.max(5, Math.round(sec / 5) * 5)} s`;
@@ -234,24 +234,30 @@
     el.innerHTML = html;
     const box = $('cards');
     box.prepend(el);
-    while (box.children.length > 5) box.lastChild.remove();
+    while (box.children.length > 7) box.lastChild.remove();
   }
 
   function audio() { return ((s.found || {}).audio_chunks || 0) > 0; }
 
   function stageList() {
-    return STAGES.filter(([k]) => (k !== 'voice' && k !== 'tagging') || audio()).filter(([k]) => k !== 'boot' || s.cold_start);
+    const waits = s.state === 'queued' && !s.cold_start && s.plan && s.plan.queue > 5;  // servers are up, but busy with games ahead
+    return STAGES.filter(([k]) => (k !== 'voice' && k !== 'tagging') || audio()).filter(([k]) => k !== 'boot' || s.cold_start)
+      .filter(([k]) => k !== 'queue' || waits);
   }
 
   // Expected seconds per stage (from the game's size), to place the bar and the time left.
   function plan() {
-    const myMoves = Math.max(10, Math.round(((s.found || {}).moves || 70) / 2));
+    // The server works these out from the game's real size and from how long recent reviews took (it knows the plies,
+    // the arrows and the game's length from the start); the figures below are only for a status without them.
+    if (s.plan && s.plan.engine) return { ...s.plan, boot: bootS(), queue: s.plan.queue || 0, voice: s.plan.voice || 5, tagging: s.plan.tagging || 5 };
+    const plies = (s.engine && s.engine[1] > 1 && s.engine[1]) || (s.size || {}).plies || 70;
+    const myMoves = Math.max(10, Math.round(plies / 2));
     // The two voice steps scale with how much was said. (They used to be sized by the number of audio pieces, which is
     // now always one, so a talkative game was given about 25 seconds for work that takes four minutes.) Measured on a
     // real review: 353 s in all for 284 spoken segments. Until the count is known, assume about 4 segments a move.
     const voiced = (s.found || {}).audio_chunks > 0 || (s.found || {}).said > 0;
     const said = (s.found || {}).said || (voiced ? myMoves * 4 : 0);
-    return { boot: bootS(), game: 4, engine: 6 + myMoves * 2.2, voice: voiced ? 20 + said * 0.25 : 5, tagging: voiced ? 15 + said * 0.45 : 5,
+    return { boot: bootS(), queue: 0, game: 1, engine: myMoves * 0.42, voice: voiced ? 20 + said * 0.25 : 5, tagging: voiced ? 15 + said * 0.45 : 5,
              thinking: 3, report: 20 + myMoves * 0.5, strike: 12, story: 8 };
   }
 
@@ -259,20 +265,22 @@
   function progress() {
     const p = plan(), list = stageList().map(([k]) => k);
     const total = list.reduce((a, k) => a + p[k], 0);
-    let before = 0, cur = s.state === 'queued' ? (s.cold_start ? 'boot' : 'game') : s.stage || 'game';
+    let before = 0, cur = s.state === 'queued' ? (s.cold_start ? 'boot' : list.includes('queue') ? 'queue' : 'game') : s.stage || 'game';
     if (!list.includes(cur)) cur = list[0];
     for (const k of list) { if (k === cur) break; before += p[k]; }
     let within = 0;
     if (cur === 'boot') within = Math.min(0.95, (Date.now() / 1000 - (s.queued_at || Date.now() / 1000)) / bootS());
+    // waiting behind other games: what is left is what the server says is ahead now (it shrinks as they finish)
+    if (cur === 'queue') within = 0;
     if (cur === 'engine' && s.engine && s.engine[1]) within = s.engine[0] / s.engine[1];
     // every other step moves with the clock, from when it began (the server says when; else when this page first saw it),
     // so the countdown keeps going instead of jumping back to the same number at each update
     if (cur !== stageSeen.k) stageSeen = { k: cur, t: Date.now() / 1000 };
     const began = s.state === 'running' && s.stage === cur && s.stage_at ? s.stage_at : stageSeen.t;
     const spent = Math.max(0, Date.now() / 1000 - began);
-    if (cur !== 'boot' && !(cur === 'engine' && s.engine && s.engine[1])) within = Math.min(0.95, spent / p[cur]);
+    if (cur !== 'boot' && cur !== 'queue' && !(cur === 'engine' && s.engine && s.engine[1])) within = Math.min(0.95, spent / p[cur]);
     const done = before + p[cur] * within;
-    return { cur, list, frac: Math.min(0.99, done / total), left: total - done, over: cur !== 'boot' && spent > p[cur] * 1.25 };
+    return { cur, list, frac: Math.min(0.99, done / total), left: total - done, over: cur !== 'boot' && cur !== 'queue' && spent > p[cur] * 1.25 };
   }
 
   function renderStages(cur, list) {
@@ -304,7 +312,7 @@
 
   function renderCurve() {
     // Each scored move at its place in the game (book moves have no score: they leave a gap at the start).
-    const all = s.moves || [], moves = all.map((m, i) => ({ ...m, i })).filter((m) => m.wp !== null && m.wp !== undefined);
+    const all = Array.isArray(s.moves) ? s.moves : [], moves = all.map((m, i) => ({ ...m, i })).filter((m) => m.wp !== null && m.wp !== undefined);
     if (moves.length < 2) return;
     const W = 600, H = 220, L = 34, R = 12, T = 12, B = 22;
     const total = Math.max(all.length, s.engine && s.engine[1] > 1 ? Math.ceil(s.engine[1] / 2) : all.length);
@@ -323,7 +331,9 @@
 
   // The pop-up cards: what each stage has turned up, then tips while there's nothing new.
   function findings() {
-    const f = s.facts || {}, d = s.found || {}, moves = (s.moves || []).filter((m) => m.wp != null);
+    const f = s.facts || {}, d = s.found || {}, moves = (Array.isArray(s.moves) ? s.moves : []).filter((m) => m.wp != null);
+    const plies = d.plies || (s.size || {}).plies;
+    if (plies) card('length', '', `<small>Your game</small><b>${Math.ceil(plies / 2)}</b> moves each. Stockfish looks at every one of yours.`);
     if (f.opening) card('opening', '', `<small>The opening</small>${esc(f.opening)}`);
     if (d.arrows) card('arrows', '', `<small>Your arrows</small>You drew <b>${d.arrows}</b> arrows. Every one gets checked against Stockfish's own candidates.`);
     if (d.audio_chunks) card('audio', '', `<small>Your voice</small>About <b>${Math.max(1, Math.round(d.audio_chunks * 5 / 60))} min</b> of you thinking out loud, recorded.`);
@@ -343,6 +353,33 @@
       + (n.quote ? `<q>${esc(n.quote)}</q>${n.move ? `<small>you, around ${esc(n.move)}</small>` : ''}` : '')));
     if (d.mentions) card('mentions', '', `<small>Moves you talked about</small><b>${d.mentions}</b> moves and squares picked out of what you said.`);
     if (d.moves_with_thoughts) card('mwt', '', `<small>Your thinking</small><b>${d.moves_with_thoughts}</b> of your moves had a thought behind them (an arrow or words).`);
+    // Before the voice is read (the long part): what the engine pass and the arrows alone already show.
+    const past = s.stage && s.stage !== 'game' && s.stage !== 'engine';
+    if (past && moves.length >= 6 && !d.stats) {
+      const ok = moves.filter((m) => (m.loss || 0) < 0.02).length;
+      card('acc', '', `<small>How you played</small><b>${ok}</b> of your ${moves.length} moves kept your win chance within 2 points.`);
+      const timed = moves.filter((m) => m.spent != null), total = timed.reduce((a, m) => a + m.spent, 0);
+      if (timed.length >= 6 && total >= 60) {
+        const half = timed.slice(0, Math.ceil(timed.length / 2)).reduce((a, m) => a + m.spent, 0);
+        card('clock', '', `<small>Your clock</small>You spent <b>${mm(Math.round(total))}</b> on your moves, <b>${Math.round(100 * half / total)}%</b> of it in the first half of the game.`);
+      }
+    }
+    const e = d.early;
+    if (e && e.decisions >= 3) {
+      card('e-dec', '', `<small>From your arrows</small>You drew candidate moves on <b>${e.decisions}</b> of your ${e.moves} moves. Your words are being read now.`);
+      card('e-best', '', `<small>From your arrows</small>The engine's best move was among your arrows on <b>${e.drew_best}</b> of those ${e.decisions}.`);
+      if (e.their) card('e-their', '', `<small>From your arrows</small>You drew your opponent's idea on <b>${e.their}</b> move${e.their === 1 ? '' : 's'}.`);
+      if (e.busiest && e.busiest.arrows >= 4) card('e-busy', '', `<small>Where you looked hardest</small><b>${e.busiest.arrows}</b> arrows on ${esc(e.busiest.move)}.`);
+      if (e.dropped) card('e-drop', '', `<small>A moment for your story</small>On ${esc(e.dropped.move)} you drew <b>${esc(e.dropped.best)}</b>, the engine's best move, and played another. It cost ${pts(e.dropped.loss)}.`);
+    }
+    const st = d.stats;
+    if (st && st.moves) card('acc', '', `<small>How you played</small><b>${st.accurate}</b> of your ${st.moves} moves kept your win chance within 2 points.`);
+    if (st && st.decisions >= 5) {
+      card('best', '', `<small>Your candidates</small>The engine's best move was among the moves you recorded on <b>${st.best_found}</b> of ${st.decisions} decisions.`);
+      card('their', '', `<small>What you looked at first</small>You recorded your opponent's idea before your own on <b>${st.their_first}</b> of ${st.decisions} decisions.`);
+      if (st.wide) card('wide', '', `<small>How wide you looked</small>You recorded three or more candidate moves on <b>${st.wide}</b> of ${st.decisions} decisions.`);
+    }
+    if (d.strike) card('strike', '', `<small>Who struck first</small>${esc(d.strike)}`);
     if (d.costly !== undefined) card('costly', '', d.costly ? `<small>For your story</small><b>${d.costly}</b> costly move${d.costly === 1 ? '' : 's'} to unpack.` : `<small>For your story</small>No costly moves at all. Nice.`);
   }
   const TIPS = [
@@ -374,7 +411,8 @@
     $('bar').style.width = `${(p.frac * 100).toFixed(1)}%`;
     const text = (STAGES.find(([k]) => k === p.cur) || [, ''])[1];
     $('now').textContent = p.cur === 'engine' && s.engine && s.engine[1] > 1 ? `${text} · ply ${s.engine[0]} of ${s.engine[1]}` : text;
-    etaLeft = etaLeft === null ? p.left : Math.min(etaLeft + 15, Math.max(p.left, 5));  // never jumps up much overNow = !!p.over;
+    etaLeft = etaLeft === null ? p.left : Math.min(etaLeft + 15, Math.max(p.left, 5));  // never jumps up much
+    overNow = !!p.over;
     renderCurve();
     findings();
   }

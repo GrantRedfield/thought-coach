@@ -182,7 +182,7 @@ def test_delete_account_removes_everything_for_that_player(api):
     assert api.handler(event("POST", "/api/account/delete"), None)["statusCode"] == 401
     r = api.handler(event("POST", "/api/account/delete", cookies=[cookie]), None)
     assert r["statusCode"] == 200
-    left = {k for _, k in api.fake_s3.objects}
+    left = {k for _, k in api.fake_s3.objects if k != "timings/model.json"}  # the fitted time estimate holds no player's data
     assert left == {"u/someone/index.html"}
 
 
@@ -199,7 +199,7 @@ def test_queued_status_has_game_facts_and_shows_as_active(api):
     assert json.loads(r["body"])["live_url"] == "/live?u=lucidchess&g=AbCd1234"
     status = json.loads(api.fake_s3.objects[("site", "status/lucidchess/AbCd1234.json")])
     assert status["facts"]["opp"] == "someone" and status["facts"]["color"] == "white" and status["facts"]["rating_diff"] == "-6"
-    assert status["cold_start"] is True and status["boot_s"] == 160
+    assert status["cold_start"] is True and status["boot_s"] == 185
     mine = [f"tc_session={api.make_session('lucidchess')}"]
     active = json.loads(api.handler(event("GET", "/api/u/lucidchess/active", cookies=mine), None)["body"])["active"]
     assert active[0]["game_id"] == "AbCd1234" and active[0]["facts"]["opening"] == "English Opening"
@@ -255,6 +255,23 @@ def test_admin_is_for_the_owner_only(api, monkeypatch):
     owner = "tc_session=" + api.make_session("lucidchess")
     r = api.handler(event("GET", "/api/admin", cookies=[owner]), None)
     assert r["statusCode"] == 200 and "AbCd1234" in r["body"] and "boom" in r["body"] and "LucidChess" in r["body"]
+    assert "Needs attention" in r["body"] and "sent a game and have no finished review" in r["body"] and "Why reviews failed" in r["body"]
+    assert "Got a review back" in r["body"] and "What gets recorded" in r["body"]
+    # the owner names another admin: that player can read the page, can't change who is an admin, and can be removed again
+    api.fake_s3.put_object(Bucket="site", Key="status/lucidchess/WxYz5678.json",
+                           Body=json.dumps({"state": "queued", "queued_at": __import__("time").time() - 90}).encode())
+    r = api.handler(event("GET", "/api/admin", cookies=[owner]), None)
+    assert "WxYz5678" in r["body"] and "waiting" in r["body"] and "Add admin" in r["body"]
+    assert api.handler(event("POST", "/api/admin/admins", {"add": "Someone"}, cookies=[stranger]), None)["statusCode"] == 404
+    assert json.loads(api.handler(event("POST", "/api/admin/admins", {"add": "Someone"}, cookies=[owner]), None)["body"]) == {"admins": ["someone"]}
+    api.get_or_create_user("someone", "Someone")
+    r = api.handler(event("GET", "/api/admin", cookies=[stranger]), None)
+    assert r["statusCode"] == 200 and "Add admin" not in r["body"]
+    assert json.loads(api.handler(event("GET", "/api/me", cookies=[stranger]), None)["body"])["admin"] is True
+    assert api.handler(event("POST", "/api/admin/admins", {"add": "other"}, cookies=[stranger]), None)["statusCode"] == 404
+    assert api.handler(event("POST", "/api/admin/admins", {"add": "not a name!"}, cookies=[owner]), None)["statusCode"] == 400
+    assert json.loads(api.handler(event("POST", "/api/admin/admins", {"remove": "someone"}, cookies=[owner]), None)["body"]) == {"admins": []}
+    assert api.handler(event("GET", "/api/admin", cookies=[stranger]), None)["statusCode"] == 404
 
 
 def test_titled_players_count_as_masters_unless_they_opt_out(api):
@@ -549,3 +566,123 @@ def test_a_waiting_player_is_told_the_queue_and_when_it_is_long_what_would_short
 def test_extra_review_servers_start_sooner_and_go_higher():
     from thoughtcoach import worker
     assert [worker.burst_wanted(n) for n in (1, 2, 3, 4, 10, 18, 100)] == [0, 0, 1, 1, 4, 8, 8]
+
+
+def test_visitors_are_counted_once_a_day_without_keeping_who(api):
+    def visit(ip, ua="Firefox"):
+        e = {**event("POST", "/api/event"), "body": "home"}
+        e["headers"] = {"X-Forwarded-For": f"{ip}, 10.0.0.1", "User-Agent": ua}
+        assert api.handler(e, None)["statusCode"] == 204
+    visit("203.0.113.5"); visit("203.0.113.5"); visit("203.0.113.9"); visit("203.0.113.5", "Safari")
+    [(_, key)] = [k for k in api.fake_s3.objects if k[1].startswith("visitors/")]
+    stored = api.fake_s3.objects[("data", key)]
+    v = json.loads(stored)
+    assert v["n"] == 3 and len(v["seen"]) == 3 and b"203.0.113" not in (stored if isinstance(stored, bytes) else stored.encode())
+    assert list(api.visitors(2).values()) == [3]
+    # no address, no count (and the page count still works)
+    assert api.handler({**event("POST", "/api/event"), "body": "home"}, None)["statusCode"] == 204
+    assert json.loads(api.fake_s3.objects[("data", key)])["n"] == 3
+
+
+def test_signed_in_page_use_is_counted_by_kind_and_can_be_switched_off(api):
+    api.get_or_create_user("pat", "Pat")
+    c = ["tc_session=" + api.make_session("pat")]
+    view = lambda page, cookies=c: api.handler(event("POST", "/api/view", {"page": page}, cookies=cookies), None)["statusCode"]  # noqa: E731
+    assert view("progress/skills") == 204 and view("progress/skills") == 204 and view("story") == 204
+    assert view("games/AbCd1234") == 400 and view("../etc") == 400 and view("nonsense") == 400
+    assert view("home", cookies=[]) == 204                       # signed out: nothing kept
+    [(_, key)] = [k for k in api.fake_s3.objects if k[1].startswith("activity/")]
+    assert key.startswith("activity/pat/") and json.loads(api.fake_s3.objects[("data", key)])["views"] == {"progress/skills": 2, "story": 1}
+    assert list(api.activity(2)) == ["pat"]
+    assert json.loads(api.handler(event("GET", "/api/me", cookies=c), None)["body"])["usage"] is True
+    r = api.handler(event("POST", "/api/usage", {"on": False}, cookies=c), None)
+    assert json.loads(r["body"]) == {"usage": False}
+    assert not [k for k in api.fake_s3.objects if k[1].startswith("activity/")]   # off deletes what was counted
+    assert view("home") == 204 and not [k for k in api.fake_s3.objects if k[1].startswith("activity/")]
+    assert api.handler(event("POST", "/api/usage", {"on": "no"}, cookies=c), None)["statusCode"] == 400
+    assert api.handler(event("POST", "/api/usage", {"on": True}), None)["statusCode"] == 401
+
+
+def test_the_time_estimate_is_fitted_from_real_reviews_and_sized_from_the_upload(api):
+    m = api.fit_eta([])
+    assert m["engine_k"] == api.ETA_DEFAULT["engine_k"] and m["n"] == 0            # nothing timed yet: the starting rates
+    rec = lambda **k: {"rereview": False, "voice": True, "plies": 100, "my_moves": 50, "arrows": 200, "said": 100, "game_s": 1000,  # noqa: E731
+                       "total_s": 400, "wait_s": 70, "boot": "warm",
+                       "stage_s": {"game": 2, "engine": 200, "voice": 102, "tagging": 110, "report": 43, "strike": 11.3, "story": 6}, **k}
+    m = api.fit_eta([rec(), rec(), rec(), {**rec(), "rereview": True, "stage_s": {"engine": 0.0, "report": 43, "strike": 11.3}}])
+    assert m["engine_k"] == 2.0 and m["voice_k"] == 0.1 and m["tag_k"] == 1.0 and m["strike_k"] == 0.2
+    assert m["report_m"] == api.ETA_DEFAULT["report_m"]                                # too few games to fit the comparison step
+    varied = [rec(my_moves=a, said=b, stage_s={"report": 5 + 0.5 * a + 0.25 * b}) for a, b in
+              ((20, 0), (30, 100), (40, 50), (50, 300), (60, 10), (25, 200), (35, 150), (45, 80), (55, 20))]
+    v = api.fit_eta(varied)
+    assert abs(v["report0"] - 5) < 0.01 and abs(v["report_m"] - 0.5) < 0.001 and abs(v["report_s"] - 0.25) < 0.001
+    assert m["boot_warm"] == 70 and m["review_s"] == 400 and m["fresh"] == 3 and m["n"] == 4   # a re-review's skipped steps aren't measurements
+    wild = api.fit_eta([rec(stage_s={"engine": 99999})] * 3)
+    assert wild["engine_k"] == api.ETA_RANGE["engine_k"][1]                         # one broken server can't make it absurd
+    size = api.upload_size({"events": [{"type": "position", "positions_seen": 1, "t": 1000}, {"type": "shape_add", "t": 5000},
+                                       {"type": "game_end", "positions_seen": 61, "t": 601000}], "audio": [{"x": 1}]})
+    assert size == {"arrows": 1, "voice": True, "plies": 60, "game_s": 600}
+    p = api.review_plan({"size": size, "boot_s": 60, "found": {}}, m)
+    assert p["boot"] == 60 and p["engine"] == 60 * 2.0 and p["voice"] == m["voice0"] + 600 * 0.1 and p["report"] == round(m["report0"] + 30 * m["report_m"] + 600 * m["said_k"] * m["report_s"], 1)
+    quiet = api.review_plan({"size": {**size, "voice": False}, "found": {}}, m)
+    assert quiet["voice"] == 0 and quiet["tagging"] == 0 and quiet["boot"] == 0
+
+
+def test_a_finished_review_leaves_its_step_times_without_saying_whose():
+    from thoughtcoach import worker
+    st = {"user": "pat", "game_id": "AbCd1234", "queued_at": 100.0, "started_at": 160.0, "stage": "story", "stage_at": 395.0,
+          "stage_s": {"game": 2.0, "engine": 120.0}, "engine": [80, 80], "moves": [1] * 40, "found": {"arrows": 90, "said": 30},
+          "size": {"plies": 79, "game_s": 700, "voice": True}, "boot_kind": "warm", "est_s": 250, "rereview": False}
+    r = worker.timing_record(st, 400.0)
+    assert r["stage_s"] == {"game": 2.0, "engine": 120.0, "story": 5.0} and r["total_s"] == 240.0 and r["wait_s"] == 60.0
+    assert r["plies"] == 80 and r["my_moves"] == 40 and r["arrows"] == 90 and r["boot"] == "warm" and r["est_s"] == 250
+    assert "pat" not in json.dumps(r) and "AbCd1234" not in json.dumps(r)
+    again = worker.timing_record({**st, "rereview": True}, 400.0)
+    assert again["wait_s"] is None and again["est_s"] is None
+
+
+def test_the_estimate_copes_with_a_status_that_holds_a_count_of_moves(api):
+    from thoughtcoach import worker
+    st = {"stage": "report", "moves": 74, "engine": [74, 74], "found": {"arrows": 67, "said": 80}, "stage_s": {}, "started_at": 0, "stage_at": 90}
+    assert worker.timing_record(st, 100.0)["my_moves"] == 37
+    assert api.review_plan(st, api.ETA_DEFAULT)["strike"] == round(1.3 + 37 * 0.13, 1)
+
+
+def test_the_live_status_keeps_its_list_of_moves_when_the_game_reports_its_length():
+    """The first step reports how many plies the game has; that must not replace the list the curve is drawn from."""
+    from thoughtcoach import worker
+
+    class S3:
+        def get_object(self, **kw):
+            raise KeyError
+        def put_object(self, **kw):
+            self.last = json.loads(kw["Body"])
+    s3 = S3()
+    live = worker.Live(s3, "site", "pat", "AbCd1234")
+    live.update("game", {"moves": 74, "arrows": 12})
+    live.update("engine", {"done": 1, "total": 74, "move": {"ply": 1, "wp": 0.5}})
+    live.update("engine", {"done": 2, "total": 74, "move": {"ply": 3, "wp": 0.52}})
+    assert [m["ply"] for m in live.status["moves"]] == [1, 3] and live.status["found"]["plies"] == 74 and live.status["engine"] == [2, 74]
+    assert worker.timing_record(live.status, live.status["stage_at"] + 5)["plies"] == 74
+
+
+def test_a_waiting_game_is_told_about_the_games_ahead_of_it(api, monkeypatch):
+    class Q:
+        def get_queue_attributes(self, **kw):
+            return {"Attributes": {"ApproximateNumberOfMessages": "5", "ApproximateNumberOfMessagesNotVisible": "3"}}
+    monkeypatch.setattr(api, "sqs", Q())
+    api._queue_cache["at"] = 0
+    # 8 games in all -> 4 servers; 4 ahead in the queue and 3 under way (half done on average): 5.5 reviews between 4 servers
+    assert api.queue_wait({"review_s": 200.0}, now=1000.0) == round(5.5 * 200 / 4, 1)
+
+
+def test_a_players_own_talk_rate_sizes_the_voice_steps(api):
+    assert api.talk_rate("pat") is None
+    for i, (said, secs) in enumerate(((30, 600), (50, 1000), (10, 400))):
+        api.fake_s3.put_object(Bucket="site", Key=f"status/pat/Game000{i}.json",
+                               Body=json.dumps({"state": "done", "found": {"said": said}, "size": {"game_s": secs}}).encode())
+    assert api.talk_rate("pat") == round(90 / 2000, 4)
+    m = dict(api.ETA_DEFAULT)
+    quiet = api.review_plan({"size": {"plies": 60, "game_s": 1000, "voice": True, "said_k": 0.045}, "found": {}}, m)
+    usual = api.review_plan({"size": {"plies": 60, "game_s": 1000, "voice": True}, "found": {}}, m)
+    assert quiet["tagging"] == round(m["tag0"] + 45 * m["tag_k"], 1) and quiet["tagging"] < usual["tagging"]

@@ -126,7 +126,7 @@ def _chip(ev: str) -> str:
 
 
 def _card(kind: str, title: str, ev: str, body: str, reading: str = "", ask: str = "") -> str:
-    return (f"<article class='mg-c'><p class='mg-k'>{kind}{_chip(ev)}</p><h3>{_e(title)}</h3>{body}"
+    return (f"<article class='mg-c{' mg-tall' if kind == 'Recovery' else ''}'><p class='mg-k'>{kind}{_chip(ev)}</p><h3>{_e(title)}</h3>{body}"
             + (f"<p class='mg-r'><b>Possible reading.</b> {_e(reading)}</p>" if reading else "")
             + (f"<p class='mg-q'>{_e(ask)}</p>" if ask else "") + "</article>")
 
@@ -217,27 +217,29 @@ def section(games: list[dict]) -> str:
         if ms:
             per[g["id"]] = {"n": len(ms), "c": sum(bool(m.get("mistake")) for m in ms)}
     data = json.dumps({"games": per, "routine": ROUTINE}, separators=(",", ":")).replace("</", "<\\/")
-    return ("<section class='tp-sec mg' id='mental-game'><p class='tp-sub'>What your games show about attention, commitment and "
-            "recovery. These are observations with a possible reading, never a score or a label, and each says how far it can "
-            "be trusted. Silence in a recording isn't read as anything.</p>"
+    return ("<section class='tp-sec mg' id='mental-game'>"
             f"<div class='mg-grid'>{_recovery_card(recovery(rs))}{_commit_card(commitment(rs))}{_attention_card(attention(rs))}"
-            f"{_adapt_card(adapt(rs))}</div>"
-            "<div class='mg-two'><article class='mg-c' id='mg-reflect'><p class='mg-k'>Reflection<span class='mg-ev'>Private to you</span></p>"
+            f"{_adapt_card(adapt(rs))}"
+            "<article class='mg-c' id='mg-reflect'><p class='mg-k'>Reflection<span class='mg-ev'>Private to you</span></p>"
             "<h3>How your games felt</h3><div class='mg-live'><p class='mg-b'>Before a story you can note how the game felt. "
             "Those notes appear here, and only for you.</p></div></article>"
             "<article class='mg-c' id='mg-routine'><p class='mg-k'>Reset routine<span class='mg-ev'>Optional</span></p>"
             "<h3>After a move goes wrong</h3><p class='mg-b'>A short routine of your own to practice in training and carry into "
             "games yourself. Thought Coach never shows it, or anything else, while you play.</p><div class='mg-rt'></div></article></div>"
             f"<script type='application/json' id='mg-data'>{data}</script><script>{JS}</script>"
-            f"<p class='mg-src'>Definitions, version {VERSION}: a costly move loses 5% win chance or more; \"after a costly move\" "
+            f"<p class='mg-src'>Each card is an observation with a possible reading, never a score or a label, and its badge says "
+            f"how far it can be trusted. Silence in a recording isn't read as anything. Definitions, version {VERSION}: a costly move loses 5% win chance or more; \"after a costly move\" "
             f"starts at one losing {SLIP:.0%} or more; time trouble is left out except where it is the subject. Differences are "
             "checked by resampling whole games. A link between two things here is not a cause.</p></section>")
 
 
 CSS = """
-.mg-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap:14px; }
-.mg-two { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap:14px; margin-top:14px; }
-.mg-c { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px 20px; display:grid; gap:8px; align-content:start; }
+/* One grid, every cell filled: the long card (recovery) runs down the side, the others sit beside it in rows of equal height. */
+.mg-grid { display:grid; grid-template-columns:1fr; gap:14px; }
+@media (min-width:860px) { .mg-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); } .mg-tall { grid-row:span 2; } #mg-reflect { grid-column:1 / -1; order:2; } }
+@media (min-width:1500px) { #mg-reflect { order:0; } }
+@media (min-width:1500px) { .mg-grid { grid-template-columns:minmax(0, 1.3fr) repeat(3, minmax(0, 1fr)); } #mg-reflect { grid-column:span 2; } }
+.mg-c { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 18px; display:grid; gap:8px; align-content:start; min-width:0; }
 .mg-c h3 { margin:0; font-size:19px; line-height:1.25; } .mg-c p { margin:0; }
 .mg-k { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; font-size:12.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); }
 .mg-ev { padding:3px 10px; border-radius:999px; border:1px solid var(--line); font-size:12px; letter-spacing:0; text-transform:none; color:var(--fg2); white-space:nowrap; }
@@ -246,10 +248,10 @@ CSS = """
 .mg-r { font-size:14px; color:var(--fg2); padding:10px 12px; border-radius:10px; border:1px solid var(--line); } .mg-r b { color:var(--fg); }
 .mg-q { font-size:15px; font-style:italic; color:var(--fg); }
 .mg-steps { list-style:none; margin:2px 0; padding:0; display:grid; gap:4px; }
-.mg-steps li { display:grid; grid-template-columns:1fr auto 84px; gap:10px; align-items:baseline; font-size:14.5px; color:var(--fg2); padding:5px 0; border-bottom:1px solid var(--line); }
+.mg-steps li { display:grid; grid-template-columns:1fr auto 84px; gap:10px; align-items:baseline; font-size:14.5px; color:var(--fg2); padding:3px 0; border-bottom:1px solid var(--line); }
 .mg-steps li b { color:var(--fg); font-variant-numeric:tabular-nums; } .mg-steps li small { color:var(--muted); text-align:right; } .mg-steps .base { border-bottom:0; color:var(--muted); }
 .mg-src { margin:12px 0 0; font-size:13px; color:var(--muted); max-width:100ch; }
-.mg-list { list-style:none; margin:0; padding:0; display:grid; gap:8px; max-height:360px; overflow:auto; }
+.mg-list { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap:8px; max-height:230px; overflow:auto; }
 .mg-list li { padding:10px 12px; border-radius:10px; border:1px solid var(--line); font-size:14.5px; color:var(--fg2); display:grid; gap:4px; }
 .mg-list .f { display:flex; flex-wrap:wrap; gap:6px; } .mg-list .f span { padding:2px 9px; border-radius:999px; background:color-mix(in srgb, var(--fg) 10%, transparent); font-size:12.5px; color:var(--fg); }
 .mg-list .a { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:13px; } .mg-list .a a, .mg-list .a button, .mg-rt button.lk { color:var(--fg2); background:none; border:0; padding:0; font:inherit; font-size:13px; text-decoration:underline; cursor:pointer; min-height:28px; }
