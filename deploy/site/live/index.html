@@ -79,8 +79,51 @@
   ol.fi-tour b { color:var(--fg); margin-right:6px; }
   .err { display:none; } body.error .err { display:block; } body.error .progress-only { display:none; }
   @media (max-width:820px) { .top, .mid { grid-template-columns:1fr; } }
+  @media (min-width:980px) and (max-height:890px) { body:not(.done):not(.error) .feed { display:none; } body:not(.done):not(.error) .rfl .mk:not(.pk) { grid-template-columns:minmax(0, clamp(230px, calc(100vh - 470px), 420px)) minmax(0, 1fr); } }   /* a short screen: the newest finding and the chart are enough */
+  /* While the review runs, on a screen wide enough: the countdown is a strip across the top, the questions (with the
+     board) take the left, and everything found so far stacks on the right. Nothing needs scrolling to. */
+  @media (min-width:980px) {
+    body:not(.done):not(.error) main { max-width:1360px; padding-top:8px; padding-bottom:8px; }
+    body:not(.done):not(.error) .top-nav { margin-bottom:2px !important; }
+    body:not(.done):not(.error) .wait { display:grid; grid-template-columns:minmax(0, 1.5fr) minmax(0, 1fr); gap:12px 14px; align-items:start;
+      grid-template-areas:"hero hero" "rfl spot" "rfl curve" "rfl feed"; grid-template-rows:auto auto auto 1fr; }
+    body:not(.done):not(.error) .top, body:not(.done):not(.error) .mid { display:contents; }
+    body:not(.done):not(.error) .hero { grid-area:hero; display:grid; grid-template-columns:auto minmax(0, 1fr); align-items:center; column-gap:32px; padding:12px 22px; }
+    body:not(.done):not(.error) .hero .eyebrow { margin:0; } body:not(.done):not(.error) .hero h1 { font-size:24px; margin:0; }
+    body:not(.done):not(.error) .hero .sub { margin:0; font-size:14px; } body:not(.done):not(.error) .hero .sub:empty { display:none; }
+    body:not(.done):not(.error) .hero .progress-only { grid-column:2; grid-row:1 / span 3; display:grid; grid-template-columns:auto minmax(0, 1fr); align-items:center; gap:4px 18px; }
+    body:not(.done):not(.error) .eta { margin:0; } body:not(.done):not(.error) .eta b { font-size:32px; }
+    body:not(.done):not(.error) .now { grid-column:1 / -1; margin:0; font-size:14.5px; } body:not(.done):not(.error) #maint, body:not(.done):not(.error) #queue-note { grid-column:1 / -1; }
+    body:not(.done):not(.error) .rfl { grid-area:rfl; margin-top:0; } body:not(.done):not(.error) .spotp { grid-area:spot; padding:14px 18px; }
+    body:not(.done):not(.error) .curve { grid-area:curve; padding:14px 18px; } body:not(.done):not(.error) .feed { grid-area:feed; padding:14px 18px; }
+    body:not(.done):not(.error) .spot { min-height:0; padding:12px 14px; font-size:17px; } body:not(.done):not(.error) .steps > summary { min-height:28px; }
+    body:not(.done):not(.error) svg.wp { max-height:135px; } body:not(.done):not(.error) .curve .empty { padding:18px 0; }
+    body:not(.done):not(.error) .feed .cards { max-height:clamp(84px, calc(100vh - 850px), 600px); overflow:auto; }
+    body:not(.done):not(.error) .curve h2, body:not(.done):not(.error) .feed h2 { margin-bottom:6px; } body:not(.done):not(.error) .spotp { gap:6px; }
+    body:not(.done):not(.error) .spotp .eyebrow { margin:0; }
+    body:not(.done):not(.error) .rfl .mk .chips button { min-height:36px; padding:5px 12px; font-size:14px; } body:not(.done):not(.error) .rfl .mk textarea { min-height:52px; }
+    body:not(.done):not(.error) .rfl { padding:14px 22px; } body:not(.done):not(.error) .rfl .mk { margin-bottom:6px; }
+    body:not(.done):not(.error) .rfl .mk.pk { grid-template-columns:minmax(0, clamp(240px, calc(100vh - 560px), 340px)) minmax(0, 1fr); }
+    body:not(.done):not(.error) .rfl .mk:not(.pk) { grid-template-columns:minmax(0, clamp(250px, calc(100vh - 490px), 420px)) minmax(0, 1fr); }
+  }
   /* while you wait: how the game felt (optional, private) */
   .rfl { margin-top:18px; padding:18px 24px; } .rfl[hidden] { display:none; }
+  .rfl .rk { margin:0; font-size:12.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); display:flex; align-items:center; gap:10px; }
+  .rfl .dots { display:inline-flex; gap:5px; } .rfl .dots i { width:22px; height:5px; border-radius:3px; background:var(--line2, #505050); }
+  .rfl .dots i.on { background:var(--accent); } .rfl .dots i.done { background:var(--good, #51cf66); }
+  .rfl h2 { margin:8px 0 4px !important; font-size:clamp(20px, 2vw, 26px) !important; text-transform:none; letter-spacing:0; }
+  .rfl .rs { margin:0 0 12px !important; max-width:80ch; } .rfl .rh { margin:0 !important; }
+  .rfl .rnav { display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px; margin-top:12px; }
+  .rfl .nx { min-height:44px; padding:8px 22px; border-radius:12px; border:0; background:var(--c-action, #e8590c); color:#fff; font:inherit; font-weight:700; cursor:pointer; }
+  .rfl .rnav .pv { margin:0 0 0 auto; }
+  .spotp { display:flex; flex-direction:column; gap:10px; } .spot { font-size:clamp(17px, 1.5vw, 21px); line-height:1.35; padding:16px 18px; border-radius:14px; border:1px solid var(--line);
+    border-left:4px solid var(--accent); background:color-mix(in srgb, var(--accent) 7%, transparent); min-height:92px; }
+  .spot small { display:block; font-size:12.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); margin-bottom:4px; }
+  .spot q { display:block; margin-top:6px; font-style:italic; } .spot .empty { margin:0; color:var(--fg2); font-size:15.5px; }
+  .spot.in { animation:spotin .45s ease both; } @keyframes spotin { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+  @media (prefers-reduced-motion: reduce) { .spot.in { animation:none; } }
+  .steps { margin-top:auto; } .steps > summary { cursor:pointer; font-size:14.5px; color:var(--fg2); min-height:40px; display:flex; align-items:center; }
+  .steps .stages { margin-top:6px; }
   .rfl .rh { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 14px; margin:0 0 10px; } .rfl h2 { margin:0; font-size:20px; }
   .rfl .rs { margin:0; font-size:14.5px; color:var(--fg2); } .rfl .st { margin-left:auto; font-size:13px; color:var(--good); font-weight:700; min-height:1em; }
   .rfl .chips { display:flex; flex-wrap:wrap; gap:8px; }
@@ -92,6 +135,25 @@
   .rfl textarea { display:block; width:100%; box-sizing:border-box; min-height:70px; margin-top:8px; border-radius:12px; border:1px solid var(--line2, #505050);
     background:var(--bg); color:inherit; font:inherit; font-size:15px; padding:10px 12px; resize:vertical; }
   .rfl .pv { margin:8px 0 0; font-size:12.5px; color:var(--muted); } .rfl .pv a { color:inherit; }
+  .rfl .mk { display:grid; grid-template-columns:minmax(0, 300px) minmax(0, 1fr); gap:16px 22px; align-items:start; margin-bottom:12px; }
+  .rfl .bd { display:grid; grid-template-columns:repeat(8, 1fr); grid-template-rows:repeat(8, 1fr); aspect-ratio:1; border-radius:8px; overflow:hidden; border:1px solid var(--line2, #505050); container-type:inline-size; }
+  .rfl .bd i { min-height:0; overflow:hidden; display:flex; align-items:center; justify-content:center; font-style:normal; background:#b58863; } .rfl .bd i.l { background:#f0d9b5; }
+  .rfl .bd i.hl { box-shadow:inset 0 0 0 100px rgba(255, 196, 0, .42); }
+  .rfl .bd b { font-weight:400; font-size:10.5cqw; line-height:1; font-family:"Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif; }
+  .rfl .bd b.w { color:#fff; text-shadow:0 0 1.5px #000, 0 0 1.5px #000, 0 1px 1px #000; } .rfl .bd b.k { color:#111; text-shadow:0 0 1px rgba(255,255,255,.55); }
+  .rfl .mv { margin:0 0 10px; font-size:22px; } .rfl .mv span { font-size:14px; color:var(--fg2); margin-left:8px; }
+  .rfl .scr { display:flex; align-items:center; gap:8px; margin-bottom:14px; } .rfl .scr input { flex:1; min-width:0; accent-color:var(--accent); height:40px; }
+  .rfl .scr button { min-width:44px; min-height:44px; border-radius:12px; border:1px solid var(--line2, #505050); background:none; color:inherit; font:inherit; font-size:16px; cursor:pointer; }
+  .rfl .pick { min-height:48px; padding:8px 20px; border-radius:12px; border:1px solid var(--accent); background:color-mix(in srgb, var(--accent) 20%, transparent); color:inherit; font:inherit;
+    font-weight:700; cursor:pointer; } .rfl .pick:disabled { opacity:.45; cursor:default; }
+  .rfl .hint { margin:10px 0 0; font-size:13px; color:var(--muted); }
+  .rfl .vd { margin:0 0 12px; padding:10px 14px; border-radius:12px; border-left:3px solid var(--glow); background:color-mix(in srgb, var(--fg) 4%, transparent); font-size:15px; }
+  .rfl .vd small { display:block; color:var(--muted); font-size:11.5px; text-transform:uppercase; letter-spacing:.06em; margin-bottom:2px; }
+  @media (max-width:640px) { .rfl .mk { grid-template-columns:1fr; } .rfl .bd { max-width:340px; } }
+  .veil #spot, .veil #curve, .veil #cards, .veil #tip, .veil #curve-note, .veil #spot-n { display:none; }
+  .veil .curve::after, .veil .feed::after { content:"Shown once you mark your move, or skip the question."; display:block; color:var(--muted); font-size:14px; }
+  #veil-note { margin:0 0 10px; font-size:14px; color:var(--fg2); } #veil-note[hidden] { display:none; }
+  #veil-note button { background:none; border:0; padding:0; color:inherit; font:inherit; text-decoration:underline; cursor:pointer; min-height:32px; }
   .rfl :focus-visible { outline:2px solid var(--fg); outline-offset:2px; }
   @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
 </style>
@@ -103,6 +165,7 @@
     <a class="link" id="home" href="/" style="color:var(--fg2);text-decoration:none;display:inline-flex;align-items:center;min-height:40px">My dashboard</a>
   </nav>
 
+  <div class="wait">
   <div class="top">
     <section class="panel hero">
       <p class="eyebrow" id="eyebrow">Reviewing your game</p>
@@ -140,9 +203,11 @@
       </div>
       <div class="err"><p class="alert" id="err-text">The review didn't finish.</p></div>
     </section>
-    <section class="panel">
-      <p class="eyebrow">What's happening</p>
-      <ol class="stages" id="stages"></ol>
+    <section class="panel spotp">
+      <p class="eyebrow">Just found <span id="spot-n"></span></p>
+      <p id="veil-note" hidden>What Stockfish has found is hidden until you mark your move, so the pick is your own. <button type="button" id="veil-off">Show the findings now</button></p>
+      <div class="spot" id="spot" aria-live="polite"><p class="empty">The first findings from your game appear here in a few seconds.</p></div>
+      <details class="steps"><summary>What's happening:&nbsp;<span id="step-now">starting</span></summary><ol class="stages" id="stages"></ol></details>
     </section>
   </div>
 
@@ -159,53 +224,164 @@
       <div class="card tip" id="tip" hidden></div>
     </section>
   </div>
+  </div>
 </main>
+<script src="/live/san.js"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
   const q = new URLSearchParams(location.search), user = q.get('u'), gid = q.get('g');
-  // While you wait: how did the game feel? The same optional, private reflection the Game Story offers, asked here
-  // while the game is fresh. It saves as you go, and once answered here the story doesn't ask again.
+  // While you wait: three short questions, one at a time, each optional and private. The same reflection the Game Story
+  // offers, asked while the game is fresh and before the review can colour the answer: how the game felt; what was going
+  // on at the move the engine marks as the costliest (asked once the engine has found it); and what the player thinks
+  // decided the game. Answers save as they are given; once answered here the story doesn't ask again.
   if (/^[a-z0-9_-]{2,30}$/.test(user || '') && /^[A-Za-z0-9]{8}$/.test(gid || '')) fetch('/api/reflections', { credentials: 'same-origin' }).then(r => r.json()).then((d) => {
     if (!d.signed_in || d.id !== user) return;
-    const el = $('rfl'), had = (d.items || {})[gid] || { feelings: [], note: '' };
-    const FIRST = ['focused', 'confident', 'uncertain', 'rushed', 'overthinking', 'frustrated'], MORE = ['calm', 'distracted', 'tired', 'other'];
-    const LABEL = { focused: 'Focused', calm: 'Calm', confident: 'Confident', uncertain: 'Uncertain', rushed: 'Rushed',
-      overthinking: 'Overthinking', frustrated: 'Frustrated', distracted: 'Distracted', tired: 'Mentally tired', other: 'Other' };
-    const chip = (k) => `<button type="button" data-k="${k}" aria-pressed="${had.feelings.includes(k)}">${LABEL[k]}</button>`;
-    const moreOpen = MORE.some(k => had.feelings.includes(k));
-    el.innerHTML = `<div class="rh"><h2 id="rfl-h">While you wait: how did the game feel?</h2>
-      <p class="rs">Take a moment to notice your experience. There's no right or wrong answer.</p><span class="st" role="status"></span></div>
-      <div class="chips">${FIRST.map(chip).join('')}${MORE.map(k => chip(k).replace('<button', `<button class="more"${moreOpen ? '' : ' hidden'}`)).join('')}
-        ${moreOpen ? '' : '<button type="button" class="lk morebtn" style="border:0">More</button>'}</div>
-      <button type="button" class="lk addnote"${had.note ? ' hidden' : ''}>+ Add a personal reflection</button>
-      <textarea maxlength="1000" aria-label="Your reflection" placeholder="What did you notice during the game?"${had.note ? '' : ' hidden'}></textarea>
-      <p class="pv">Optional and private: only you see it, on your Thinking Profile. <a href="/privacy" target="_blank" rel="noopener">How it's kept</a></p>`;
-    const note = el.querySelector('textarea'), st = el.querySelector('.st'); note.value = had.note || '';
-    el.hidden = false;
-    let timer = 0, dirty = false;
-    const picked = () => [...el.querySelectorAll('.chips button[aria-pressed=true]')].map(b => b.dataset.k);
+    const el = $('rfl'), had = (d.items || {})[gid] || {};
+    const ans = { feelings: [...(had.feelings || [])], note: had.note || '', moment: had.moment || null, guess: had.guess || null };
+    const FEEL = { focused: 'Focused', confident: 'Confident', uncertain: 'Uncertain', rushed: 'Rushed', overthinking: 'Overthinking', frustrated: 'Frustrated',
+      calm: 'Calm', distracted: 'Distracted', tired: 'Mentally tired', other: 'Other' };
+    const WHY = { missed: "Didn't see their idea", misjudged: 'Saw it, judged it wrong', rushed: 'Moved too fast', clock: 'Low on time',
+      shaken: 'Still on an earlier move', plan: 'Fixed on my own plan', unsure: 'Not sure' };
+    const WHAT = { opening: 'The opening', tactic: 'A missed tactic', time: 'The clock', drift: 'A slow drift', endgame: 'The endgame',
+      opponent: 'My opponent played well', unsure: 'Not sure' };
+    const THEIR = { hung: 'Left something hanging', threat: 'Missed my threat', passive: 'Too passive', greedy: "Took what they shouldn't have", clock: 'Low on time', unsure: 'Not sure' };
+    const GLYPH = { k: '\u265A', q: '\u265B', r: '\u265C', b: '\u265D', n: '\u265E', p: '\u265F' };
+    let step = 0, timer = 0, dirty = false, waiting = false, sent = Object.keys(had).length > 0;
+    // The board comes first when the game's moves are to hand (it is the question that can only be asked before the
+    // engine's findings are seen); otherwise how the game felt, as before.
+    let ORDER = ['feel', 'moment', 'guess'];
+    const K = () => ORDER[step];
+    // The game on a board, before any engine verdict: the player marks the one move where they think they went wrong
+    // (or, if they don't think they did, where their opponent did). The moves come from lichess through our own server.
+    let line = null, at = 0;
+    let myColor = null;   // from lichess with the moves; else what the review's status says; else from the first move the engine reports
+    const black = () => { const m0 = Array.isArray(s.moves) ? s.moves[0] : null;
+      return (myColor || (s.facts || {}).color || (m0 && m0.ply ? (m0.ply % 2 ? 'white' : 'black') : 'white')) === 'black'; };
+    const mine = (p) => p.white !== black();
+    const lab = (p) => (p.ply ? `${p.n}${p.white ? '.' : '...'} ${p.san}` : 'The start');
+    const board = (p) => { const cells = []; for (const ch of p.placement.replace(/\//g, '')) { if (/\d/.test(ch)) { for (let i = 0; i < +ch; i++) cells.push(''); } else cells.push(ch); }
+      const order = [...Array(64).keys()]; if (black()) order.reverse();
+      const nm = (i) => 'abcdefgh'[i % 8] + (8 - (i >> 3));
+      return `<div class="bd" role="img" aria-label="${p.ply ? 'The position after ' + escq(lab(p)) : 'The starting position'}">` + order.map((i) => { const c = cells[i];
+        return `<i class="${((i >> 3) + i % 8) % 2 ? 'd' : 'l'}${p.from && (nm(i) === p.from || nm(i) === p.to) ? ' hl' : ''}">${c ? `<b class="${c === c.toUpperCase() ? 'w' : 'k'}">${GLYPH[c.toLowerCase()]}\uFE0E</b>` : ''}</i>`; }).join('') + '</div>'; };
+    const picked = () => !!(ans.moment && ans.moment.picked);
+    // Until the move is marked (or the question skipped), what the engine has found so far is kept out of sight. It
+    // comes back by itself after a minute and a quarter if the board hasn't been touched, and at any time on request.
+    let unveiled = false, touched = false;
+    const veiled = () => !!line && !unveiled && K() === 'moment' && marking() && !picked() && s.state !== 'done' && s.state !== 'error';
+    const veil = () => { const on = veiled(); document.body.classList.toggle('veil', on); $('veil-note').hidden = !on; };
+    $('veil-off').addEventListener('click', () => { unveiled = true; veil(); });
+    setTimeout(() => { if (!touched) { unveiled = true; veil(); } }, 75000);
+    const marking = () => !!line && (!ans.moment || ans.moment.picked || !(ans.moment.why.length || ans.moment.note));   // an answer given the older way stays as it is
+    // What Stockfish makes of the move the player marked, once it has got there. Nothing is shown before the pick.
+    const verdict = () => { const mo = ans.moment, ms = Array.isArray(s.moves) ? s.moves : [], done = enginePast();
+      if (mo.who === 'opp') { const prev = ms.find((m) => m.ply === mo.ply - 1), next = ms.find((m) => m.ply === mo.ply + 1);
+        if (prev && next && prev.wp != null && next.wp != null && next.loss != null) { const gain = next.wp + next.loss - prev.wp;
+          return gain >= 0.08 ? `Stockfish agrees that was a mistake: it handed you ${pts(gain)} of win chance.`
+            : `Stockfish sees little wrong with that move (${pts(Math.max(0, gain))} of win chance). Your review shows where the game turned.`; }
+        return done ? 'Stockfish has no clear verdict on that move here. Your review shows where the game turned.' : null; }
+      const m = ms.find((x) => x.ply === mo.ply), w = worst();
+      if (!m || m.loss == null) return done || (ms.length && ms[ms.length - 1].ply > mo.ply) ? 'Stockfish did not score that move (opening theory). Your review shows where the game turned.' : null;
+      if (!done) return `Stockfish has that move costing you ${pts(m.loss)} of win chance. Whether it was your costliest shows once every move is checked.`;
+      if (w && w.ply === mo.ply) return `Stockfish agrees: that was your costliest move (${pts(m.loss)} of win chance).`;
+      if (w) return `Stockfish has that move costing you ${pts(m.loss)} of win chance. It marks ${label(w)} as your costliest (${pts(w.loss)}).`;
+      return `Stockfish has that move costing you ${pts(m.loss)} of win chance. No move of yours cost much in this game.`; };
+    const vdHtml = () => { const v = verdict(); return v ? `<small>What Stockfish says</small>${escq(v)}` : "<small>What Stockfish says</small>Its view of this move appears here in a moment."; };
+    const showAt = () => { const p = line[at], q1 = (c) => el.querySelector(c); if (!q1('.bdw')) return;
+      q1('.bdw').innerHTML = board(p); q1('.mv').innerHTML = `<b>${escq(lab(p))}</b><span>${p.ply ? (mine(p) ? 'your move' : "your opponent's move") : ''}</span>`;
+      q1('.scr input').value = at; const b = q1('.pick'); b.disabled = !p.ply; b.textContent = !p.ply || mine(p) ? 'This is where I went wrong' : 'This is where my opponent went wrong'; };
+    Promise.race([fetch('/api/line?g=' + gid, { credentials: 'same-origin' }).then((r) => r.json()), new Promise((res) => setTimeout(() => res({}), 2500))]).then((d2) => { const l = window.tcLine ? window.tcLine(d2.moves) : [];
+      if (d2.color === 'white' || d2.color === 'black') myColor = d2.color;
+      if (l.length > 8) { line = l; at = l.length - 1; if (ans.moment && ans.moment.picked) at = Math.min(l.length - 1, ans.moment.ply); } }).catch(() => {}).then(() => { if (line) ORDER = ['moment', 'feel', 'guess']; draw(); });
+    const escq = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const worst = () => { const ms = (Array.isArray(s.moves) ? s.moves : []).filter((m) => (m.loss || 0) >= 0.08);
+      return ms.length ? ms.reduce((a, m) => (m.loss > a.loss ? m : a)) : null; };
+    const enginePast = () => s.state === 'done' || (s.state === 'running' && s.stage && !['game', 'engine'].includes(s.stage));
+    const chips = (map, on) => Object.keys(map).map((k) => `<button type="button" data-k="${k}" aria-pressed="${on.includes(k)}">${map[k]}</button>`).join('');
     const save = () => {
-      const feelings = picked(), text = note.value.trim();
-      if (!feelings.length && !text) { dirty = false; st.textContent = ''; return; }
-      st.textContent = 'Saving…';
+      const has = ans.feelings.length || ans.note || (ans.moment && (ans.moment.why.length || ans.moment.note || ans.moment.picked)) || (ans.guess && (ans.guess.what.length || ans.guess.note));
+      const stEl = el.querySelector('.st');
+      if (!has) { dirty = false; if (stEl) stEl.textContent = '';   // everything taken back (a pick undone, nothing else answered): what was saved goes too
+        if (sent) { sent = false; fetch('/api/reflection', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ game: gid, delete: true }) }).catch(() => {}); }
+        return; }
+      if (stEl) stEl.textContent = 'Saving…';
       fetch('/api/reflection', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ game: gid, feelings, note: text }) }).then((r) => {
+        body: JSON.stringify({ game: gid, feelings: ans.feelings, note: ans.note, moment: ans.moment, guess: ans.guess }) }).then((r) => {
           if (!r.ok) throw new Error(r.status);
-          dirty = false; st.textContent = 'Saved'; try { localStorage.setItem('tc-reflect-seen:' + gid, '1'); } catch (e) {}
-        }).catch(() => { st.textContent = "Couldn't save: it will try again when you change something."; });
+          dirty = false; sent = true; const e2 = el.querySelector('.st'); if (e2) e2.textContent = 'Saved'; try { localStorage.setItem('tc-reflect-seen:' + gid, '1'); } catch (e) {}
+        }).catch(() => { const e2 = el.querySelector('.st'); if (e2) e2.textContent = "Couldn't save: it will try again when you change something."; });
     };
     const later = (ms) => { dirty = true; clearTimeout(timer); timer = setTimeout(save, ms); };
+    const view = () => {
+      if (K() === 'feel') return { h: 'How did the game feel?', sub: "Tap whatever fits; there's no right or wrong answer. Over your next games, Thought Coach sets these answers beside your moves and your clock to look for patterns: whether you play differently when you feel rushed, frustrated or tired, and which of those is costing you most. Once there are enough games to trust it, your Thinking Profile shows what is worth working on.",
+        chips: chips(FEEL, ans.feelings), ph: 'What did you notice during the game?', val: ans.note, answered: ans.feelings.length || ans.note };
+      if (K() === 'moment' && marking()) {
+        if (!picked()) { const p = line[at];
+          return { h: 'Where do you think the game turned?', sub: "Before the engine tells you: step through your game and mark the one move where you think you went wrong. If you don't think you did, mark where your opponent went wrong.",
+            pre: `<div class="mk"><div class="bdw">${board(p)}</div><div><p class="mv"></p>
+              <div class="scr"><button type="button" data-go="-1" aria-label="Previous move">&#9664;</button><input type="range" min="0" max="${line.length - 1}" value="${at}" aria-label="Move through the game"><button type="button" data-go="1" aria-label="Next move">&#9654;</button></div>
+              <button type="button" class="pick"></button><p class="hint">Step with the arrows, the slider, or the left and right keys.</p></div></div>`, after: showAt }; }
+        const mo = ans.moment, p = line[Math.min(line.length - 1, mo.ply)], opp = mo.who === 'opp', seen = !!verdict();
+        const ph = opp ? 'Anything you noticed about their play there' : 'Anything you remember thinking or feeling there';
+        return { h: `${mo.move}: ${opp ? 'what went wrong for them?' : 'what was going on for you?'}`,
+          sub: opp ? 'Your pick for where your opponent went wrong. What do you think happened?' : 'Your pick for where you went wrong. What do you remember about that moment?',
+          pre: `<div class="mk pk"><div class="bdw">${board(p)}</div><div><p class="vd" aria-live="polite">${vdHtml()}</p><div class="chips">${chips(opp ? THEIR : WHY, mo.why)}</div><textarea maxlength="1000" aria-label="${escq(ph)}" placeholder="${escq(ph)}">${escq(mo.note || '')}</textarea>
+            ${seen ? '' : '<button type="button" class="lk repick">Pick a different move</button>'}</div></div>`, answered: true };
+      }
+      if (K() === 'moment') {
+        const m = (ans.moment && ans.moment.ply && (Array.isArray(s.moves) ? s.moves : []).find((x) => x.ply === ans.moment.ply)) || worst();
+        if (!m && !enginePast()) return { wait: true, h: 'One moment from your game', sub: 'Stockfish is still going through your moves. A question about the move that mattered most will appear here in a few seconds.' };
+        if (!m) return { none: true, h: 'No single move stood out', sub: 'Stockfish found no move of yours that cost much in this game, so there is nothing to ask about here.' };
+        if (!ans.moment || ans.moment.ply !== m.ply) ans.moment = { ply: m.ply, move: label(m), why: [], note: '' };
+        return { h: `${label(m)}: what was going on for you?`, sub: `Stockfish marks this as the move that cost you most (${pts(m.loss)}). Before you see why: what do you remember about that moment?`,
+          chips: chips(WHY, ans.moment.why), ph: 'Anything you remember thinking or feeling there', val: ans.moment.note, answered: ans.moment.why.length || ans.moment.note };
+      }
+      if (K() === 'guess') { if (!ans.guess) ans.guess = { what: [], note: '' };
+        return { h: 'Before you see the review: what decided this game?', sub: 'Your own read, in a tap or a sentence. Your story will show what the engine and your recorded thinking say.',
+          chips: chips(WHAT, ans.guess.what), ph: 'In your words', val: ans.guess.note, answered: ans.guess.what.length || ans.guess.note }; }
+      return { end: true, h: 'Thanks: that is everything', sub: 'Your answers are saved privately. They sit next to what the review finds, on your Thinking Profile, and nobody else sees them.' };
+    };
+    const draw = () => {
+      const v = view(); waiting = !!v.wait;
+      const dots = [0, 1, 2].map((i) => `<i class="${i < step ? 'done' : i === step ? 'on' : ''}"></i>`).join('');
+      el.innerHTML = `<div class="rh"><p class="rk">While you wait${step < 3 ? ` · question ${step + 1} of 3` : ''}<span class="dots" aria-hidden="true">${dots}</span></p><span class="st" role="status"></span></div>
+        <h2 id="rfl-h">${escq(v.h)}</h2><p class="rs">${escq(v.sub)}</p>`
+        + (v.pre || '') + (v.chips ? `<div class="chips">${v.chips}</div><textarea maxlength="1000" aria-label="${escq(v.ph)}" placeholder="${escq(v.ph)}">${escq(v.val || '')}</textarea>` : '')
+        + `<div class="rnav">${step > 0 ? '<button type="button" class="lk back">Back</button>' : ''}`
+        + (v.end ? '' : `<button type="button" class="nx">${v.wait ? 'Skip this one' : v.answered ? 'Next' : v.none ? 'Next' : 'Skip'}</button>`)
+        + `<span class="pv">Optional and private: only you see it. <a href="/privacy" target="_blank" rel="noopener">How it's kept</a></span></div>`;
+      el.hidden = false; if (v.after) v.after(); veil();
+    };
     el.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
-      if (b.classList.contains('morebtn')) { el.querySelectorAll('.chips .more').forEach(x => { x.hidden = false; }); b.remove(); return; }
-      if (b.classList.contains('addnote')) { b.hidden = true; note.hidden = false; note.focus(); return; }
-      if (b.dataset.k) { b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); later(500); }
+      if (b.classList.contains('nx')) { if (dirty) { clearTimeout(timer); save(); } step = Math.min(3, step + 1); draw(); return; }
+      if (b.classList.contains('back')) { if (dirty) { clearTimeout(timer); save(); } step = Math.max(0, step - 1); draw(); return; }
+      if (b.dataset.go) { touched = true; at = Math.max(0, Math.min(line.length - 1, at + +b.dataset.go)); showAt(); return; }
+      if (b.classList.contains('pick')) { const p = line[at]; if (!p.ply) return;
+        ans.moment = { ply: p.ply, move: lab(p), who: mine(p) ? 'me' : 'opp', picked: true, blind: veiled() || !(Array.isArray(s.moves) && s.moves.some((m) => m.wp != null)), why: [], note: '' }; later(300); draw(); return; }
+      if (b.classList.contains('repick')) { at = Math.min(line.length - 1, ans.moment.ply); ans.moment = null; later(300); draw(); return; }
+      if (b.dataset.k) {
+        const list = K() === 'feel' ? ans.feelings : K() === 'moment' ? ans.moment.why : ans.guess.what, k = b.dataset.k, i = list.indexOf(k);
+        if (i >= 0) list.splice(i, 1); else list.push(k);
+        b.setAttribute('aria-pressed', String(i < 0)); const nx = el.querySelector('.nx'); if (nx) nx.textContent = 'Next'; later(500);
+      }
     });
-    note.addEventListener('input', () => later(1200));
-    note.addEventListener('blur', () => { if (dirty) { clearTimeout(timer); save(); } });
-    // typing a note, or a change not saved yet: the story waits for you
-    window.tcReflecting = () => dirty || document.activeElement === note;
+    el.addEventListener('input', (e) => {
+      if (e.target.type === 'range') { touched = true; at = +e.target.value; showAt(); return; }
+      if (e.target.tagName !== 'TEXTAREA') return;
+      const text = e.target.value.slice(0, 1000);
+      if (K() === 'feel') ans.note = text.trim(); else if (K() === 'moment' && ans.moment) ans.moment.note = text.trim(); else if (K() === 'guess' && ans.guess) ans.guess.note = text.trim();
+      const nx = el.querySelector('.nx'); if (nx && text.trim()) nx.textContent = 'Next'; later(1200);
+    });
+    el.addEventListener('focusout', (e) => { if (e.target.tagName === 'TEXTAREA' && dirty) { clearTimeout(timer); save(); } });
+    // the question about the costliest move appears by itself once the engine has found it
+    window.tcRefresh = () => { veil(); if (waiting && (worst() || enginePast())) draw();
+      if (K() === 'moment' && line && picked()) { const vd = el.querySelector('.vd'), h = vdHtml(); if (vd && vd.innerHTML !== h) { vd.innerHTML = h; if (verdict()) { const rp = el.querySelector('.repick'); if (rp) rp.remove(); } } } };
+    document.addEventListener('keydown', (e) => { if (K() !== 'moment' || !line || picked() || !el.querySelector('.bdw') || /TEXTAREA|INPUT/.test((document.activeElement || {}).tagName || '')) return;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { at = Math.max(0, Math.min(line.length - 1, at + (e.key === 'ArrowLeft' ? -1 : 1))); showAt(); e.preventDefault(); } });
+    // typing, or a change not saved yet: the story waits for you
+    window.tcReflecting = () => dirty || (document.activeElement && document.activeElement.tagName === 'TEXTAREA' && el.contains(document.activeElement));
   }).catch(() => {});
   if (!/^[a-z0-9_-]{2,30}$/.test(user || '') || !/^[A-Za-z0-9]{8}$/.test(gid || '')) {
     $('title').textContent = 'No game to show'; $('sub').textContent = 'This link is missing its game.'; return;
@@ -235,6 +411,9 @@
     el.innerHTML = html;
     const box = $('cards');
     box.prepend(el);
+    // the newest finding is shown large at the top of the page, where it is seen without scrolling
+    const spot = $('spot'); if (spot) { spot.innerHTML = html; spot.className = `spot ${kind || ''} in`; void spot.offsetWidth; }
+    const sn = $('spot-n'); if (sn) sn.textContent = `· ${shown.size} so far`;
     while (box.children.length > 7) box.lastChild.remove();
   }
 
@@ -267,7 +446,9 @@
     const p = plan(), list = stageList().map(([k]) => k);
     const total = list.reduce((a, k) => a + p[k], 0);
     let before = 0, cur = s.state === 'queued' ? (s.cold_start ? 'boot' : list.includes('queue') ? 'queue' : 'game') : s.stage || 'game';
-    if (!list.includes(cur)) cur = list[0];
+    // A step this review wasn't expected to have (a game reviewed again runs the voice steps from its saved transcript):
+    // stay on the step shown last, not back at "starting a server".
+    if (!list.includes(cur)) cur = list.includes(stageSeen.k) ? stageSeen.k : list[0];
     for (const k of list) { if (k === cur) break; before += p[k]; }
     let within = 0;
     if (cur === 'boot') within = Math.min(0.95, (Date.now() / 1000 - (s.queued_at || Date.now() / 1000)) / bootS());
@@ -337,7 +518,8 @@
     if (plies) card('length', '', `<small>Your game</small><b>${Math.ceil(plies / 2)}</b> moves each. Stockfish looks at every one of yours.`);
     if (f.opening) card('opening', '', `<small>The opening</small>${esc(f.opening)}`);
     if (d.arrows) card('arrows', '', `<small>Your arrows</small>You drew <b>${d.arrows}</b> arrow${d.arrows === 1 ? '. It gets' : 's. Every one gets'} checked against Stockfish's own candidates.`);
-    if (d.audio_chunks) card('audio', '', `<small>Your voice</small>About <b>${Math.max(1, Math.round(d.audio_chunks * 5 / 60))} min</b> of you thinking out loud, recorded.`);
+    if (d.audio_chunks) { const secs = (s.size || {}).game_s;   // (the voice comes as one piece now: its length is the game's)
+      card('audio', '', `<small>Your voice</small>${secs ? `About <b>${Math.max(1, Math.round(secs / 60))} min</b> of you thinking out loud, recorded.` : 'Your thinking out loud was recorded, and is being read.'}`); }
     if (moves.length >= 6) {
       const think = moves.reduce((a, m) => (m.spent || 0) > (a.spent || 0) ? m : a, moves[0]);
       if ((think.spent || 0) >= 20) card(`think-${think.ply}`, '', `<small>Longest think so far</small><b>${Math.round(think.spent)} s</b> on ${esc(label(think))}.`);
@@ -406,6 +588,7 @@
 
   function render() {
     renderFacts();
+    if (s.state === 'done' || s.state === 'error') { if (window.tcRefresh) window.tcRefresh(); }   // nothing stays hidden once the review has ended
     if (s.state === 'done') return finish();
     if (s.state === 'error') { document.body.classList.add('error'); $('err-text').textContent = `The review didn't finish: ${s.error || 'unknown error'}.`; return; }
     // the review servers are being updated: say so, and that nothing is lost
@@ -419,6 +602,8 @@
     }
     const p = progress();
     renderStages(p.cur, p.list);
+    const sn2 = $('step-now'); if (sn2) sn2.textContent = `step ${Math.max(1, p.list.indexOf(p.cur) + 1)} of ${p.list.length}`;
+    if (window.tcRefresh) window.tcRefresh();
     $('bar').style.width = `${(p.frac * 100).toFixed(1)}%`;
     const text = (STAGES.find(([k]) => k === p.cur) || [, ''])[1];
     $('now').textContent = p.cur === 'engine' && s.engine && s.engine[1] > 1 ? `${text} · ply ${s.engine[0]} of ${s.engine[1]}` : text;
@@ -441,8 +626,10 @@
     if (s.first && s.insight && firstReview(story)) return;
     let n = 6, stop = false;
     // in the middle of a reflection: nothing opens by itself
-    if (window.tcReflecting && window.tcReflecting()) { stop = true; $('auto').textContent = 'Finish your reflection first: the story opens when you choose.'; }
-    $('stay').onclick = (e) => { e.preventDefault(); stop = true; $('auto').textContent = 'Take your time.'; };
+    // (This used to replace the line holding the "stay here" link and then look for the link: the error that followed sent
+    // the player straight to the story, mid-sentence.)
+    if (window.tcReflecting && window.tcReflecting()) { stop = true; $('auto').textContent = 'Finish your answer first: the story opens when you choose.'; }
+    else $('stay').onclick = (e) => { e.preventDefault(); stop = true; $('auto').textContent = 'Take your time.'; };
     const t = setInterval(() => {
       if (stop) return clearInterval(t);
       n -= 1; $('auto').firstChild.textContent = `Opening it in ${n} second${n === 1 ? '' : 's'} · `;

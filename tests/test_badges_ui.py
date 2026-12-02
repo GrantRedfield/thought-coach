@@ -21,7 +21,8 @@ def test_best_move_not_recorded_needs_some_recording_at_that_move():
 
 def test_several_kinds_kept_one_shown():
     b = badges.classify(mv(0.3, found=["e4"], rejected=["e4"], q3={"status": "not_drawn"}), T)
-    assert b["all"] == ["threat", "rejected"] and b["primary"] == "threat"
+    # a strong candidate passed over leads: the choice is the lesson, the threat it left is the consequence
+    assert b["all"] == ["threat", "rejected"] and b["primary"] == "rejected"
 
 
 def test_a_seen_threat_still_on_the_board_counts_as_unanswered():

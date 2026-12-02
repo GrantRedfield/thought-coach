@@ -84,6 +84,10 @@ def _publish(s3, data: str, site: str, user: str, gid: str, out: Path, games: Pa
         path = out / f"{gid}{suffix}"
         if path.exists():
             s3.upload_file(str(path), data, f"data/{user}/{gid}{suffix}")
+
+
+def _publish_home(s3, data: str, site: str, user: str, out: Path, games: Path) -> None:
+    html = {"html": "text/html; charset=utf-8"}
     # The home page: every game reviewed so far, with the patterns across them. Fetch any review another server
     # saved while this one ran first, or a game finished meanwhile would be left off the page this one writes.
     _sync_saved(s3, data, user, out)
@@ -222,6 +226,17 @@ def review_one(s3, data: str, site: str, user: str, gid: str, reanalyse: bool = 
     finally:
         progress.HOOK = None
     _publish(s3, data, site, user, gid, out, games)
+    _strip_audio(s3, data, user, gid, path)
+    # The review is ready the moment its own pages are up. The dashboard across every game takes longer the more games
+    # a player has (most of a minute at 500), so it is rebuilt after the player has been told, not before.
+    done_at = time.time()
+    _status(s3, site, user, gid, "done", finished_at=done_at, **first_insight(out, gid))
+    for attempt in (1, 2):
+        try:
+            _publish_home(s3, data, site, user, out, games)
+            break
+        except Exception:  # noqa: BLE001 - the review itself is safe; the next review or page rebuild writes the dashboard
+            traceback.print_exc()
     try:  # keep the game record with the review, so a later page rebuild needn't ask lichess for it
         s3.upload_file(str(games / f"{gid}.pgn"), data, f"data/{user}/pgn/{gid}.pgn")
     except Exception:  # noqa: BLE001
@@ -230,9 +245,6 @@ def review_one(s3, data: str, site: str, user: str, gid: str, reanalyse: bool = 
         training_one(s3, data, user, out, games, only={gid})
     except Exception:  # noqa: BLE001
         traceback.print_exc()
-    _strip_audio(s3, data, user, gid, path)
-    done_at = time.time()
-    _status(s3, site, user, gid, "done", finished_at=done_at, **first_insight(out, gid))
     try:  # what the waiting page's time estimate is calibrated from
         _timing(s3, data, live.status, done_at)
     except Exception:  # noqa: BLE001
@@ -269,6 +281,7 @@ def pages_one(s3, data: str, site: str, user: str) -> int:
 
     from . import fmt
     from .__main__ import Engine, build_parser, engine_settings, find_stockfish, read_pgn, render_dashboard, write, write_story
+    from .review import earlier_games
 
     if not USER.match(user):
         raise ValueError(f"bad user id {user!r}")
@@ -299,7 +312,8 @@ def pages_one(s3, data: str, site: str, user: str) -> int:
                     return board.variation_san(info.get("pv", [])[:4])
 
                 stamp = gp.stat().st_mtime   # the home page sorts by when a game was reviewed: rebuilding isn't reviewing
-                write(out / f"{gid}.html", render_dashboard(report, analysis, thinking, args.critical, line_for, game=game))
+                write(out / f"{gid}.html", render_dashboard(report, analysis, thinking, args.critical, line_for, game=game,
+                                                             earlier=earlier_games(out, games, gid)))
                 write(out / f"{gid}.story.html", write_story(report, analysis, thinking, game, out, games))
                 os.utime(gp, (stamp, stamp))
                 s3.upload_file(str(out / f"{gid}.html"), site, f"u/{user}/games/{gid}/index.html", ExtraArgs=page)

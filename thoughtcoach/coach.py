@@ -17,7 +17,15 @@ def _label(m: dict, white: bool) -> str:
 
 
 def _pct(x: float) -> str:
-    return f"{round(x * 100)}%"
+    from .fmt import whole
+
+    return f"{whole(x)}%"
+
+
+def _pts(x: float) -> str:
+    from .fmt import pts
+
+    return pts(x)
 
 
 def ratio(k: int, n: int) -> str:
@@ -129,7 +137,7 @@ def summary(report: dict, analysis: dict) -> dict:
     elif key == "keep_best":
         cs = [c for c in rejected if not c["reply_recorded"]]
         why = (f"At {names(cs)} the engine's best move ({', '.join(cs[0]['rejected'][:2])}) was among your candidates, "
-               f"and you played something else that cost {_pct(cs[0]['loss'])} of your win chance.")
+               f"and you played something else that cost {_pts(cs[0]['loss'])} of win chance.")
     elif key == "their_idea":
         cs = unrecorded_threat
         why = (f"At {names(cs)} their best reply ({cs[0]['reply'] or cs[0]['threat']}) isn't in your recorded thinking, and it is "
@@ -137,7 +145,7 @@ def summary(report: dict, analysis: dict) -> dict:
     elif key == "widen":
         cs = not_found
         why = ("At " + " and ".join(f"{c['label']} (best {c['best']})" for c in cs[:2])
-               + f", the engine's best move isn't among the moves you drew or said. The costliest cost {_pct(cs[0]['loss'])} of your win chance.")
+               + f", the engine's best move isn't among the moves you drew or said. The costliest cost {_pts(cs[0]['loss'])} of win chance.")
     elif key == "clock":
         cs = []
         why = (f"{len(tt)} costly move{'s' * (len(tt) != 1)} came in time trouble, from move {min(m['move_number'] for m in tt)} on.")

@@ -427,7 +427,9 @@ def cmd_review(args: argparse.Namespace) -> int:
                 info = engine.analyse(board, root_moves=[chess.Move.from_uci(uci)])[0]
                 return board.variation_san(info.get("pv", [])[:4])
 
-            write(page, render_dashboard(report, analysis, thinking, args.critical, line_for, game=game))
+            from .review import earlier_games
+            write(page, render_dashboard(report, analysis, thinking, args.critical, line_for, game=game,
+                                         earlier=earlier_games(out_dir, Path(args.games), gid)))
 
             # 6. The story: the game's standout moments as tap-through cards, and a focus for next game.
             write(out_dir / f"{gid}.story.html", write_story(report, analysis, thinking, game, out_dir, Path(args.games)))

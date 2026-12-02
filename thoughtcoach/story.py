@@ -1584,7 +1584,7 @@ counts there even when no chess idea could be picked out of the words. The openi
         w0, w1 = curve.get(b["ply"] - 1), curve.get(b["ply"])
         # always said in words: a bare "40% → 16%" doesn't tell a reader what the numbers are
         bstat = b.get("stat") or ""
-        ev = (_evline(f"{round(w0 * 100)}% → {round(w1 * 100)}%")
+        ev = (_evline(went(w0, w1))
               if w0 is not None and w1 is not None and abs(w1 - w0) >= 0.03 else
               _evline(bstat) if re.fullmatch(r"\d+% → \d+%", bstat) else
               f"<p class='evline'>{_e(bstat)}</p>" if "%" in bstat else "")

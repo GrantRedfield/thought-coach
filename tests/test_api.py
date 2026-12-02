@@ -810,3 +810,41 @@ def test_the_players_colour_comes_from_lichess_not_from_the_recording(api):
         assert api.handler(event("POST", "/api/recordings", rec, key=user["key"]), None)["statusCode"] in (200, 202)
         kept = json.loads(api.fake_s3.objects[("data", "recordings/lucidchess/AbCd1234.json")])
         assert kept["my_color"] == "white"
+
+
+def test_a_move_the_player_marked_themselves_is_saved_as_their_pick(api):
+    api.get_or_create_user("pat", "Pat")
+    c = ["tc_session=" + api.make_session("pat")]
+    post = lambda b: api.handler(event("POST", "/api/reflection", b, cookies=c), None)["statusCode"]  # noqa: E731
+    got = lambda: json.loads(api.handler(event("GET", "/api/reflections", cookies=c), None)["body"])["items"]["AbCd1234"]["moment"]  # noqa: E731
+    assert post({"game": "AbCd1234", "moment": {"ply": 35, "move": "18. b4", "who": "me", "picked": True, "blind": True, "why": []}}) == 200   # the pick alone is worth keeping
+    assert got() == {"ply": 35, "move": "18. b4", "why": [], "note": "", "who": "me", "picked": True, "blind": True}
+    # the opponent's move: its own reasons, and the player's-own reasons don't apply
+    assert post({"game": "AbCd1234", "moment": {"ply": 36, "move": "18... Qd7", "who": "opp", "picked": True, "why": ["threat", "rushed"]}}) == 200
+    assert got() == {"ply": 36, "move": "18... Qd7", "why": ["threat"], "note": "", "who": "opp", "picked": True, "blind": False}
+    assert api.handler(event("GET", "/api/line", cookies=[]), None)["statusCode"] == 401   # the game's moves: signed-in players only
+
+
+def test_the_games_moves_come_with_the_side_the_signed_in_player_had(api, monkeypatch):
+    import io
+    game = {"variant": "standard", "moves": "e4 e5 Nf3", "players": {"white": {"user": {"id": "someone"}}, "black": {"user": {"id": "pat"}}}}
+    monkeypatch.setattr(api.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(game).encode()))
+    api.get_or_create_user("pat", "Pat"); api.get_or_create_user("sam", "Sam")
+    get = lambda who: json.loads(api.handler(event("GET", "/api/line", cookies=["tc_session=" + api.make_session(who)], query={"g": "AbCd1234"}), None)["body"])  # noqa: E731
+    assert get("pat") == {"moves": "e4 e5 Nf3", "color": "black"}
+    assert get("sam") == {"moves": "e4 e5 Nf3", "color": None}   # not their game: no side
+    game["variant"] = "chess960"
+    assert get("pat") == {"moves": ""}                             # not standard chess: no board
+
+
+def test_the_waiting_page_questions_are_saved_with_the_reflection(api):
+    api.get_or_create_user("pat", "Pat")
+    c = ["tc_session=" + api.make_session("pat")]
+    post = lambda b: api.handler(event("POST", "/api/reflection", b, cookies=c), None)["statusCode"]  # noqa: E731
+    assert post({"game": "AbCd1234", "moment": {"ply": 97, "move": "49. f3", "why": ["rushed", "nonsense"], "note": "saw Kf3, played f3 anyway"}}) == 200
+    got = json.loads(api.handler(event("GET", "/api/reflections", cookies=c), None)["body"])["items"]["AbCd1234"]
+    assert got["moment"] == {"ply": 97, "move": "49. f3", "why": ["rushed"], "note": "saw Kf3, played f3 anyway"} and got["feelings"] == []
+    assert post({"game": "AbCd1234", "feelings": ["rushed"], "guess": {"what": ["time"], "note": ""}, "moment": {"ply": 97, "why": ["clock"]}}) == 200
+    got = json.loads(api.handler(event("GET", "/api/reflections", cookies=c), None)["body"])["items"]["AbCd1234"]
+    assert got["guess"] == {"what": ["time"], "note": ""} and got["moment"]["why"] == ["clock"] and got["feelings"] == ["rushed"]
+    assert post({"game": "AbCd1234", "moment": {"ply": 97, "why": ["made up"]}, "guess": {"what": []}}) == 400   # nothing real to save

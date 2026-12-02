@@ -33,7 +33,7 @@ from __future__ import annotations
 import chess
 import chess.pgn
 
-from .fmt import pct
+from .fmt import pct, whole
 
 EXPLAIN = ("A strike is the first tactic once the game is out of the opening book: a capture, check or real "
            "threat that starts a run of forcing moves and changes the game, moving the win chance by 15% or more "
@@ -164,7 +164,7 @@ def find(game: chess.pgn.Game, analysis: dict, me: chess.Color, threat: dict | N
 
     def points(a: float, b: float) -> int:
         """The change in whole percentage points, as the player sees it (63% -> 48% is 15, whatever the decimals were)."""
-        return abs(round(a * 100) - round(b * 100))
+        return abs(whole(a) - whole(b))
 
     bar, earlier = round(SWING * 100), None
     i = min(wp) + 1 if wp else n + 1

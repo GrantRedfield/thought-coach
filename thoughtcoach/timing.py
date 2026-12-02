@@ -15,6 +15,8 @@ No engine work: everything is read from the review's records.
 
 from __future__ import annotations
 
+import functools
+
 import re
 import statistics
 
@@ -26,9 +28,15 @@ LONG, LONG_MIN = 2.0, 30
 EASY = 3
 
 
+@functools.lru_cache(maxsize=200_000)
+def _few_moves(fen: str) -> bool:
+    """Two legal moves or fewer. Remembered: the pages across all of a player's games ask this of every position
+    several times over, and setting up the board is the slow part."""
+    return chess.Board(fen).legal_moves.count() <= 2
+
+
 def _obvious(rec: dict) -> bool:
-    board = chess.Board(rec["fen"])
-    if board.legal_moves.count() <= 2:
+    if _few_moves(rec["fen"]):
         return True
     best = (rec.get("candidates") or [{}])[0].get("move_uci")
     opp = rec.get("opponent_move_san") or ""

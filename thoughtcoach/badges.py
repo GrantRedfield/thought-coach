@@ -26,7 +26,10 @@ KINDS = {
     "found": ("✓", "Strong idea found", "A strong move was among your recorded ideas, and you played a strong move.", "found"),
     "routine": ("·", "Routine decision", "Nothing notable recorded here: a fine move, or a forced one.", "routine"),
 }
-ORDER = ["threat", "rejected", "not_recorded", "unknown", "found", "routine"]  # most important first
+# Which kind is shown when several apply: the one that says most about the decision. A strong candidate passed over
+# comes before the threat the move left (the choice is the lesson); and a costly move with nothing recorded at it is
+# "insufficient evidence" before anything else, because no diagnosis can rest on it.
+ORDER = ["rejected", "unknown", "threat", "not_recorded", "found", "routine"]
 
 
 def _evidence(m: dict) -> bool:
@@ -62,7 +65,14 @@ def classify(m: dict, thresholds: dict | None = None) -> dict:
 def of_report(report: dict) -> dict[int, dict]:
     """Badges for every reviewed move of a report, by ply (computed if an older report hasn't stored them)."""
     t = report.get("thresholds") or {}
-    return {m["ply"]: m.get("badges") or classify(m, t) for m in report.get("moves", []) if not m.get("skipped")}
+    out = {}
+    for m in report.get("moves", []):
+        if m.get("skipped"):
+            continue
+        b = m.get("badges") or classify(m, t)
+        # (the stored list of kinds stands; which one leads follows the order above, also for older reports)
+        out[m["ply"]] = {"all": b["all"], "primary": min(b["all"], key=ORDER.index) if b.get("all") else b["primary"]}
+    return out
 
 
 def counts(report: dict) -> dict[str, int]:

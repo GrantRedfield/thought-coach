@@ -113,3 +113,14 @@ def test_a_game_with_little_recorded_thinking_says_so_at_the_top():
     assert "note thin'" not in review.render(report, analysis, None, game=game)   # enough was recorded: no notice
     report["summary"]["moves_with_thoughts"] = 0
     assert "note thin'" not in review.render(report, analysis, None, game=game, player="IM Some Player")   # never on someone else's shared review
+
+
+def test_other_games_appear_only_on_your_own_review_and_only_when_given():
+    report, analysis, game = _report()
+    alone = review.render(report, analysis, None, game=game)
+    assert "id='r-history'" not in alone and "Across your games" not in alone          # no earlier games handed over: nothing said about them
+    first = review.render(report, analysis, None, game=game, earlier=[])
+    assert "id='r-history'" in first and "This describes this game only" in first      # a first game is never called a pattern
+    assert "Recommended practice" in first and "id='r-styles'" in first
+    shared = review.render(report, analysis, None, game=game, player="IM Some Player", earlier=[])
+    assert "id='r-history'" not in shared and "href='/training/'>Your training" not in shared and "href='/training/'>Your training" in first               # someone else's page: not the reader's history or training

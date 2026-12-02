@@ -486,6 +486,25 @@ b.w-me { color:#ffc078 !important; background:#ffc0781f; } b.w-them { color:#e59
   margin:0 0 8px; border-radius:22px; border:1px solid var(--line);
   background:radial-gradient(110% 140% at 0% 0%, color-mix(in srgb, var(--qc) 30%, transparent), transparent 62%), var(--card); }
 .tp-hero.nomap { grid-template-columns:1fr; } .tp-hero.nomap .tp-hmap { display:none; }
+/* On a wide screen the header is two columns (the name and what it means; the numbers behind it), so the map and the
+   fingerprint under it are in view without scrolling. */
+@media (min-width:1000px) {
+  .tp-hero.nomap { padding:14px 22px !important; margin:0; }
+  .tp-hero.nomap > div { display:grid; grid-template-columns:minmax(300px, 36%) minmax(0, 1fr); column-gap:clamp(20px, 3vw, 44px); align-items:center; }
+  .tp-hero.nomap .tp-eyebrow { grid-column:1; grid-row:1; margin:0; } .tp-hero.nomap .tp-name { grid-column:1; grid-row:2; margin:0 0 4px; font-size:clamp(30px, 2.6vw, 40px); }
+  .tp-hero.nomap .tp-lead { grid-column:1; grid-row:3; margin:0; font-size:17px; line-height:1.35; max-width:none; }
+  .tp-hero.nomap .tp-facts { grid-column:2; grid-row:1 / span 2; margin:0 0 8px; gap:6px; align-self:end; } .tp-hero.nomap .tp-facts li { padding:4px 11px; font-size:13.5px; }
+  .tp-hero.nomap .tp-ev { grid-column:2; grid-row:3; margin:0; align-self:start; }
+  .tp-hero.nomap .tp-note { grid-column:2; grid-row:4; margin:4px 0 0; } .tp-hero.nomap .tp-share { grid-column:1; grid-row:4; margin:8px 0 0; }
+  .tp-hero.nomap + .tp-two { margin-top:12px; }
+  .tp-hero.nomap .tp-ev { align-self:end; } .tp-hero.nomap .tp-note { align-self:start; }
+  /* the two panels under it, sized to the window: the map no taller than the space left, the fingerprint's strips closer */
+  .tp-two > section { padding:14px 18px; } .tp-two .pmapw h2, .tp-two .pfp h2 { margin-bottom:8px; }
+  .tp-two .pmap { max-height:max(260px, calc(100vh - 500px)); }
+  .tp-two .fprows { gap:2px; padding-top:16px; } .tp-two .fpt { margin:0; } .tp-two .fpp { margin:0 0 3px; } .tp-two .fpw { font-size:14.5px; line-height:1.2; }
+  .tp-two .fpb { height:12px; margin-bottom:18px; } .tp-two .fpb .fpd { width:16px; height:16px; margin-left:-8px; } .tp-two .fpd span { top:18px; font-size:12px; }
+  .tp-two .fpb .fpi { top:4px; }
+}
 .tp-hmap .tpmap { aspect-ratio:4 / 3 !important; box-shadow:0 18px 50px #0008; } .tp-hmap .tpmap .q { padding:12px 14px !important; }
 .tp-hmap .tpmap .q span { font-size:clamp(11px, 1vw, 15px) !important; } .tp-hmap .tpmap .dot { width:22px !important; }
 .tp-mapcap { margin:10px 0 0; font-size:13px; color:var(--muted); text-align:center; }

@@ -91,10 +91,21 @@ def interval(decs: list[dict], test, key: str = "costly", seed: int = 7) -> tupl
     ids, rng, got = list(by), random.Random(seed), []
     if len(ids) < 2:
         return None
+    # Each game's tally once (how many of its decisions the test picks, and how many of those went wrong): a resampled
+    # set is then a sum of tallies, not a pass over every decision again. Same draws, same numbers; with hundreds of
+    # games this is what kept a dashboard from taking a minute to build.
+    tally = {}
+    for g in ids:
+        rows = [d for d in by[g] if test(d)]
+        tally[g] = (sum(bool(r[key]) for r in rows), len(rows))
     for _ in range(BOOT):
-        rows = [d for g in (rng.choice(ids) for _ in ids) for d in by[g] if test(d)]
-        if rows:
-            got.append(_rate(rows, key))
+        k = n = 0
+        for g in (rng.choice(ids) for _ in ids):
+            gk, gn = tally[g]
+            k += gk
+            n += gn
+        if n:
+            got.append(k / n)
     if len(got) < BOOT // 2:
         return None
     got.sort()
@@ -107,13 +118,22 @@ def lower(decs: list[dict], a, b, key: str = "costly", seed: int = 7) -> float |
     ids, rng, wins, seen = list(by), random.Random(seed), 0, 0
     if len(ids) < 2:
         return None
+    tally = {}  # per game, once: (wrong in a, in a, wrong in b, in b); see interval()
+    for g in ids:
+        ra_, rb_ = [d for d in by[g] if a(d)], [d for d in by[g] if b(d)]
+        tally[g] = (sum(bool(r[key]) for r in ra_), len(ra_), sum(bool(r[key]) for r in rb_), len(rb_))
     for _ in range(BOOT):
-        rows = [d for g in (rng.choice(ids) for _ in ids) for d in by[g]]
-        ra, rb = _rate([d for d in rows if a(d)], key), _rate([d for d in rows if b(d)], key)
-        if ra is None or rb is None:
+        ka = na = kb = nb = 0
+        for g in (rng.choice(ids) for _ in ids):
+            t = tally[g]
+            ka += t[0]
+            na += t[1]
+            kb += t[2]
+            nb += t[3]
+        if not na or not nb:
             continue
         seen += 1
-        wins += ra < rb
+        wins += ka / na < kb / nb
     return wins / seen if seen >= BOOT // 2 else None
 
 

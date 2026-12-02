@@ -9,7 +9,29 @@ def pct(x: float | None) -> str:
     v = x * 100
     if v != 0 and abs(v) < 1:
         return f"{v:.1f}%"
-    return f"{v:.0f}%"
+    return f"{whole(x)}%"
+
+
+def whole(x: float) -> int:
+    """A 0-1 fraction as a whole percentage, halves rounded up: 0.385 -> 39. One rule for every page and for the
+    scripts in them (JavaScript's Math.round does the same), so the same win chance never shows as 38% in one place
+    and 39% in another. (Python's own round() sends halves to the even number: 38.)"""
+    v = x * 100
+    return int(math.copysign(math.floor(abs(v) + 0.5), v))
+
+
+def pts(x: float | None) -> str:
+    """A difference between two win chances, in percentage points: 0.218 -> '22 points'."""
+    if x is None:
+        return "?"
+    n = abs(whole(x))
+    return f"{n} point{'' if n == 1 else 's'}"
+
+
+def pts_between(before: float, after: float) -> str:
+    """The change as the reader sees it: 90% → 68% is 22 points, whatever the decimals were."""
+    n = abs(whole(before) - whole(after))
+    return f"{n} point{'' if n == 1 else 's'}"
 
 
 def went(before: float | None, after: float | None) -> str:

@@ -1674,6 +1674,9 @@ def training_save(event: dict) -> dict:
 #   POST /api/reflection         {"game", "feelings": [...], "note"} to save or change one; {"game", "delete": true} to remove it
 #   POST /api/routine            {"steps": [...]} to set a personal reset routine; {"clear": true} to remove it
 FEELINGS = ["focused", "calm", "confident", "uncertain", "rushed", "overthinking", "frustrated", "distracted", "tired", "other"]
+MOMENT_WHY = ["missed", "misjudged", "rushed", "clock", "shaken", "plan", "unsure"]       # what was going on at the costliest move
+THEIR_WHY = ["hung", "threat", "passive", "greedy", "clock", "unsure"]                  # what the player thinks went wrong in the opponent's move
+GAME_WHAT = ["opening", "tactic", "time", "drift", "endgame", "opponent", "unsure"]       # what the player thinks decided the game
 MAX_REFLECTIONS = 2000
 
 
@@ -1709,13 +1712,61 @@ def reflection_set(event: dict) -> dict:
     else:
         feelings = [f for f in FEELINGS if f in (body.get("feelings") or [])]
         note = str(body.get("note") or "").strip()[:1000]
-        if not feelings and not note:
+        # Two more answers the waiting page asks for, each optional: what was going on at the move the engine marks as
+        # the costliest (asked before the review explains it), and what the player thinks decided the game.
+        m, g = body.get("moment"), body.get("guess")
+        moment = guess = None
+        if isinstance(m, dict):
+            # "picked": the player chose this move themselves on the waiting page's board, before any engine verdict
+            # (their own, or the opponent's if they don't think they went wrong); "blind" says the engine's findings were
+            # still out of sight when they did. Without "picked", the move is the one the
+            # engine marked as costliest and the player was only asked about it.
+            who = "opp" if m.get("who") == "opp" else "me"
+            picked = bool(m.get("picked"))
+            why = [w for w in (THEIR_WHY if who == "opp" else MOMENT_WHY) if w in (m.get("why") or [])]
+            mnote = str(m.get("note") or "").strip()[:1000]
+            if (why or mnote or picked) and isinstance(m.get("ply"), int) and 0 < m["ply"] < 1000:
+                moment = {"ply": m["ply"], "move": str(m.get("move") or "")[:20], "why": why, "note": mnote,
+                          **({"who": who, "picked": True, "blind": bool(m.get("blind"))} if picked else {})}
+        if isinstance(g, dict):
+            what = [w for w in GAME_WHAT if w in (g.get("what") or [])]
+            gnote = str(g.get("note") or "").strip()[:1000]
+            if what or gnote:
+                guess = {"what": what, "note": gnote}
+        if not feelings and not note and not moment and not guess:
             return reply(400, {"error": "nothing to save"}, cors=False)
         if gid not in d["items"] and len(d["items"]) >= MAX_REFLECTIONS:
             return reply(400, {"error": "too many reflections"}, cors=False)
-        d["items"][gid] = {"feelings": feelings, "note": note, "t": round(time.time())}
+        d["items"][gid] = {"feelings": feelings, "note": note, "t": round(time.time()),
+                           **({"moment": moment} if moment else {}), **({"guess": guess} if guess else {})}
     _put_json(DATA, f"data/{uid}/notes/reflections.json", d)
     return reply(200, {"ok": True, "item": d["items"].get(gid)}, cors=False)
+
+
+def game_line(event: dict) -> dict:
+    """The moves of one finished lichess game, as lichess writes them ("e4 e5 Nf3 ..."), for the waiting page's board:
+    the player marks the move where they think the game turned before the engine has said anything. Signed-in players
+    only, so this is not an open door to lichess for anyone else."""
+    uid = signed_in(event)
+    if not uid:
+        return reply(401, {"error": "sign in first"}, cors=False)
+    gid = str((event.get("queryStringParameters") or {}).get("g") or "")
+    if not re.fullmatch(r"[A-Za-z0-9]{8}", gid):
+        return reply(400, {"error": "bad game"}, cors=False)
+    req = urllib.request.Request(f"{LICHESS}/game/export/{gid}?moves=true&tags=false&clocks=false&evals=false&opening=false",
+                                 headers={"Accept": "application/json", "User-Agent": "thoughtcoach"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            game = json.loads(r.read())
+    except (OSError, ValueError):
+        return reply(200, {"moves": ""}, cors=False)  # the page then asks its question without a board
+    if (game.get("variant") or "standard") != "standard" or game.get("initialFen"):
+        return reply(200, {"moves": ""}, cors=False)
+    # Which side the signed-in player had, from lichess's own record: the board is drawn from their side and "your
+    # move" means theirs. (A review's status doesn't always say: a re-review's has no game facts at all.)
+    ids = {c: str((((game.get("players") or {}).get(c) or {}).get("user") or {}).get("id") or "").lower() for c in ("white", "black")}
+    color = next((c for c, i in ids.items() if i and i == uid), None)
+    return reply(200, {"moves": str(game.get("moves") or "")[:6000], "color": color}, cors=False)
 
 
 def routine_set(event: dict) -> dict:
@@ -2489,6 +2540,8 @@ def handler(event: dict, context) -> dict:
             return training_get(event)
         if path == "/api/reflections":
             return reflections_get(event)
+        if path == "/api/line":
+            return game_line(event)
         m = re.fullmatch(r"/api/puzzles/voice/([A-Za-z0-9-]{8,40})", path)
         if m:
             return puzzle_voice_result(event, m.group(1))

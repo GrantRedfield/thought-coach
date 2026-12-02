@@ -264,6 +264,9 @@ JS = r"""
 (() => {
   const D = JSON.parse(document.getElementById('mg-data').textContent), box = document.querySelector('#mg-reflect .mg-live'), rt = document.querySelector('#mg-routine .mg-rt');
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const THEIR = { hung: 'left something hanging', threat: 'missed my threat', passive: 'too passive', greedy: "took what they shouldn't have", clock: 'low on time', unsure: 'not sure' };
+  const WHY = { missed: "didn't see their idea", misjudged: 'saw it, judged it wrong', rushed: 'moved too fast', clock: 'low on time', shaken: 'still on an earlier move', plan: 'fixed on my own plan', unsure: 'not sure' };
+  const WHAT = { opening: 'the opening', tactic: 'a missed tactic', time: 'the clock', drift: 'a slow drift', endgame: 'the endgame', opponent: 'my opponent played well', unsure: 'not sure' };
   const LABEL = { tired: 'mentally tired' }, post = (path, body) => fetch(path, { method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
   let S = null;
@@ -299,7 +302,9 @@ JS = r"""
     }
     box.innerHTML = `<p class="mg-b">${items.length} ${items.length === 1 ? 'game' : 'games'} noted${top ? '. Most often: ' + top : ''}.</p>${link}<ul class="mg-list">`
       + items.map(([g, it]) => `<li data-g="${esc(g)}"><div class="f">${(it.feelings || []).map(f => `<span>${esc(LABEL[f] || f)}</span>`).join('')}</div>`
-        + (it.note ? `<div>${esc(it.note)}</div>` : '') + `<div class="a"><span>${new Date(it.t * 1000).toLocaleDateString()}</span><a href="games/${esc(g)}/story/?reflect=1">Change</a><a href="games/${esc(g)}/story/">The story</a><button type="button" class="del">Delete</button></div></li>`).join('') + '</ul>';
+        + (it.note ? `<div>${esc(it.note)}</div>` : '')
+        + (it.moment ? `<div><b>${esc(it.moment.move || 'Costliest move')}${it.moment.picked ? (it.moment.who === 'opp' ? ' (where you thought your opponent went wrong)' : ' (where you thought you went wrong)') : ''}:</b> ${esc((it.moment.why || []).map(w => (it.moment.who === 'opp' ? THEIR : WHY)[w] || w).join(', '))}${it.moment.note ? ((it.moment.why || []).length ? '. ' : '') + esc(it.moment.note) : ''}</div>` : '')
+        + (it.guess ? `<div><b>What you thought decided it:</b> ${esc((it.guess.what || []).map(w => WHAT[w] || w).join(', '))}${it.guess.note ? ((it.guess.what || []).length ? '. ' : '') + esc(it.guess.note) : ''}</div>` : '') + `<div class="a"><span>${new Date(it.t * 1000).toLocaleDateString()}</span><a href="games/${esc(g)}/story/?reflect=1">Change</a><a href="games/${esc(g)}/story/">The story</a><button type="button" class="del">Delete</button></div></li>`).join('') + '</ul>';
     box.querySelectorAll('.del').forEach(b => b.onclick = () => { const g = b.closest('li').dataset.g;
       post('/api/reflection', { game: g, delete: true }).then(() => { delete S.items[g]; notes(); }).catch(() => {}); });
   }
