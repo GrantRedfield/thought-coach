@@ -623,7 +623,7 @@ def test_the_time_estimate_is_fitted_from_real_reviews_and_sized_from_the_upload
                                        {"type": "game_end", "positions_seen": 61, "t": 601000}], "audio": [{"x": 1}]})
     assert size == {"arrows": 1, "voice": True, "plies": 60, "game_s": 600}
     p = api.review_plan({"size": size, "boot_s": 60, "found": {}}, m)
-    assert p["boot"] == 60 and p["engine"] == 60 * 2.0 and p["voice"] == m["voice0"] + 600 * 0.1 and p["report"] == round(m["report0"] + 30 * m["report_m"] + 600 * m["said_k"] * m["report_s"], 1)
+    assert p["boot"] == 60 and p["engine"] == 60 * 2.0 and p["voice"] == round((m["voice0"] + 600 * 0.1) * m["voice_pad"], 1) and p["report"] == round(m["report0"] + 30 * m["report_m"] + 600 * m["said_k"] * m["report_s"], 1)
     quiet = api.review_plan({"size": {**size, "voice": False}, "found": {}}, m)
     assert quiet["voice"] == 0 and quiet["tagging"] == 0 and quiet["boot"] == 0
 
@@ -685,4 +685,19 @@ def test_a_players_own_talk_rate_sizes_the_voice_steps(api):
     m = dict(api.ETA_DEFAULT)
     quiet = api.review_plan({"size": {"plies": 60, "game_s": 1000, "voice": True, "said_k": 0.045}, "found": {}}, m)
     usual = api.review_plan({"size": {"plies": 60, "game_s": 1000, "voice": True}, "found": {}}, m)
-    assert quiet["tagging"] == round(m["tag0"] + 45 * m["tag_k"], 1) and quiet["tagging"] < usual["tagging"]
+    assert quiet["tagging"] == round((m["tag0"] + 45 * m["tag_k"]) * m["voice_pad"], 1) and quiet["tagging"] < usual["tagging"]
+
+
+def test_voice_steps_carry_a_margin_until_real_voices_have_been_timed(api):
+    v = lambda secs, said, **k: {"rereview": False, "voice": True, "plies": 60, "my_moves": 30, "said": said, "game_s": secs, "total_s": 200,  # noqa: E731
+                                 "stage_s": {"voice": 0.05 * secs, "tagging": 10 + 0.4 * said}, **k}
+    test = [v(300, 30, synthetic=True), v(600, 90, synthetic=True), v(900, 150, synthetic=True), v(1200, 240, synthetic=True), v(1500, 300, synthetic=True)]
+    m = api.fit_eta(test)
+    assert m["voice_pad"] == api.VOICE_PAD and m["real_voiced"] == 0 and abs(m["voice_k"] - 0.05) < 0.001
+    padded = api.review_plan({"size": {"plies": 60, "game_s": 1000, "voice": True}, "found": {"said": 200}}, m)
+    assert padded["voice"] == round((m["voice0"] + 1000 * m["voice_k"]) * api.VOICE_PAD, 1)       # early rather than late
+    slow = [v(s, k) for s, k in ((300, 30), (600, 90), (900, 150), (1200, 240), (1500, 300))]
+    for r in slow:
+        r["stage_s"]["voice"] *= 2                                                             # people are slower to read than the test voice
+    m2 = api.fit_eta(test + slow)
+    assert m2["real_voiced"] == 5 and m2["voice_pad"] == api.VOICE_PAD_FITTED and abs(m2["voice_k"] - 0.10) < 0.001   # real voices take over

@@ -599,7 +599,12 @@ BOOT_WARM_S, BOOT_COLD_S = 60, 160  # starting the stopped server from the warm 
 # numbers only, no player or game), so the estimate follows the servers as they change.
 ETA_DEFAULT = {"game": 1.0, "engine0": 0.0, "engine_k": 0.21, "voice0": 2.0, "voice_k": 0.055, "said_k": 0.2, "tag0": 10.0, "tag_k": 0.45,
                "thinking": 1.0, "report0": 2.0, "report_m": 0.11, "report_s": 0.18, "strike0": 1.3, "strike_k": 0.13, "story": 4.0,
-               "boot_warm": 115.0, "boot_cold": 185.0, "review_s": 200.0, "n": 0, "fresh": 0}
+               "boot_warm": 115.0, "boot_cold": 185.0, "review_s": 200.0, "n": 0, "fresh": 0,
+               # The voice rates were first measured on a computer voice reading real transcripts (clean, evenly paced).
+               # A person at a board mumbles, trails off and talks over the mouse: until enough real voiced reviews have
+               # been timed, the two voice steps are padded, so the countdown ends early rather than late.
+               "voice_pad": 1.3, "real_voiced": 0}
+VOICE_PAD, VOICE_PAD_FITTED, REAL_VOICED_MIN = 1.3, 1.1, 5  # the margin before / after REAL_VOICED_MIN real voiced reviews
 ETA_RANGE = {"engine_k": (0.05, 6), "voice_k": (0.01, 0.6), "said_k": (0.02, 1.5), "tag_k": (0.05, 3),
              "strike_k": (0.03, 1), "game": (0.5, 30), "story": (0.5, 60), "boot_warm": (20, 300), "boot_cold": (60, 600), "review_s": (60, 1800)}
 ETA_MIN = 3  # reviews needed before a rate is taken from them
@@ -659,7 +664,7 @@ def fit_eta(records: list[dict]) -> dict:
     def line(k0: str, k1: str, stage: str, size) -> None:
         """A fixed part and a rate together (least squares), once there are enough reviews with that step: a short game
         shows the fixed part and a long one the rate, which one rate through zero can't do."""
-        pts = [(float(size(r)), (r.get("stage_s") or {}).get(stage)) for r in fresh if size(r)]
+        pts = [(float(size(r)), (r.get("stage_s") or {}).get(stage)) for r in voiced if size(r)]
         pts = [(x, t) for x, t in pts if t is not None and t > 1]
         n = len(pts)
         if n < 5:
@@ -674,6 +679,10 @@ def fit_eta(records: list[dict]) -> dict:
         if lo <= k <= hi and -10 <= c <= 60:
             m[k0], m[k1] = round(max(0.0, c), 2), round(k, 4)
 
+    # real voices only, once there are enough of them; the computer-voice test reviews until then
+    real = [r for r in fresh if r.get("voice") and not r.get("synthetic") and ((r.get("stage_s") or {}).get("voice") or 0) > 1]
+    voiced = real if len(real) >= REAL_VOICED_MIN else fresh
+    m["real_voiced"], m["voice_pad"] = len(real), VOICE_PAD_FITTED if len(real) >= REAL_VOICED_MIN else VOICE_PAD
     line("voice0", "voice_k", "voice", lambda r: r.get("game_s") if r.get("voice") else None)
     line("tag0", "tag_k", "tagging", lambda r: r.get("said"))
     rep = [(float(r.get("my_moves") or 0), float(r.get("said") or 0), (r.get("stage_s") or {}).get("report")) for r in records]
@@ -729,8 +738,10 @@ def review_plan(st: dict, m: dict) -> dict:
     # how much was said isn't known until the audio is read: until then, this player's own usual rate (from their
     # earlier reviews) if there is one, else everyone's
     said = found.get("said") or game_s * (size.get("said_k") or m["said_k"])
+    pad = m.get("voice_pad", VOICE_PAD)  # a margin on the voice steps (see ETA_DEFAULT)
     out = {"boot": float(st.get("boot_s") or 0), "game": m["game"], "engine": m["engine0"] + plies * m["engine_k"],
-           "voice": m["voice0"] + game_s * m["voice_k"] if voiced else 0.0, "tagging": m["tag0"] + said * m["tag_k"] if voiced else 0.0,
+           "voice": (m["voice0"] + game_s * m["voice_k"]) * pad if voiced else 0.0,
+           "tagging": (m["tag0"] + said * m["tag_k"]) * pad if voiced else 0.0,
            "thinking": m["thinking"], "report": m["report0"] + mine * m["report_m"] + (said * m["report_s"] if voiced else 0), "strike": m["strike0"] + mine * m["strike_k"],
            "story": m["story"]}
     return {k: round(v, 1) for k, v in out.items()}
@@ -2085,6 +2096,8 @@ def admin(event: dict) -> dict:
     est_txt = ((f"Over the last {len(est)} first reviews the first estimate shown was typically <b>{span(errs[len(errs) // 2])}</b> from the real "
                 f"time (worst: {span(errs[-1])}); <b>{sum(1 for x in errs if x <= 30)}</b> of {len(est)} were within 30 seconds. ")
                if est else "No first review has been timed since the estimate started being recorded. ")
+    est_txt += (f"The voice steps carry a {mdl.get('voice_pad', VOICE_PAD) - 1:.0%} safety margin ({mdl.get('real_voiced', 0)} real voiced reviews timed so far; "
+                f"the margin drops to {VOICE_PAD_FITTED - 1:.0%} at {REAL_VOICED_MIN}). ")
     est_txt += (f"The rates are fitted from {mdl.get('n', 0)} timed reviews ({mdl.get('fresh', 0)} of them first reviews): a first review typically "
                 f"takes {span(mdl['review_s'])}; a server starts in about {span(mdl['boot_warm'])} from the warm pool, {span(mdl['boot_cold'])} new.")
     team = admins()
