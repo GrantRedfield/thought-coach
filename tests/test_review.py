@@ -108,7 +108,7 @@ def test_a_game_with_little_recorded_thinking_says_so_at_the_top():
     page = review.render(report, analysis, None, game=game)
     assert "Only 3 of your 24 reviewed moves had an arrow or words behind them" in page and "How to show your thinking" in page
     report["summary"]["moves_with_thoughts"] = 0
-    assert "No arrows or words came through this game" in review.render(report, analysis, None, game=game)
+    assert "Almost no arrows or words came through this game" in review.render(report, analysis, None, game=game)
     report["summary"]["moves_with_thoughts"] = 20
     assert "note thin'" not in review.render(report, analysis, None, game=game)   # enough was recorded: no notice
     report["summary"]["moves_with_thoughts"] = 0

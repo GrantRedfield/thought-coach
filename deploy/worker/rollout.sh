@@ -50,6 +50,14 @@ if [ -n "$FRESH" ] && [ "$FRESH" != None ]; then
   done
 fi
 
+# From here until a server is back, anyone waiting on a review is told the servers are being updated (the waiting page
+# shows it and adds it to the time left). The notice ends by itself after six minutes whatever happens to this script.
+DATA=$(out DataBucket)
+NOTICE=$(mktemp)
+python -c "import json,time; print(json.dumps({'until': time.time() + 360, 'message': 'The review servers are being updated right now.'}))" > "$NOTICE"
+aws s3 cp "$NOTICE" "s3://$DATA/maintenance.json" --content-type application/json --only-show-errors || true
+rm -f "$NOTICE"
+
 # Park every worker, the warm one and any spot servers still about from an earlier backlog: a
 # running worker keeps the image it started with. Scale both to 0 and wait until none is in service
 # (a review in progress goes back on the queue and is picked up again by the next start).
@@ -73,6 +81,11 @@ for _ in $(seq 60); do
   sleep 10
 done
 echo "workers parked"
+# Servers start again on the next game sent in (about two minutes): the notice stays for that long, then goes.
+NOTICE=$(mktemp)
+python -c "import json,time; print(json.dumps({'until': time.time() + 150, 'message': 'The review servers have just been updated and are starting again.'}))" > "$NOTICE"
+aws s3 cp "$NOTICE" "s3://$DATA/maintenance.json" --content-type application/json --only-show-errors || true
+rm -f "$NOTICE"
 
 if [ "${1:-}" = "--pages" ]; then
   SITE=$(out SiteBucket)

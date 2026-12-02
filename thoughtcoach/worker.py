@@ -204,6 +204,11 @@ def review_one(s3, data: str, site: str, user: str, gid: str, reanalyse: bool = 
     for d in (rec_dir, out, games):
         d.mkdir(parents=True, exist_ok=True)
     live = Live(s3, site, user, gid)
+    if not (games / f"{gid}.pgn").exists():
+        try:  # the game's record kept from an earlier review: a re-review then doesn't depend on lichess answering
+            s3.download_file(data, f"data/{user}/pgn/{gid}.pgn", str(games / f"{gid}.pgn"))
+        except Exception:  # noqa: BLE001 - not kept yet: the review asks lichess
+            (games / f"{gid}.pgn").unlink(missing_ok=True)
     path = rec_dir / f"{gid}.json"
     s3.download_file(data, f"recordings/{user}/{gid}.json", str(path))
     _sync_saved(s3, data, user, out)
@@ -461,6 +466,45 @@ def _switch_off() -> None:
     asg.terminate_instance_in_auto_scaling_group(InstanceId=_instance_id(), ShouldDecrementDesiredCapacity=True)
 
 
+# A job is claimed for a short time and the claim renewed while the work goes on. A server that dies mid-review stops
+# renewing, and the game is back in the queue within CLAIM_S seconds, for the next server. (The claim used to be 30
+# minutes flat: a player whose review was interrupted waited all of it.)
+CLAIM_S, CLAIM_EVERY_S = 150, 45
+
+
+def plain_error(err: Exception) -> str:
+    """What the player is told when a review can't be finished: what went wrong in words, not a program's error name.
+    A message written for players (a ValueError raised with one) is passed on as it is."""
+    from .progress import Told
+
+    if isinstance(err, Told) and str(err):
+        return str(err)[:300]
+    name = type(err).__name__
+    known = {"MemoryError": "the review ran out of memory on this game", "TimeoutError": "a step of the review took too long",
+             "KeyError": "the recording is missing something the review needs", "JSONDecodeError": "the recording couldn't be read"}
+    return f"{known.get(name, 'something went wrong while reviewing this game')} ({name}). It has been logged; you can send the game again."
+
+
+class Claim:
+    def __init__(self, sqs, queue: str, handle: str):
+        import threading
+
+        self._stop = threading.Event()
+
+        def renew() -> None:
+            while not self._stop.wait(CLAIM_EVERY_S):
+                try:
+                    sqs.change_message_visibility(QueueUrl=queue, ReceiptHandle=handle, VisibilityTimeout=CLAIM_S)
+                except Exception:  # noqa: BLE001 - a missed renewal only means the job may be done twice
+                    traceback.print_exc()
+
+        self._thread = threading.Thread(target=renew, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+
 def run() -> int:
     queue, data, site = os.environ["TC_QUEUE_URL"], os.environ["TC_DATA_BUCKET"], os.environ["TC_SITE_BUCKET"]
     idle_limit = float(os.environ.get("TC_IDLE_MINUTES", "10")) * 60
@@ -473,11 +517,11 @@ def run() -> int:
         # Fresh games first: the backfill queue only when the main one has nothing.
         source = queue
         got = sqs.receive_message(QueueUrl=queue, MaxNumberOfMessages=1, WaitTimeSeconds=5 if backfill else 20,
-                                  VisibilityTimeout=1800).get("Messages", [])
+                                  VisibilityTimeout=CLAIM_S).get("Messages", [])
         if not got and backfill:
             source = backfill
             got = sqs.receive_message(QueueUrl=backfill, MaxNumberOfMessages=1, WaitTimeSeconds=15,
-                                      VisibilityTimeout=1800).get("Messages", [])
+                                      VisibilityTimeout=CLAIM_S).get("Messages", [])
         if got and warm:
             _grow_burst(sqs, (queue, backfill))
         if not got:
@@ -487,6 +531,7 @@ def run() -> int:
                 return 0
             continue
         msg = got[0]
+        beat = Claim(sqs, source, msg["ReceiptHandle"])  # keeps the job ours while we work; lets go soon if this server dies
         job = json.loads(msg["Body"])
         if job.get("type") == "puzzle_voice":  # a puzzle solved out loud: seconds, not a review
             print(f"puzzle voice {job.get('job')} for {job.get('user')}", file=sys.stderr)
@@ -494,6 +539,7 @@ def run() -> int:
                 puzzle_voice_one(s3, data, job.get("user", ""), job.get("job", ""))
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
+            beat.stop()
             sqs.delete_message(QueueUrl=source, ReceiptHandle=msg["ReceiptHandle"])
             last_job = time.time()
             continue
@@ -504,6 +550,7 @@ def run() -> int:
                 print(f"pages for {job.get('user')}: {n} games in {time.time() - t0:.0f} s", file=sys.stderr)
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
+            beat.stop()
             sqs.delete_message(QueueUrl=source, ReceiptHandle=msg["ReceiptHandle"])
             last_job = time.time()
             continue
@@ -513,6 +560,7 @@ def run() -> int:
                 training_one(s3, data, job.get("user", ""), only=None if job.get("all") else set(), site=site)
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
+            beat.stop()
             sqs.delete_message(QueueUrl=source, ReceiptHandle=msg["ReceiptHandle"])
             last_job = time.time()
             continue
@@ -523,6 +571,7 @@ def run() -> int:
         except Exception as err:  # report on the game; the job is not retried forever
             traceback.print_exc()
             if USER.match(user):
-                _status(s3, site, user, gid, "error", error=f"{type(err).__name__}: {err}")
+                _status(s3, site, user, gid, "error", error=plain_error(err))
+        beat.stop()
         sqs.delete_message(QueueUrl=source, ReceiptHandle=msg["ReceiptHandle"])
         last_job = time.time()

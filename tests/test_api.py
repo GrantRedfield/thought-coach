@@ -721,3 +721,92 @@ def test_published_research_numbers_match_the_one_stats_file():
     if base.exists():   # the benchmarks the app compares players with: the same games as the published figures
         b = json.loads(base.read_text(encoding="utf-8"))
         assert (b["players"], b["games"]) == (stats["players"], stats["games"])
+
+
+def test_a_job_claim_is_renewed_while_working_and_stops_when_done(monkeypatch):
+    import time as _t
+    from thoughtcoach import worker
+    monkeypatch.setattr(worker, "CLAIM_EVERY_S", 0.05)
+    calls = []
+
+    class Q:
+        def change_message_visibility(self, **kw):
+            calls.append(kw)
+    c = worker.Claim(Q(), "queue-url", "handle-1")
+    _t.sleep(0.3)
+    c.stop()
+    n = len(calls)
+    assert n >= 2 and calls[0] == {"QueueUrl": "queue-url", "ReceiptHandle": "handle-1", "VisibilityTimeout": worker.CLAIM_S}
+    _t.sleep(0.2)
+    assert len(calls) == n and worker.CLAIM_S <= 180          # no renewals after the job is done; a dead server frees it within 3 minutes
+
+
+def test_problems_are_found_and_mailed_once(api, monkeypatch):
+    import time as _t
+    now = _t.time()
+    put = lambda k, d: api.fake_s3.put_object(Bucket="site", Key=k, Body=json.dumps(d).encode())  # noqa: E731
+    put("status/pat/Wait0001.json", {"state": "queued", "queued_at": now - 1500})                       # 25 minutes waiting
+    put("status/pat/Fine0001.json", {"state": "queued", "queued_at": now - 60})
+    put("status/pat/Old00001.json", {"state": "queued", "queued_at": now - 1500, "rereview": True})   # a re-review: nobody is waiting
+    put("status/sam/Boom0001.json", {"state": "error", "error": "InvalidDataError: bad audio", "updated": now - 300})
+    found = api.problems(now)
+    assert "1 game(s) have waited more than 10 minutes" in found["waiting"] and "25 min" in found["waiting"]
+    assert any(k.startswith("failed:InvalidDataError") for k in found) and "stuck" not in found
+    sent = []
+
+    class Sns:
+        def publish(self, **kw):
+            sent.append(kw)
+    import sys as _s
+    monkeypatch.setattr(_s.modules["boto3"], "client", lambda name: Sns())
+    monkeypatch.setattr(api, "ALERTS", "arn:topic")
+    assert set(api.alert(found, now)) == set(found) and "waited more than 10 minutes" in sent[0]["Message"]
+    assert api.alert(found, now + 600) == [] and len(sent) == 1                                           # not again ten minutes later
+    assert api.alert(found, now + 3 * 3600) and len(sent) == 2                                            # still wrong hours later: again
+
+
+def test_feedback_and_counters_have_a_daily_ceiling(api, monkeypatch):
+    monkeypatch.setattr(api, "MAX_FEEDBACK_PER_DAY", 2)
+    send = lambda: api.handler(event("POST", "/api/feedback", {"kind": "general", "reason": "bug", "comment": "it broke"}), None)["statusCode"]  # noqa: E731
+    assert [send(), send(), send()] == [201, 201, 429]
+    monkeypatch.setattr(api, "MAX_EVENT_PER_DAY", 2)
+    for _ in range(4):
+        assert api.handler({**event("POST", "/api/event"), "body": "home"}, None)["statusCode"] == 204
+    [(_, key)] = [k for k in api.fake_s3.objects if k[1].startswith("events/")]
+    assert json.loads(api.fake_s3.objects[("data", key)])["home"] == 2
+
+
+def test_waiting_players_are_told_when_servers_are_being_updated(api):
+    import time as _t
+    user = api.get_or_create_user("lucidchess", "LucidChess")
+    api.handler(event("POST", "/api/recordings", RECORDING, key=user["key"]), None)
+    cookie = ["tc_session=" + api.make_session("lucidchess")]
+    get = lambda: json.loads(api.handler(event("GET", "/api/u/lucidchess/games/AbCd1234", cookies=cookie), None)["body"])  # noqa: E731
+    assert "maintenance" not in get()
+    api.fake_s3.put_object(Bucket="data", Key="maintenance.json", Body=json.dumps({"until": _t.time() + 300, "message": "Updating."}).encode())
+    api._maint_cache["at"] = 0
+    s = get()
+    assert s["maintenance"]["message"] == "Updating." and 280 < s["maintenance"]["left_s"] <= 300
+    assert s["plan"]["queue"] >= 280 and s["cold_start"] is False        # the update is counted into the time left
+    api.fake_s3.put_object(Bucket="data", Key="maintenance.json", Body=json.dumps({"until": _t.time() - 5}).encode())
+    api._maint_cache["at"] = 0
+    assert "maintenance" not in get()                                      # an expired notice says nothing
+
+
+def test_a_variant_game_is_refused_in_words(api, monkeypatch):
+    assert api.other_variant({"Variant": "Crazyhouse"}) == "Crazyhouse" and api.other_variant({"Variant": "Standard"}) is None
+    assert api.other_variant({}) is None and api.other_variant({"Variant": "From Position"}) is None
+    tags = {"White": "LucidChess", "Black": "someone", "Result": "1-0", "Variant": "Chess960"}
+    monkeypatch.setattr(api, "game_on_lichess", lambda gid: {"over": True, "players": {"lucidchess", "someone"}, "tags": tags})
+    user = api.get_or_create_user("lucidchess", "LucidChess")
+    r = api.handler(event("POST", "/api/recordings", RECORDING, key=user["key"]), None)
+    assert r["statusCode"] == 422 and "standard chess only: this was a Chess960 game" in r["body"]
+
+
+def test_the_players_colour_comes_from_lichess_not_from_the_recording(api):
+    user = api.get_or_create_user("lucidchess", "LucidChess")                      # white in game AbCd1234 (see the fixture)
+    for said in ("black", None):
+        rec = {**RECORDING, "my_color": said} if said else {k: v for k, v in RECORDING.items() if k != "my_color"}
+        assert api.handler(event("POST", "/api/recordings", rec, key=user["key"]), None)["statusCode"] in (200, 202)
+        kept = json.loads(api.fake_s3.objects[("data", "recordings/lucidchess/AbCd1234.json")])
+        assert kept["my_color"] == "white"

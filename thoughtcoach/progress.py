@@ -24,6 +24,11 @@ STAGES = [
 HOOK: Callable[[str, dict], None] | None = None
 
 
+class Told(ValueError):
+    """A review that can't go on, with a message written for the player ("lichess has no game with this id"). Any
+    other error is the program's, and the player is told only that something went wrong."""
+
+
 def report(stage: str, **data) -> None:
     if HOOK is not None:
         try:

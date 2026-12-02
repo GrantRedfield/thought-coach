@@ -95,11 +95,11 @@ class ThoughtCoach(Stack):
                          block_public_access=s3.BlockPublicAccess.BLOCK_ALL, removal_policy=RemovalPolicy.RETAIN)
         dead = sqs.Queue(self, "FailedReviews", retention_period=Duration.days(14))
         jobs = sqs.Queue(self, "Reviews", visibility_timeout=Duration.minutes(30),
-                         dead_letter_queue=sqs.DeadLetterQueue(max_receive_count=2, queue=dead))
+                         dead_letter_queue=sqs.DeadLetterQueue(max_receive_count=4, queue=dead))
         # Low priority: re-reviews and old games uploaded in bulk. Workers take from it only when the
         # main queue is empty, so a game just played never waits behind a backlog.
         backfill = sqs.Queue(self, "Backfill", visibility_timeout=Duration.minutes(30),
-                             dead_letter_queue=sqs.DeadLetterQueue(max_receive_count=2, queue=dead))
+                             dead_letter_queue=sqs.DeadLetterQueue(max_receive_count=4, queue=dead))
 
         # ---- review worker: scale to zero
         vpc = ec2.Vpc.from_lookup(self, "Vpc", is_default=True)
@@ -289,6 +289,9 @@ class ThoughtCoach(Stack):
         if budget_email:
             topic = sns.Topic(self, "Alerts", display_name="Thought Coach alerts")
             topic.add_subscription(subs.EmailSubscription(budget_email))
+            # the five-minute check also mails what a person should look at: a game waiting, a stuck or failed review, feedback
+            topic.grant_publish(api_fn)
+            api_fn.add_environment("TC_ALERT_TOPIC", topic.topic_arn)
             for cid_, metric, name in (
                     ("ApiErrors", api_fn.metric_errors(period=Duration.minutes(5), statistic="Sum"), "The website's API is failing"),
                     ("ApiThrottles", api_fn.metric_throttles(period=Duration.minutes(5), statistic="Sum"), "The website's API is being throttled"),

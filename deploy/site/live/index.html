@@ -14,14 +14,14 @@
   .panel { background:var(--card); border:1px solid var(--line); border-radius:20px; padding:22px 24px; position:relative; overflow:hidden; }
   .hero { background:radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--glow) 30%, transparent) 0%, transparent 55%), var(--card); }
   .eyebrow { margin:0 0 8px; color:var(--fg2); font-size:12.5px; text-transform:uppercase; letter-spacing:.08em; }
-  h1 { font-size:clamp(26px, 4vw, 42px); margin:0 0 8px; }
+  h1 { font-size:clamp(26px, 4vw, 42px); margin:0 0 8px; overflow-wrap:anywhere; }  /* a long opponent name wraps, never runs off the card */
   h1 .vs { color:var(--muted); font-weight:500; font-size:.6em; margin:0 .25em; }
   .sub { color:var(--fg2); margin:0 0 16px; }
   .res { display:inline-block; font-size:13px; font-weight:800; padding:3px 10px; border-radius:20px; color:#fff; background:var(--glow); vertical-align:middle; margin-left:6px; }
   .diff { font-weight:700; } .diff.up { color:var(--good); } .diff.down { color:var(--warn); }
 
   .eta { display:flex; align-items:baseline; gap:12px; margin:6px 0 10px; }
-  .eta b { font-size:44px; font-variant-numeric:tabular-nums; line-height:1; }
+  .eta b { font-size:44px; font-variant-numeric:tabular-nums; line-height:1; white-space:nowrap; }
   .eta span { color:var(--fg2); }
   .bar { height:10px; border-radius:6px; background:color-mix(in srgb, var(--fg) 8%, transparent); overflow:hidden; }
   .bar i { display:block; height:100%; width:0; border-radius:6px; background:linear-gradient(90deg, var(--glow), color-mix(in srgb, var(--glow) 60%, #fff));
@@ -112,6 +112,7 @@
         <div class="eta"><b id="eta">—</b><span id="eta-label">getting started</span></div>
         <div class="bar"><i id="bar"></i></div>
         <p class="now"><span class="knight" aria-hidden="true">&#9822;</span><span id="now">Starting…</span></p>
+        <p id="maint" hidden role="status" style="margin:8px 0 0; padding:10px 12px; border-radius:10px; border:1px solid #e8a40066; background:#e8a40014; font-size:14.5px; color:var(--fg)"></p>
         <p id="queue-note" hidden style="margin:6px 0 0; font-size:14.5px; color:var(--fg2)"></p>
       </div>
       <div class="ready" id="ready">
@@ -211,7 +212,7 @@
   }
   $('home').href = `/u/${user}/`;
   const STAGES = [
-    ['boot', 'Starting a review server for you'], ['queue', 'Waiting for a free review server'], ['game', 'Fetching your game from lichess'],
+    ['boot', 'Starting a review server for you'], ['queue', 'Waiting for a review server'], ['game', 'Fetching your game from lichess'],
     ['engine', 'Stockfish checks every move you played'], ['voice', 'Transcribing what you said'],
     ['tagging', 'Picking out the moves you talked about'], ['thinking', 'Lining up your arrows and words with each move'],
     ['report', 'Comparing your thinking with the engine'], ['strike', 'Finding who struck first'],
@@ -335,7 +336,7 @@
     const plies = d.plies || (s.size || {}).plies;
     if (plies) card('length', '', `<small>Your game</small><b>${Math.ceil(plies / 2)}</b> moves each. Stockfish looks at every one of yours.`);
     if (f.opening) card('opening', '', `<small>The opening</small>${esc(f.opening)}`);
-    if (d.arrows) card('arrows', '', `<small>Your arrows</small>You drew <b>${d.arrows}</b> arrows. Every one gets checked against Stockfish's own candidates.`);
+    if (d.arrows) card('arrows', '', `<small>Your arrows</small>You drew <b>${d.arrows}</b> arrow${d.arrows === 1 ? '. It gets' : 's. Every one gets'} checked against Stockfish's own candidates.`);
     if (d.audio_chunks) card('audio', '', `<small>Your voice</small>About <b>${Math.max(1, Math.round(d.audio_chunks * 5 / 60))} min</b> of you thinking out loud, recorded.`);
     if (moves.length >= 6) {
       const think = moves.reduce((a, m) => (m.spent || 0) > (a.spent || 0) ? m : a, moves[0]);
@@ -379,7 +380,8 @@
       card('their', '', `<small>What you looked at first</small>You recorded your opponent's idea before your own on <b>${st.their_first}</b> of ${st.decisions} decisions.`);
       if (st.wide) card('wide', '', `<small>How wide you looked</small>You recorded three or more candidate moves on <b>${st.wide}</b> of ${st.decisions} decisions.`);
     }
-    if (d.strike) card('strike', '', `<small>Who struck first</small>${esc(d.strike)}`);
+    // "None: the game was decided by…" reads as an answer under that heading in the story; on a card it needs its subject
+    if (d.strike) card('strike', '', `<small>Who struck first</small>${esc(d.strike.replace(/^None: the/, 'Nobody: the'))}`);
     if (d.costly !== undefined) card('costly', '', d.costly ? `<small>For your story</small><b>${d.costly}</b> costly move${d.costly === 1 ? '' : 's'} to unpack.` : `<small>For your story</small>No costly moves at all. Nice.`);
   }
   const TIPS = [
@@ -406,6 +408,15 @@
     renderFacts();
     if (s.state === 'done') return finish();
     if (s.state === 'error') { document.body.classList.add('error'); $('err-text').textContent = `The review didn't finish: ${s.error || 'unknown error'}.`; return; }
+    // the review servers are being updated: say so, and that nothing is lost
+    const mt = s.maintenance, mEl = $('maint');
+    if (mEl) {
+      if (mt && mt.until * 1000 > Date.now()) {
+        const mins = Math.max(1, Math.ceil((mt.until * 1000 - Date.now()) / 60000));
+        mEl.textContent = `${mt.message} Your game is safe: its review ${s.state === 'running' ? 'carries on' : 'starts'} by itself, in about ${mins} minute${mins === 1 ? '' : 's'}. You don't need to send it again.`;
+        mEl.hidden = false;
+      } else mEl.hidden = true;
+    }
     const p = progress();
     renderStages(p.cur, p.list);
     $('bar').style.width = `${(p.frac * 100).toFixed(1)}%`;
@@ -451,7 +462,7 @@
       $('fi-moment').hidden = true;
       $('fi-flabel').textContent = 'Before the thinking comparison';
       $('fi-ftitle').textContent = f.title || 'Show more of your thinking';
-      $('fi-habit').textContent = [f.why, f.habit].filter(Boolean).join(' ');
+      $('fi-habit').textContent = f.why || f.habit || '';  // the reason already says what to do next game: not said twice
       return true;
     }
     if (m) {

@@ -327,7 +327,7 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
     n_th, n_mv = s.get("moves_with_thoughts", 0), s.get("moves_reviewed", 0)
     thin = ""
     if not player and n_mv >= 10 and n_th < 0.3 * n_mv:
-        seen = "No arrows or words came through this game" if not n_th else f"Only {n_th} of your {n_mv} reviewed moves had an arrow or words behind them"
+        seen = "Almost no arrows or words came through this game" if not n_th else f"Only {n_th} of your {n_mv} reviewed moves had an arrow or words behind them"
         thin = (f"<p class='note thin'><b>{seen}.</b> Your moves are reviewed below, but the thinking comparison needs your thinking: "
                 "which moves you considered, and what you expected from your opponent. Next game, draw two or three candidate arrows "
                 "or say them out loud when a position needs a real decision. "

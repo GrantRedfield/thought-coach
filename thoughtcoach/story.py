@@ -832,7 +832,7 @@ def _thin_input(c: Ctx) -> str | None:
     if len(calm) < INPUT_MIN_MOVES or n >= INPUT_SHARE * len(calm):
         return None
     if not n:
-        return ("Your game was recorded, but no arrows or words came through, so there weren't enough recorded ideas "
+        return ("Your game was recorded, but almost no arrows or words came through, so there weren't enough recorded ideas "
                 "for a thinking comparison: only your moves could be reviewed. Next game, draw an arrow for each move "
                 "you're seriously considering when a position needs a real decision.")
     return (f"Your game was recorded, but only {n} of your {len(calm)} moves had an arrow or words behind them: not "

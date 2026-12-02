@@ -60,6 +60,9 @@ QUEUE, GROUP, KEY = os.environ["TC_QUEUE_URL"], os.environ["TC_WORKER_GROUP"], o
 BACKFILL = os.environ.get("TC_BACKFILL_URL", "")  # low priority: games that ended a while ago
 BURST = os.environ.get("TC_BURST_GROUP", "")  # spot servers for a backlog
 DEAD = os.environ.get("TC_DEAD_URL", "")  # reviews given up on after two tries
+ALERTS = os.environ.get("TC_ALERT_TOPIC", "")  # where problems are emailed from (the owner's address is subscribed)
+MAX_FEEDBACK_PER_DAY = 150  # site-wide feedback notes a day: a flood stops there instead of filling the bucket
+MAX_EVENT_PER_DAY = 50000   # one page counter a day: past that it is noise, or someone inflating it
 FRESH_HOURS = 6  # a game that ended this recently goes to the front
 PER_SERVER, MAX_BURST = 2, 8
 REVIEW_MIN = 7  # a fresh review with voice, start to finish (measured: about six minutes, plus the server waking)
@@ -315,6 +318,9 @@ def general_feedback(event: dict, f: dict) -> dict:
     reason, comment = f.get("reason"), str(f.get("comment") or "").strip()
     if reason not in GENERAL_REASONS or not (3 <= len(comment) <= 2000):
         return reply(400, {"error": "say what it's about, in a few words"})
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    if len(_list(DATA, f"feedback/{day}/", limit=MAX_FEEDBACK_PER_DAY + 1)) >= MAX_FEEDBACK_PER_DAY:
+        return reply(429, {"error": "a lot of feedback has come in today: please try again tomorrow"})
     record = {"at": time.time(), "kind": "general", "reason": reason, "comment": comment,
               "page": str(f.get("page") or "")[:200], "by": signed_in(event) or "anonymous"}
     _put_json(DATA, f"feedback/{time.strftime('%Y-%m-%d', time.gmtime())}/general-{uuid.uuid4().hex[:12]}.json", record)
@@ -731,7 +737,9 @@ def fit_eta(records: list[dict]) -> dict:
     typical("story", [(r.get("stage_s") or {}).get("story") for r in records])
     typical("boot_warm", [r.get("wait_s") for r in fresh if r.get("boot") == "warm"])
     typical("boot_cold", [r.get("wait_s") for r in fresh if r.get("boot") == "cold"])
-    typical("review_s", [r.get("total_s") for r in fresh])
+    # how long a whole review takes, for the wait behind other games: real players' reviews only (test runs are
+    # mostly short games without voice, and would promise a shorter queue than players will get)
+    typical("review_s", [r.get("total_s") for r in fresh if not r.get("synthetic")])
     m["n"], m["fresh"] = len(records), len(fresh)
     return m
 
@@ -778,6 +786,24 @@ def review_plan(st: dict, m: dict) -> dict:
            "thinking": m["thinking"], "report": m["report0"] + mine * m["report_m"] + (said * m["report_s"] if voiced else 0), "strike": m["strike0"] + mine * m["strike_k"],
            "story": m["story"]}
     return {k: round(v, 1) for k, v in out.items()}
+
+
+# While the review servers are being updated (a release parks them for a few minutes) or looked after, players who are
+# waiting are told so. The release script writes maintenance.json ({"until": time, "message": text}) and removes it;
+# deploy/worker/maintenance.sh does the same by hand for anything longer.
+MAINTENANCE_TEXT = "The review servers are being updated right now."
+_maint_cache = {"at": 0.0, "v": None}
+
+
+def maintenance(now: float | None = None) -> dict | None:
+    """{"until", "message", "left_s"} while a maintenance notice is in force, else None (read at most every 20 s)."""
+    now = now or time.time()
+    if now - _maint_cache["at"] > 20:
+        _maint_cache.update(at=now, v=_get_json(DATA, "maintenance.json"))
+    m = _maint_cache["v"]
+    if not m or not isinstance(m.get("until"), (int, float)) or m["until"] <= now:
+        return None
+    return {"until": m["until"], "message": str(m.get("message") or MAINTENANCE_TEXT)[:240], "left_s": round(m["until"] - now)}
 
 
 _queue_cache = {"at": 0.0, "v": (0, 0)}
@@ -887,6 +913,19 @@ def uploader(event: dict) -> str | None:
     return user_for_key(headers.get("x-thought-coach-key", ""))
 
 
+STANDARD = {"", "standard", "from position"}  # (from a set position: the usual rules, another start)
+
+
+def _a(word: str) -> str:
+    return "an" if word[:1].lower() in "aeiou" else "a"
+
+
+def other_variant(tags: dict) -> str | None:
+    """The variant's name when a game isn't standard chess (Chess960, Crazyhouse, Atomic...), else None."""
+    v = str(tags.get("Variant") or "").strip()
+    return None if v.lower() in STANDARD else v
+
+
 def _check_game(gid: str, user: str, facts: dict | None = None) -> dict | None:
     """None if lichess says the game is over and this player played it; otherwise the reply to send.
     `facts` (if given) is filled with the game's facts."""
@@ -902,6 +941,9 @@ def _check_game(gid: str, user: str, facts: dict | None = None) -> dict | None:
         return reply(409, {"error": "lichess says this game is still in progress; try again when it is over"})
     if user not in game["players"]:
         return reply(422, {"error": "you can only send your own games (you are not a player in this one)"})
+    variant = other_variant(game.get("tags") or {})
+    if variant:  # the engine and the coaching are for standard chess: say so instead of reviewing it wrongly
+        return reply(422, {"error": f"Thought Coach reviews standard chess only: this was {_a(variant)} {variant} game"})
     if facts is not None:
         facts.update(game_facts(game.get("tags") or {}, user))
     return None
@@ -975,6 +1017,10 @@ def accept(raw: str, user: str, expected: str | None, checked: bool) -> dict:
         except ValueError:
             facts = {}
 
+    # Which side the player had is lichess's to say (the players' names in the game record), not the recording's: a
+    # recording that says the wrong colour, or none, would have the opponent's moves reviewed as the player's.
+    if facts.get("color") in ("white", "black") and rec.get("my_color") != facts["color"]:
+        rec["my_color"] = facts["color"]
     key = f"recordings/{user}/{gid}.json"
     old = _get_json(DATA, key)
     urls = {"status_url": f"/api/u/{user}/games/{gid}", "dashboard_url": f"/u/{user}/games/{gid}",
@@ -1847,6 +1893,8 @@ def count_event(event: dict) -> dict:
         pass
     key = f"events/{time.strftime('%Y-%m-%d', time.gmtime())}.json"
     counts = _get_json(DATA, key) or {}
+    if counts.get(name, 0) >= MAX_EVENT_PER_DAY:
+        return reply(204, {})  # a counter can't be run up without end
     counts[name] = counts.get(name, 0) + 1  # (a rare lost count under load is fine for this)
     _put_json(DATA, key, counts)
     return reply(204, {})
@@ -2138,6 +2186,9 @@ def admin(event: dict) -> dict:
                 f"the margin drops to {VOICE_PAD_FITTED - 1:.0%} at {REAL_VOICED_MIN}). ")
     est_txt += (f"The rates are fitted from {mdl.get('n', 0)} timed reviews ({mdl.get('fresh', 0)} of them first reviews): a first review typically "
                 f"takes {span(mdl['review_s'])}; a server starts in about {span(mdl['boot_warm'])} from the warm pool, {span(mdl['boot_cold'])} new.")
+    note_now = maintenance()
+    maint_txt = (f"<b class='bad'>A maintenance notice is showing to waiting players</b> for another {span(note_now['left_s'])}: “{esc(note_now['message'])}”"
+                 if note_now else "No maintenance notice is showing.")
     team = admins()
     team_html = ("<h2>Admins</h2><p class='muted'>Admins can open this page: players' names, their games and states, reports and counts. "
                  "They can't open anyone's private review, change who is an admin, or keep or withdraw puzzles.</p><p>"
@@ -2217,6 +2268,7 @@ table {{ width:100%; border-collapse:collapse; font-size:13.5px; }} th, td {{ te
 <div><b>{day_ago}</b><span>reviewed in the last 24 h</span></div><div><b>{active_day}</b><span>players active in the last 24 h</span></div></div>
 <h2>Right now</h2><p>Fresh games: {depth(QUEUE)} · Backlog: {depth(BACKFILL)}<br>
 Warm server: {servers(GROUP)} · Spot servers: {servers(BURST)}</p>
+<p>{maint_txt}</p>
 <p>Longest current wait: <b>{span(oldest) if oldest else 'none'}</b> · Looks stuck (no update for an hour): <b class="{'bad' if stuck else ''}">{stuck}</b> ·
 Last review finished: <b>{when(last_done) or '-'}{' CST' if last_done else ''}</b> ({span(now_t - last_done) + ' ago' if last_done else 'none yet'})</p>
 <div class="scroll"><table><tr><th>Player</th><th>Game</th><th>Opponent</th><th>State</th><th>Sent in</th><th>Waiting for</th>
@@ -2323,7 +2375,72 @@ def puzzle_quality_rows(esc) -> str:
             ".then(r=>{b.textContent=r.ok?'Saved':'Failed';b.disabled=true}))</script>")
 
 
+def problems(now: float | None = None) -> dict:
+    """What needs a person, found cheaply (run every five minutes): {key: sentence}. A game someone just played that
+    has waited ten minutes; a review with no sign of life for twenty; a review that failed; one given up on; and
+    feedback that hasn't been mailed yet. Only statuses touched in the last three hours are opened."""
+    now = now or time.time()
+    out, waited, quiet, failed = {}, [], [], []
+    for o in _list(SITE, "status/", limit=20000):
+        changed = o["LastModified"].timestamp() if o.get("LastModified") else now
+        if now - changed > 3 * 3600 or o["Key"].count("/") != 2:
+            continue
+        st = _get_json(SITE, o["Key"]) or {}
+        t = st.get("updated") or st.get("queued_at") or changed
+        if st.get("state") == "queued" and not st.get("rereview") and st.get("queued_at") and now - st["queued_at"] > 600:
+            waited.append(now - st["queued_at"])
+        elif st.get("state") == "running" and not st.get("rereview") and now - t > 1200:
+            quiet.append(now - t)
+        elif st.get("state") == "error" and now - t < 3 * 3600:
+            failed.append((st.get("error") or "unknown").split(":")[0][:60])
+    if waited:
+        out["waiting"] = f"{len(waited)} game(s) have waited more than 10 minutes for a review to start (longest: {int(max(waited) // 60)} min)."
+    if quiet:
+        out["stuck"] = f"{len(quiet)} review(s) have shown no progress for over 20 minutes."
+    if failed:
+        out["failed:" + ",".join(sorted(set(failed)))] = f"{len(failed)} review(s) failed in the last 3 hours: {', '.join(sorted(set(failed)))}."
+    if DEAD:
+        try:
+            a = sqs.get_queue_attributes(QueueUrl=DEAD, AttributeNames=["ApproximateNumberOfMessages"])["Attributes"]
+            if int(a["ApproximateNumberOfMessages"]):
+                out["dead"] = f"{a['ApproximateNumberOfMessages']} review(s) were given up on after repeated tries."
+        except Exception:  # noqa: BLE001
+            pass
+    day = time.strftime("%Y-%m-%d", time.gmtime(now))
+    notes = [o for o in _list(DATA, f"feedback/{day}/", limit=500)]
+    if notes:
+        out[f"feedback:{day}:{len(notes)}"] = f"{len(notes)} feedback note(s) today (latest on the admin page)."
+    return out
+
+
+def alert(found: dict, now: float | None = None) -> list[str]:
+    """Email what is new: each problem at most once every two hours while it lasts. Returns what was sent."""
+    if not ALERTS or not found:
+        return []
+    now = now or time.time()
+    told = _get_json(DATA, "alerts/told.json") or {}
+    fresh = {k: v for k, v in found.items() if now - told.get(k, 0) > 2 * 3600}
+    if not fresh:
+        return []
+    import boto3
+
+    body = ("Thought Coach needs a look:\n\n" + "\n".join(f"- {v}" for v in fresh.values())
+            + f"\n\nAdmin page: https://{os.environ.get('TC_DOMAIN') or 'thoughtcoach.org'}/api/admin\n")
+    boto3.client("sns").publish(TopicArn=ALERTS, Subject="Thought Coach: needs attention", Message=body)
+    keep = {k: t for k, t in told.items() if now - t < 2 * 86400}
+    _put_json(DATA, "alerts/told.json", {**keep, **{k: now for k in fresh}})
+    return list(fresh)
+
+
 def watchdog() -> dict:
+    try:
+        alert(problems())
+    except Exception:  # noqa: BLE001 - telling someone must never stop the queue being looked after
+        pass
+    return _watchdog()
+
+
+def _watchdog() -> dict:
     """Every few minutes (a schedule): reviews waiting with no worker running get one. A worker that
     stops mid-review (a spot server taken back, a crash) leaves its game to come back to the queue
     later, when nothing else would wake a server for it."""
@@ -2393,6 +2510,12 @@ def handler(event: dict, context) -> dict:
                     s["plan"] = review_plan(s, eta_model())  # expected seconds per step, for the waiting page's countdown
                     if s.get("state") == "queued" and not s.get("cold_start"):
                         s["plan"]["queue"] = queue_wait(eta_model())  # servers are up but busy: the games ahead
+                    note = maintenance()
+                    if note:  # servers being updated: say so, and count the rest of it (and a server starting) into the wait
+                        s["maintenance"] = note
+                        if s.get("state") == "queued":
+                            s["plan"]["queue"] = max(s["plan"].get("queue", 0), note["left_s"] + eta_model()["boot_warm"])
+                            s["cold_start"] = False  # the wait is the update, shown as one step
                 except Exception:  # noqa: BLE001
                     pass
             return reply(200, s)

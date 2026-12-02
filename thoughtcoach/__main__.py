@@ -12,6 +12,7 @@ import argparse
 import json
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -82,6 +83,9 @@ def pgn_finished(path: Path) -> bool:
     return game is not None and game.headers.get("Result", "*") != "*"
 
 
+from .progress import Told  # noqa: E402
+
+
 def fetch_pgn(game_id: str, folder: Path) -> Path:
     """The game's PGN from lichess (public game export), cached in `folder` once the game is over."""
     path = folder / f"{game_id}.pgn"
@@ -89,8 +93,21 @@ def fetch_pgn(game_id: str, folder: Path) -> Path:
         url = f"https://lichess.org/game/export/{game_id}?clocks=true&opening=true"
         # lichess rejects some default client User-Agents; send a generic one.
         request = urllib.request.Request(url, headers={"User-Agent": "thoughtcoach/0.1"})
-        with urllib.request.urlopen(request, timeout=30) as response:
-            text = response.read().decode("utf-8")
+        text = None
+        for wait in (0, 4, 15, 45):  # lichess asks clients to slow down now and then (429), and has its moments: try again
+            time.sleep(wait)
+            try:
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    text = response.read().decode("utf-8")
+                break
+            except urllib.error.HTTPError as err:
+                if err.code == 404:
+                    raise Told("lichess has no game with this id (it may have been deleted or the link is wrong)") from err
+                if err.code not in (429, 500, 502, 503, 504) or wait == 45:
+                    raise Told(f"lichess wouldn't give the game's record just now (it answered {err.code}): send the game again in a few minutes") from err
+            except OSError as err:
+                if wait == 45:
+                    raise Told("lichess couldn't be reached for the game's record: send the game again in a few minutes") from err
         write(path, text)
         print(f"downloaded {path}", file=sys.stderr)
     return path
@@ -315,6 +332,11 @@ def cmd_review(args: argparse.Namespace) -> int:
             gid = recording["game_id"]
             pgn_path = Path(args.pgn) if args.pgn else fetch_pgn(gid, Path(args.games))
             game = read_pgn(pgn_path)
+            variant = str(game.headers.get("Variant") or "").strip()
+            if variant.lower() not in ("", "standard", "from position"):
+                # the engine and the coaching are for standard chess; a variant used to crash the engine, or (King of
+                # the Hill) be reviewed as if it were ordinary chess
+                raise Told(f"Thought Coach reviews standard chess only: this was {'an' if variant[:1].lower() in 'aeiou' else 'a'} {variant} game")
             color = args.color or recording["my_color"]
             me = chess.WHITE if color == "white" else chess.BLACK
             events = recording.get("events") or []

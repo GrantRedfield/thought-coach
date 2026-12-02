@@ -8,6 +8,7 @@ it can still be loaded and summarised.
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -27,14 +28,22 @@ def load_recordings(path: str | Path) -> list[dict]:
     return games
 
 
+_SQUARE = re.compile(r"^[a-h][1-8]$")
+
+
 def validate(game: dict) -> None:
     if game.get("format") not in GAME_FORMATS:
         raise ValueError(f"not a Thought Coach arrow recording (format={game.get('format')!r})")
-    for i, event in enumerate(game["events"]):
-        if event.get("type") not in EVENT_TYPES:
-            raise ValueError(f"event {i}: unknown type {event.get('type')!r}")
-        if not isinstance(event.get("t"), (int, float)):
-            raise ValueError(f"event {i}: missing timestamp")
+    # An event this version doesn't know (a newer extension), or one without a time, is left out, not fatal: one
+    # stray line used to cost the player the whole review.
+    events = game.get("events")
+    if not isinstance(events, list):
+        raise ValueError("the recording has no events")
+    def squares_ok(e: dict) -> bool:  # an arrow to a square that isn't on the board is noise, not a reason to stop
+        return all(e.get(k) is None or (isinstance(e.get(k), str) and _SQUARE.match(e[k])) for k in ("from", "to", "square", "orig", "dest"))
+
+    game["events"] = [e for e in events if isinstance(e, dict) and e.get("type") in EVENT_TYPES and isinstance(e.get("t"), (int, float))
+                      and squares_ok(e)]
 
 
 def squares_of(placement: str) -> dict[str, str]:

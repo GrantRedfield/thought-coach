@@ -81,3 +81,45 @@ def test_a_false_game_over_cannot_delete_audio_recorded_after_it():
     assert "rec.clocksStoppedSince = null;  // a move was played" in src and "CLOCKS_STOPPED_MS = 15000" in src
     bg = (EXT / "background.js").read_text(encoding="utf-8")
     assert "!have.has(a.start_t)" in bg                                               # earlier audio is carried into the next hand-over
+
+
+def test_a_stray_event_is_left_out_not_fatal():
+    from thoughtcoach import arrows
+    game = {"format": sorted(arrows.GAME_FORMATS)[0], "events": [{"t": 1, "type": "position"}, {"t": "soon", "type": "position"},
+                                                                {"t": 2, "type": "from_a_newer_extension"}, "junk", {"t": 3, "type": "shape_add"}]}
+    arrows.validate(game)
+    assert [e["t"] for e in game["events"]] == [1, 3]
+    game["events"] = [{"t": 1, "type": "shape_add", "from": "e2", "to": "e4"}, {"t": 2, "type": "shape_add", "from": "z9", "to": "q0"},
+                      {"t": 3, "type": "pick_up", "square": "h8"}]
+    arrows.validate(game)
+    assert [e["t"] for e in game["events"]] == [1, 3]                              # the arrow to a square off the board is dropped
+
+
+def test_a_failed_review_tells_the_player_in_words():
+    from thoughtcoach import worker
+    from thoughtcoach.progress import Told
+    assert worker.plain_error(Told("lichess has no game with this id")) == "lichess has no game with this id"
+    assert "not in list" not in worker.plain_error(ValueError("'z9' is not in list"))      # a program's error, not words for a player
+    msg = worker.plain_error(RuntimeError("cuda exploded at 0x7f"))
+    assert "0x7f" not in msg and "something went wrong while reviewing this game" in msg and "send the game again" in msg
+
+
+def test_the_page_script_plays_a_whole_game_without_a_false_game_over():
+    """The extension's own page script, run against a scripted lichess page (tests/ext_harness.js): seven seconds of
+    stopped clocks in mid-game and a time scramble must not end the game early. Nothing is added to the page and
+    nothing is handed over until the real end, and then exactly once."""
+    import json
+    import shutil
+    import subprocess
+    import pytest
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    r = subprocess.run([node, str(EXT.parent / "tests" / "ext_harness.js"), str(EXT / "content.js")], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-400:]
+    got = json.loads(r.stdout.strip().splitlines()[-1])
+    assert not got["errors"], got["errors"]
+    assert got["positions_recorded"] == got["positions_shown"]                       # every position of the game was recorded
+    assert got["game_over_declared"] == 1 and got["resumed"] == 0                    # once, at the real end
+    assert got["added_to_page_before_the_end"] == 0 and got["handed_over_before_the_end"] == 0
+    assert got["handed_over_in_all"] == 1 and got["first_hand_over_s_after_the_end"] is not None
