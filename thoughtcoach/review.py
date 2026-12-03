@@ -137,37 +137,6 @@ def decision(m: dict, rec: dict, window: dict | None, tone: dict | None, white: 
     q3 = m.get("q3") or {}
     drawn_sans = {d["move_san"] for d in m.get("drawn_candidates") or [] if d.get("legal")}
     loss = m.get("wp_loss") or 0
-    # The coaching for this position, from what was recorded and what the engine found.
-    lines = []
-    went = f"Win chance {pct(m['wp_before'])} → {pct(m['wp_after'])} (engine estimate)."
-    if m.get("mistake"):
-        lines.append(("what", f"{label} cost {pts(loss)} of win chance. {went}"))
-        if m.get("gap") == "time_trouble":
-            lines.append(("why", "Played in time trouble: the review doesn't count this against your thinking."))
-        if m["best_move_san"] in drawn_sans:
-            lines.append(("good", f"The engine's best move, {m['best_move_san']}, was among your candidates."))
-        elif m.get("best_move_san"):
-            lines.append(("gap", f"The engine's best move, {m['best_move_san']}, isn't in your recorded thinking."))
-        if reply.get("san"):
-            lines.append(("why", f"Their best reply was {reply['san']}: " + (
-                "it is in your recorded thinking, and the move you chose didn't answer it." if reply.get("recorded")
-                else "it isn't in your recorded thinking (you may still have seen it).")))
-        lesson = {"wrongly_rejected": coach.FOCUS["keep_best"][1], "opponent_idea": coach.FOCUS["their_idea"][1],
-                  "missed_candidate": coach.FOCUS["widen"][1], "no_thoughts": coach.FOCUS["widen"][1],
-                  "time_trouble": coach.FOCUS["clock"][1]}.get(m.get("gap"), coach.FOCUS["test_reply"][1])
-        if reply.get("recorded"):
-            lesson = coach.FOCUS["test_reply"][1]
-        lines.append(("lesson", lesson))
-    elif crit and crit.get("critical") and not crit.get("obvious"):
-        lines.append(("good", f"Only one move held here, {crit['best']}, and you found it. {went}"))
-    else:
-        lines.append(("what", f"{label} held. {went}"))
-        if m["best_move_san"] in drawn_sans and m["move_san"] == m["best_move_san"]:
-            lines.append(("good", "The engine's best move: you drew it and played it."))
-    if q3.get("status") in ("spotted", "handled", "not_drawn"):
-        rec_txt = "is in your recorded thinking" if q3["status"] == "spotted" else "isn't in your recorded thinking"
-        res_txt = "your move dealt with it" if (q3["status"] == "handled" or not m.get("mistake")) else "your move didn't hold against it"
-        lines.append(("threat", f"Their threat before your move, {q3['threat_san']}, {rec_txt}; {res_txt}."))
     return {
         "ply": m["ply"], "label": label, "played": played, "best": best_uci, "cands": cands, "depth": depth_mod.words(m.get("depth")),
         "ideas": _shapes(window, "opponent_idea"), "circles": _circles(window),
@@ -179,7 +148,7 @@ def decision(m: dict, rec: dict, window: dict | None, tone: dict | None, white: 
         "gap": SHORT.get(m.get("gap"), "") if m.get("mistake") else "",
         "time": m.get("time_spent_pgn"), "engine": engine,
         "played_line": _line(m["fen"], rec.get("played_line_san") or ""),
-        "coach": lines, "cls": cls, "cmp": cmp_rows, "held": table["held"], "rec": _events(window, m),
+        "cls": cls, "cmp": cmp_rows, "held": table["held"], "rec": _events(window, m),
         "tl": {"n": sum(1 for r in table["rows"] if r["how"] and r["how"] != ["hover"]),
                "strong": any(r["how"] and r["tier"] == "strong" for r in table["rows"]), "ev": lab._evidence(m),
                "q3": ({"spotted": "met" if not m.get("mistake") else "open", "handled": "quiet",
@@ -216,21 +185,6 @@ def _stats_html(stats: list[dict]) -> str:
         + ("<em>small sample</em>" if s.get("small") else "") + "</span></div>" for s in stats)
 
 
-def _report_section(key: str, title: str, stat: str, rows: list[tuple[int | None, str]], intro: str = "", open_: bool = False,
-                    fold: bool = False) -> str:
-    """fold: the rows sit behind "All N, one by one" (for a section that opens with a chart of the same rows)."""
-    if fold and rows:
-        inner = "".join(f"<button type='button' class='row' data-pos='{p}'>{t}</button>" if p is not None else f"<p class='row'>{t}</p>" for p, t in rows)
-        body = (f"<p class='intro'>{intro}</p>" if intro else "") + f"<details class='u-more'><summary>All {len(rows)}, one by one</summary><div>{inner}</div></details>"
-        return (f"<details class='rs' id='r-{key}'{' open' if open_ else ''}><summary><span class='rt'>{_e(title)}</span>"
-                f"<span class='rv'>{stat}</span></summary><div class='rb'>{body}</div></details>")
-    body = (f"<p class='intro'>{intro}</p>" if intro else "") + ("".join(
-        f"<button type='button' class='row' data-pos='{p}'>{t}</button>" if p is not None else f"<p class='row'>{t}</p>"
-        for p, t in rows) if rows else "<p class='none'>Nothing to show for this game.</p>")
-    return (f"<details class='rs' id='r-{key}'{' open' if open_ else ''}><summary><span class='rt'>{_e(title)}</span>"
-            f"<span class='rv'>{stat}</span></summary><div class='rb'>{body}</div></details>")
-
-
 def _segbar(title: str, segs: list[tuple[str, str, list[int]]]) -> str:
     """A bar in parts, each a button that lists its decisions: [(label, tone, positions)]. Parts with nothing in them
     are left out of the bar and named after it, so a zero is said and not drawn as a sliver."""
@@ -243,124 +197,401 @@ def _segbar(title: str, segs: list[tuple[str, str, list[int]]]) -> str:
     none = [label for label, _, ps in segs if not ps]
     return (f"<div class='segwrap'><p class='segt'>{_e(title)} <small>of {total}</small></p><div class='seg' aria-hidden='true'>{bar}</div>"
             f"<div class='segleg' role='group' aria-label='{_e(title)}'>{keys}</div>"
-            + (f"<p class='segnone'>None this game: {_e('; '.join(none).lower())}.</p>" if none else "") + "<div class='segout' hidden></div></div>")
+            + (f"<p class='segnone'>None this game: {_e('; '.join(none).lower())}.</p>" if none else "") + "</div>")
 
 
 STYLE_COLOR = {"sv": "#20c997", "cr": "#fd7e14", "gu": "#339af0", "hu": "#e64980"}   # as on the Thinking Profile (thinking.COLOR)
+HIST_SHORT = {"rejected": "Strong candidate passed over", "not_recorded": "Strong move not among the recorded candidates",
+              "resource": "Their strongest reply not recorded", "threat_seen": "Threat recorded, not dealt with"}
 
 
-def _styles_section(sty: dict, decisions: dict) -> str:
-    """How the approach changed within the game: a bar by style (each part lists its decisions), then what the counts
-    say by phase, by clock and by outcome. Descriptive: no style is ranked."""
+def _rows(rows: list[tuple[int | None, str]], limit: int = 6, none: str = "Nothing to show for this game.") -> str:
+    """Rows that open their position; past `limit` the rest wait behind "Show all N"."""
+    one = lambda p, t: f"<button type='button' class='row' data-pos='{p}'>{t}</button>" if p is not None else f"<p class='row'>{t}</p>"  # noqa: E731
+    if not rows:
+        return f"<p class='quiet'>{none}</p>"
+    head = "".join(one(p, t) for p, t in rows[:limit])
+    rest = "".join(one(p, t) for p, t in rows[limit:])
+    return head + (f"<details class='u-more'><summary>Show all {len(rows)}</summary><div>{rest}</div></details>" if rest else "")
+
+
+def _block(title: str, stat: str, body: str, intro: str = "") -> str:
+    return (f"<section class='dblock'><h3>{_e(title)}{f' <small>{stat}</small>' if stat else ''}</h3>"
+            + (f"<p class='intro'>{intro}</p>" if intro else "") + body + "</section>")
+
+
+def _gcard(key: str, title: str, body: str, wide: bool = False) -> str:
+    return f"<section class='gcard{' wide' if wide else ''}' id='g-{key}'><h3>{_e(title)}</h3>{body}</section>"
+
+
+def _big(value: str, label: str, sub: str = "") -> str:
+    return f"<div class='gstat'><b>{_e(value)}</b><span>{_e(label)}</span>{f'<small>{_e(sub)}</small>' if sub else ''}</div>"
+
+
+def _ratebar(label: str, k: int, n: int, tone: str, seg: list[int], drill: str) -> str:
+    """One rate as a bar that opens the decisions it counts: `k of n`, drawn against the whole."""
+    w = 100 * k / n if n else 0
+    return (f"<button type='button' class='rate' data-seg='{','.join(map(str, seg))}' data-label='{_e(drill)}' aria-expanded='false'{'' if seg else ' disabled'}>"
+            f"<span class='rl'>{_e(label)}</span><span class='rt' aria-hidden='true'><i class='t-{tone}' style='width:{max(w, 1.5):.1f}%'></i></span>"
+            f"<b>{coach.ratio(k, n) if n else 'none'}</b></button>")
+
+
+def _range(label: str, f: dict) -> str:
+    """This game as a dot against the band its earlier games span (lo to hi), with their pooled rate as a tick."""
+    (hk, hn), (bk, bn) = f["here"], f["before"]
+    if not hn or not bn or not f["range"]:
+        return ""
+    lo, hi = f["range"]
+    where = {"above": "above that range", "below": "below that range", "within": "inside that range"}.get(f["where"], "too few here to place")
+    return (f"<div class='rng'><p><b>{_e(label)}</b> {pct(hk / hn)} here <small>({hk} of {hn}) · earlier games {pct(lo)} to {pct(hi)} · {where}</small></p>"
+            f"<div class='rtrack' role='img' aria-label='{_e(label)}: {pct(hk / hn)} in this game; earlier games from {pct(lo)} to {pct(hi)}'>"
+            f"<i style='left:{lo * 100:.1f}%;width:{max((hi - lo) * 100, 1):.1f}%'></i><u style='left:{bk / bn * 100:.1f}%'></u><b style='left:{hk / hn * 100:.1f}%'></b></div></div>")
+
+
+def game_parts(report: dict, analysis: dict, decisions: dict, white: bool) -> dict:
+    """The one set of counts every view of a game reads (Insights and each Explore destination), worked out once from
+    lab.threat_state and lab.cand_state, so two views can't disagree about the same thing."""
+    from .questions import best_move
+
+    s, moves = report["summary"], [m for m in report["moves"] if m["ply"] - 1 in decisions]
+    lab_ = lambda m: f"{m['move_number']}{'.' if white else '...'} {m['move_san']}"  # noqa: E731
+    by_no = {m["move_number"]: m for m in moves}
+    threats = {k: [] for k, _ in lab.THREAT_STATES}
+    for m in moves:
+        st_ = lab.threat_state(m)
+        if st_:
+            threats[st_].append(m)
+    cands = {k: [] for k, _ in lab.CAND_STATES}
+    for m in moves:
+        cands[lab.cand_state(m)].append(m)
+    with_c = [m for m in moves if lab.cand_state(m) != "none"]
+    t = timing.game(analysis, report) if analysis.get("moves") else None
+    weak = [dict(w, pos=by_no[w["move"]]["ply"] - 1) for w in s.get("q1_list") or [] if w.get("move") in by_no]
+    pieces = [dict(w, pos=by_no[w["move"]]["ply"] - 1) for w in s.get("q2_list") or [] if w.get("move") in by_no]
+    return {"moves": moves, "lab": lab_, "threats": threats, "n_threats": sum(len(v) for v in threats.values()),
+            "dealt": len(threats["rec_met"]) + len(threats["quiet"]), "recorded": len(threats["rec_met"]) + len(threats["rec_open"]),
+            "cands": cands, "with_c": with_c, "strong": len(cands["strong_played"]) + len(cands["strong_passed"]),
+            "bm": best_move([{"id": report["game"].get("id"), "report": report}]), "weak": weak, "pieces": pieces, "time": t, "s": s,
+            "pos": lambda ms: [m["ply"] - 1 for m in ms]}
+
+
+def _seg_of(title: str, groups: dict, names: tuple, tones: dict, P: dict) -> str:
+    return _segbar(title, [(label, tones[k], P["pos"](groups[k])) for k, label in names])
+
+
+T_TONE = {"rec_met": "good", "rec_open": "select", "quiet": "quiet", "open": "opp"}
+C_TONE = {"strong_played": "good", "strong_passed": "select", "no_strong": "bad", "none": "none"}
+T_SHORT = (("rec_met", "Recorded, dealt with"), ("rec_open", "Recorded, not dealt with"), ("quiet", "Dealt with, not recorded"), ("open", "Neither"))
+C_SHORT = (("strong_played", "Strong, and played"), ("strong_passed", "Strong, passed over"), ("no_strong", "None strong"), ("none", "None recorded"))
+
+
+def _mod(key: str, title: str, body: str, go: str, link: str) -> str:
+    return (f"<section class='mod' id='g-{key}'><h3>{_e(title)}</h3>{body}"
+            f"<button type='button' class='modgo' data-view-go='deep' data-sub-go='{go}'>{_e(link)} &rarr;</button></section>")
+
+
+def insights_view(report: dict, P: dict, ins: dict, summ: dict, sty: dict, hist: dict | None, trn: dict, decisions: dict,
+                  train_html: str, hist_line: str) -> str:
+    """Insights: the one thing this game showed, three numbers behind it, four small charts that each open their
+    evidence, one thing that went well and one thing to train."""
+    pos = lambda ps: [p - 1 for p in ps if p - 1 in decisions]  # noqa: E731
+    short = lambda v: re.sub(r"^(\d+) of (\d+).*$", r"\1/\2", v)  # noqa: E731
+    metrics = "".join(f"<button type='button' class='im' data-seg='{','.join(map(str, pos(x['plies'])))}' data-label='{_e(x['label'])}' "
+                      f"data-explain='{_e(x['explain'])}' aria-expanded='false'><b>{_e(short(x['value']))}</b><span>{_e(x['label'])}</span></button>" for x in ins["metrics"])
+    lead = (f"<section class='gi-lead' id='game-takeaway'><div class='gl-main'><p class='eyebrow'>What this game showed</p><h2>{_e(ins['title'])}</h2><p class='ib'>{_e(ins['body'])}</p>"
+            f"<p class='ih habit'><b>{_e(ins['habit'][0])}.</b> {_e(ins['habit'][1])}</p>{hist_line}"
+            f"</div><div class='ins-metrics' role='group' aria-label='The numbers behind it'>{metrics}</div></section>")
+    mods = []
+    nc, bm = len(P["with_c"]), P["bm"]
+    if nc:
+        mods.append(_mod("cands", "Finding and choosing", f"<p class='mbig'><b>{pct(P['strong'] / nc)}</b><span>had a strong move among your candidates <small>{P['strong']} of {nc}</small></span></p>"
+                         + _seg_of("Your reviewed moves", P["cands"], C_SHORT, C_TONE, P), "cands", "Candidate Decisions"))
+    if P["n_threats"]:
+        n = P["n_threats"]
+        mods.append(_mod("threats", "Their threats", f"<p class='mbig'><b>{pct(P['dealt'] / n) if n >= 5 else coach.ratio(P['dealt'], n)}</b><span>dealt with by your moves "
+                         f"<small>{P['dealt']} of {n} · {P['recorded']} recorded</small></span></p>"
+                         + _seg_of("Their real threats", P["threats"], T_SHORT, T_TONE, P), "four", "The Four Questions"))
+    cs = lab.clock_split(report)
+    (hk, hn, hp), (lk, ln, lp) = cs["hi"], cs["lo"]
+    mins = f"{cs['low_s'] / 60:.0f} min" if cs["low_s"] >= 120 else f"{cs['low_s']:.0f} s"
+    t = P["time"]
+    if hn or ln:
+        body = ("<p class='gsub'>Costly moves, by time left</p>" + _ratebar(f"Over {mins}", hk, hn, "bad", pos(hp), f"Costly with more than {mins} left")
+                + _ratebar(f"Under {mins}", lk, ln, "bad", pos(lp), f"Costly with under {mins} left"))
+        if t:
+            body += f"<p class='gnote'>Median think: {t['crit_median']:.0f} s where one move held, {t['other_median']:.0f} s elsewhere.</p>"
+        mods.append(_mod("time", "Time", body, "time", "Time Management"))
+    reviewed = len(P["moves"])
+    if sty["enough"]:
+        mods.append(_mod("styles", "How you decided", _segbar("Placed decisions by approach", [(sty["names"][k], f"s-{k}", pos(sty["by"][k]["plies"])) for k in lab.STYLE_ORDER])
+                         + f"<p class='gnote'>{reviewed - sty['n']} of {reviewed} had too little recorded to place. A description, not a ranking.</p>", "styles", "Thinking Styles"))
+    else:
+        mods.append(_mod("styles", "How you decided", f"<p>{_e(sty['lines'][0])}</p>", "styles", "Thinking Styles"))
+    well = summ["well"][:1]
+    foot = ((f"<section class='mod well'><h3>What went well</h3><p>{_e(well[0]['text'])}{' <em>small sample</em>' if well[0].get('small') else ''}</p></section>" if well else "")
+            + f"<section class='mod train' id='g-train'><h3>What to train next</h3>{train_html}</section>")
+    return lead + f"<div class='gi-mods n{len(mods)}'>{''.join(mods)}</div><div class='gi-foot'>{foot}</div>"
+
+
+# ---------------------------------------------------------------- Explore: six destinations, one board
+DEEP = (("four", "The Four Questions"), ("cands", "Candidate Decisions"), ("styles", "Thinking Styles"), ("history", "Historical Patterns"),
+        ("time", "Time Management"), ("found", "Recorded Discoveries"))
+QUESTIONS = (("threats", "What does my opponent want?", "Their threats"), ("weak", "Where are the weaknesses?", "Weaknesses"),
+             ("pieces", "Which piece is worst placed?", "Worst-placed piece"), ("cands", "What are my candidates?", "Candidate moves"))
+
+
+def _xrow(pos: int, main: str, side: str = "", cat: str = "", note: str = "", hl: str = "", cats: str = "", tone: str = "") -> str:
+    """One position in a list: selecting it puts it on the Explore board with its evidence."""
+    return (f"<button type='button' class='xrow' data-xpos='{pos}' data-cat='{cat}' data-note='{_e(note)}' data-hl='{hl}' data-cats='{cats}'>"
+            + (f"<i class='dot t-{tone}' aria-hidden='true'></i>" if tone else "") + f"<span class='xm'>{main}</span><span class='xs'>{side}</span></button>")
+
+
+def _chips(opts: list[tuple[str, str, int]], tones: dict | None = None) -> str:
+    """Filter chips for a list: [(key, label, count)]; "all" is added in front."""
+    total = sum(n for _, _, n in opts)
+    out = f"<button type='button' class='fchip on' data-f='' aria-pressed='true'>All <b>{total}</b></button>"
+    out += "".join(f"<button type='button' class='fchip' data-f='{k}' aria-pressed='false'>" + (f"<i class='dot t-{tones[k]}'></i>" if tones else "")
+                   + f"{_e(lb)} <b>{n}</b></button>" for k, lb, n in opts if n)
+    return f"<div class='fchips' role='group' aria-label='Show which'>{out}</div>"
+
+
+def _empty(text: str) -> str:
+    return f"<p class='empty'>{_e(text)}</p>"
+
+
+def _qcard(key: str, q: str, value: str, unit: str, viz: str, n: int) -> str:
+    return (f"<button type='button' class='qcard2{'' if n else ' none'}' data-q='{key}' aria-pressed='false'><span class='qq'>{_e(q)}</span>"
+            + (f"<span class='qv'><b>{value}</b><span>{unit}</span></span>{viz}<span class='qgo'>Explore {n} position{'s' * (n != 1)} &rarr;</span>" if n
+               else f"<span class='qnone'>{unit}</span>") + "</button>")
+
+
+def _minibar(groups: list[tuple[str, int]]) -> str:
+    return "<span class='seg mini' aria-hidden='true'>" + "".join(f"<i class='t-{tone}' style='flex-grow:{n}'></i>" for tone, n in groups if n) + "</span>"
+
+
+def four_view(P: dict, decisions: dict) -> str:
+    L, pos = P["lab"], P["pos"]
+    th, n_t = P["threats"], P["n_threats"]
+    cd, nc, bm = P["cands"], len(P["with_c"]), P["bm"]
+    weak, pieces = P["weak"], P["pieces"]
+    w_rec = sum(1 for w in weak if w.get("you"))
+    p_rec = sum(1 for w in pieces if w.get("you"))
+    grid = (_qcard("threats", QUESTIONS[0][1], pct(P["dealt"] / n_t) if n_t >= 5 else coach.ratio(P["dealt"], n_t) if n_t else "", f"{P['dealt']} of {n_t} dealt with by your moves" if n_t else "No real threats in the positions reviewed.",
+                   _minibar([(T_TONE[k], len(th[k])) for k, _ in lab.THREAT_STATES]), n_t)
+            + _qcard("weak", QUESTIONS[1][1], f"{w_rec} of {len(weak)}", "weaknesses in your recorded thinking" if weak else "No lasting weaknesses found in this game.",
+                     _minibar([("good", w_rec), ("none", len(weak) - w_rec)]), len(weak))
+            + _qcard("pieces", QUESTIONS[2][1], f"{p_rec} of {len(pieces)}", "worst-placed pieces in your recorded thinking" if pieces else "No position in this game qualified: no piece stayed badly placed for long.",
+                     _minibar([("good", p_rec), ("none", len(pieces) - p_rec)]), len(pieces))
+            + _qcard("cands", QUESTIONS[3][1], pct(P["strong"] / nc) if nc else "", f"{P['strong']} of {nc} with a strong move among your candidates" if nc else "No candidates were recorded in this game.",
+                     _minibar([(C_TONE[k], len(cd[k])) for k, _ in lab.CAND_STATES if k != "none"]), nc))
+    panels = []
+    # 1. their threats: was it recorded, and did the move deal with it (two separate facts)
+    rows = "".join(_xrow(m["ply"] - 1, f"<b>{_e(L(m))}</b> threat {_e(m['q3']['threat_san'])}", dict(T_SHORT)[k], k, f"Their threat was {m['q3']['threat_san']}. {lb}.",
+                         cats="cand,idea,threat", tone=T_TONE[k]) for k, lb in lab.THREAT_STATES for m in th[k])
+    panels.append(("threats", _chips([(k, lb, len(th[k])) for k, lb in T_SHORT], T_TONE) + f"<div class='xlist'>{rows}</div>",
+                   "Whether your move dealt with a threat is the engine's reading of the move. Whether you recorded it is only what was drawn or said: a threat dealt with and not recorded may well have been seen."))
+    rows = "".join(_xrow(w["pos"], f"<b>{_e(w['kind'].capitalize())} on {_e(w['square'])}</b> <small>{'yours' if w.get('side') == 'yours' else 'theirs'} · from move {w['move']}</small>",
+                         (f"recorded at move {w.get('you_move', w['move'])} ({_e(w['you'])})" if w.get("you") else "not recorded"), "rec" if w.get("you") else "not",
+                         f"{w['kind'].capitalize()} on {w['square']} ({'your side' if w.get('side') == 'yours' else 'their side'}), {'at move %s' % w['move'] if w.get('last', w['move']) == w['move'] else 'there from move %s to move %s' % (w['move'], w.get('last'))}."
+                         + (f" The engine's line through it: {w['engine_line']}." if w.get("engine_line") else ""), hl=w["square"], cats="cand,idea", tone="good" if w.get("you") else "none") for w in weak)
+    panels.append(("weak", _chips([("rec", "Recorded", w_rec), ("not", "Not recorded", len(weak) - w_rec)], {"rec": "good", "not": "none"}) + f"<div class='xlist'>{rows}</div>",
+                   "Each weakness is counted once, however many moves it lasted, and counts as recorded if you marked the square or drew through it at any point."))
+    rows = "".join(_xrow(w["pos"], f"<b>{_e(w['piece'].capitalize())} on {_e(w['square'])}</b> <small>move {w['move']} · reached {pct(w.get('activity') or 0)} of its squares</small>",
+                         _e(w["you"]) if w.get("you") else "not recorded", "rec" if w.get("you") else "not",
+                         f"Your {w['piece']} on {w['square']} did least." + (f" The engine's way to improve it: {w['engine_line']}." if w.get("engine_line") else ""), hl=w["square"], cats="cand,best",
+                         tone="good" if w.get("you") else "none") for w in pieces)
+    panels.append(("pieces", (_chips([("rec", "Recorded", p_rec), ("not", "Not recorded", len(pieces) - p_rec)], {"rec": "good", "not": "none"}) + f"<div class='xlist'>{rows}</div>") if pieces else "",
+                   "A piece qualifies when it reached few of its squares over the moves that followed."))
+    rows = "".join(_xrow(m["ply"] - 1, f"<b>{_e(L(m))}</b>", dict(C_SHORT)[k] + (" · engine's first choice" if m.get("best_move_san") in decisions[m['ply'] - 1]['drawn'] else ""), k,
+                         f"{lb}." + (" The engine's exact first choice was among them." if m.get("best_move_san") in decisions[m['ply'] - 1]['drawn'] else ""), cats="cand,best", tone=C_TONE[k])
+                   for k, lb in lab.CAND_STATES for m in cd[k])
+    panels.append(("cands", _chips([(k, lb, len(cd[k])) for k, lb in C_SHORT], C_TONE) + f"<div class='xlist'>{rows}</div>",
+                   f"A strong move is one within 5 points of the engine's first choice, so an equally good alternative counts. The engine's exact first choice was among your candidates {coach.ratio(bm['found'], bm['total'])}: a narrower count, shown apart."))
+    body = "".join(f"<div class='qpanel' data-q='{k}' hidden><p class='qh'><b>{_e(dict((a, c) for a, _, c in QUESTIONS)[k])}</b></p>{html_}<p class='gnote'>{_e(note)}</p></div>" for k, html_, note in panels if html_)
+    return (f"<div class='qgrid' role='group' aria-label='The four questions'>{grid}</div>"
+            "<p class='gnote qlead'>These four counts measure different things: the first is what your moves did, the others what was recorded. Select a question to walk through its positions on one board.</p>" + body)
+
+
+def cands_view(P: dict, decisions: dict) -> str:
+    L, cd, nc = P["lab"], P["cands"], len(P["with_c"])
+    if not P["moves"]:
+        return _empty("No reviewed decisions in this game.")
+    chose = len(cd["strong_played"])
+    flow = ("<div class='flow'>"
+            f"<div class='fstep'><small>Finding</small><b>{coach.ratio(P['strong'], nc) if nc else 'none'}</b><span>decisions with a strong move among your recorded candidates</span></div><span class='farrow' aria-hidden='true'>&rarr;</span>"
+            f"<div class='fstep'><small>Choosing</small><b>{coach.ratio(chose, P['strong']) if P['strong'] else 'none'}</b><span>of those where the move you played was strong too</span></div></div>")
+    def row(m, k, lb):
+        d = decisions[m["ply"] - 1]
+        rec = [r for r in d["cmp"] if r["how"]]
+        top = max(rec, key=lambda r: r["wp"]) if rec else None
+        loss = round((m.get("wp_loss") or 0) * 100)
+        secs = f"{m['time_spent_pgn']:.0f} s" if m.get("time_spent_pgn") is not None else ""
+        return (f"<button type='button' class='xrow trow' data-xpos='{m['ply'] - 1}' data-cat='{k}' data-note='{_e(lb)}.' data-hl='' data-cats='cand,best'><span class='tc-m'><i class='dot t-{C_TONE[k]}'></i><b>{_e(L(m))}</b></span>"
+                f"<span class='tc-k'>{_e(dict(C_SHORT)[k])}</span>"
+                f"<span class='tc-r'>{_e(top['san']) + ' <small>' + pct(top['wp']) + '</small>' if top else '<small>none</small>'}</span>"
+                f"<span class='tc-p'>{pct(m['wp_after'])}</span><span class='tc-l{' cost' if m.get('mistake') and k != 'strong_played' else ''}'>{'−' + str(loss) if loss else '0'}</span>"
+                f"<span class='tc-t'>{secs}</span></button>")
+    rows = "".join(row(m, k, lb) for m in P["moves"] for k, lb in lab.CAND_STATES if lab.cand_state(m) == k)
+    return (flow + _seg_static("All reviewed decisions", [(lb, C_TONE[k], len(cd[k])) for k, lb in lab.CAND_STATES])
+            + _chips([(k, lb, len(cd[k])) for k, lb in C_SHORT], C_TONE)
+            + "<div class='thead' aria-hidden='true'><span>Move</span><span>Decision</span><span>Best recorded</span><span>After</span><span>Pts</span><span>Time</span></div>"
+            + f"<div class='xlist table'>{rows}</div>"
+            + "<p class='gnote'>Best recorded: the strongest move in your recorded thinking, and its win chance. After: your win chance after the move played. Pts: points of win chance the move gave up.</p>")
+
+
+def _seg_static(title: str, segs: list[tuple[str, str, int]]) -> str:
+    total = sum(n for _, _, n in segs)
+    if not total:
+        return ""
+    return (f"<div class='segwrap'><p class='segt'>{_e(title)} <small>of {total}</small></p><div class='seg' role='img' aria-label='{_e('; '.join(f'{lb}: {n}' for lb, _, n in segs))}'>"
+            + "".join(f"<i class='t-{tone}' style='flex-grow:{n}'></i>" for _, tone, n in segs if n) + "</div></div>")
+
+
+def styles_view(P: dict, sty: dict, decisions: dict) -> str:
+    if not sty["n"]:
+        return _empty(sty["lines"][0] if sty["lines"] else "Too little was recorded in this game to place any decision.")
     from . import style
     tag = {v[1]: v[2] for v in style.STYLES.values()}
-    pos = lambda ps: [p - 1 for p in ps if p - 1 in decisions]  # noqa: E731
-    bar = _segbar("Placed decisions by approach", [(f"{sty['names'][k]} ({tag[k].lower()})", f"s-{k}", pos(sty["by"][k]["plies"])) for k in lab.STYLE_ORDER]) if sty["enough"] else ""
-    rows = [(None, _e(t)) for t in sty["lines"]]
-    stat = (" · ".join(f"{sty['names'][k]} {len(sty['by'][k]['plies'])}" for k in lab.STYLE_ORDER if sty["by"][k]["plies"]) if sty["enough"] else "too little recorded")
-    return _report_section("styles", "How your thinking changed", stat, rows,
-                           "Each decision with enough recorded is placed by how wide you looked (three or more candidates) and whose idea came "
-                           "first. These describe how a decision was made, not how good it was, and not a fixed type of player. The Styles layer of the "
-                           "Thinking Timeline shows them in order.", open_=True).replace("<div class='rb'>", "<div class='rb'>" + bar, 1)
+    L, moves, n = P["lab"], P["moves"], len(P["moves"])
+    DOT, DOT_C = "<i></i>", "<i class='c'></i>"
+    bit = lambda k, c: "<i class='t-s-%s' style='flex-grow:%d'></i>" % (k, c[k])  # noqa: E731
+    cnt = lambda c: " · ".join("%s %d" % (sty["names"][k], c[k]) for k in lab.STYLE_ORDER if c.get(k))  # noqa: E731
+    quad = lambda k: (f"<button type='button' class='quad q-{k}' data-f='{k}' aria-pressed='false'><span class='qn'>{_e(sty['names'][k])}</span><b>{len(sty['by'][k]['plies'])}</b>"  # noqa: E731
+                      f"<span class='qdots' aria-hidden='true'>{''.join(DOT_C if p in sty['by'][k]['costly'] else DOT for p in sty['by'][k]['plies'])}</span><small>{_e(tag[k])}</small></button>")
+    qmap = ("<div class='qmap'><span class='ax ay'>Exploratory<i>four or more arrows</i></span><span class='ax ay2'>Focused<i>up to three</i></span>"
+            f"<div class='quads' role='group' aria-label='Decisions by approach'>{quad('sv')}{quad('cr')}{quad('gu')}{quad('hu')}</div>"
+            "<span class='ax ax1'>&larr; Opponent's ideas first</span><span class='ax ax2'>Own ideas first &rarr;</span></div>")
+    strip = "".join(f"<button type='button' class='stc{' s-' + sty['per'][m['ply']] if m['ply'] in sty['per'] else ' un'}{' cost' if m.get('mistake') else ''}' data-xpos='{m['ply'] - 1}' "
+                    f"data-note='{_e(sty['names'][sty['per'][m['ply']]] + ': ' + tag[sty['per'][m['ply']]].lower() + '.' if m['ply'] in sty['per'] else 'Too little recorded to place this decision.')}' data-hl='' data-cats='cand,idea' "
+                    f"title='{_e(L(m))}: {_e(sty['names'][sty['per'][m['ply']]] if m['ply'] in sty['per'] else 'not placed')}' aria-label='{_e(L(m))}'></button>" for m in moves)
+    phases = "".join(f"<div class='ph'><span>{_e(name.capitalize())}</span><span class='seg' aria-hidden='true'>{''.join(bit(k, c) for k in lab.STYLE_ORDER if c.get(k))}</span>"
+                     f"<small>{cnt(c)}</small></div>" for name, c in sty["phases"] if c)
+    rows = "".join(_xrow(m["ply"] - 1, f"<b>{_e(L(m))}</b>", _e(sty["names"][sty["per"][m["ply"]]]) + (" · costly" if m.get("mistake") else ""), sty["per"][m["ply"]],
+                         f"{sty['names'][sty['per'][m['ply']]]}: {tag[sty['per'][m['ply']]].lower()}.", cats="cand,idea", tone=f"s-{sty['per'][m['ply']]}") for m in moves if m["ply"] in sty["per"])
+    return (f"<div class='stgrid'><div>{qmap}</div><div class='stside'>"
+            f"<p class='ststat'><b>{sty['n']} of {n}</b> reviewed decisions had enough recorded to place.</p>"
+            + (f"<p class='ststat'><b>{sty['switches']} of {sty['n'] - 1}</b> times your approach changed from one placed decision to the next.</p>" if sty["n"] > 1 else "")
+            + f"<p class='gsub'>In order through the game</p><div class='ststrip'>{strip}</div><p class='gnote'>Hollow: not placed. Red edge: a costly move.</p>"
+            + (f"<p class='gsub'>By phase</p>{phases}" if phases else "") + "</div></div>"
+            + f"<div class='xlist'>{rows}</div>"
+            + "<p class='gnote'>How a decision was made, not how good it was: no approach is better, and one game is too few to compare them. Not a type of player; your approach changes from move to move.</p>")
 
 
-def _history_section(hist: dict) -> str:
-    rows = [(None, _e(t)) for _, t in hist["lines"]]
-    stat = f"{hist['n']} earlier {hist['speed'] or ''} game{'s' * (hist['n'] != 1)}".replace("  ", " ")
-    return _report_section("history", "This game beside your earlier games", stat, rows,
-                           "Only your own reviewed games at the same speed, played before this one. A kind of decision is called recurring from "
-                           f"{lab.RECURRING} games out of at least {lab.MIN_HISTORY}; a single game is never called better or worse, only placed against the range of the others. "
-                           "Each decision's own earlier examples are linked beside it.", open_=True)
+def history_view(P: dict, hist: dict | None, decisions: dict) -> str:
+    if not hist:
+        return _empty("No earlier games are set beside this review.")
+    if not hist["enough"]:
+        return "<div id='g-history'>" + _empty(hist["lines"][0][1] if hist["lines"] else "Too few earlier games at this speed to compare with yet.") + "</div>"
+    def rng(label, f, go):
+        (hk, hn), (bk, bn) = f["here"], f["before"]
+        if not hn or not bn or not f["range"]:
+            return ""
+        lo, hi = f["range"]
+        small = hn < 10
+        return (f"<div class='hr'><p class='hr-t'><b>{_e(label)}</b>{' <em>small sample</em>' if small else ''}</p>"
+                f"<div class='hr-n'><span><b>{pct(hk / hn)}</b> this game <small>{hk} of {hn}</small></span><span><b>{pct(bk / bn)}</b> earlier games together <small>{bk} of {bn}</small></span>"
+                f"<span><b>{pct(lo)}–{pct(hi)}</b> game by game</span></div>"
+                f"<div class='rtrack' role='img' aria-label='{_e(label)}: {pct(hk / hn)} in this game; earlier games {pct(lo)} to {pct(hi)}, {pct(bk / bn)} together'>"
+                f"<i style='left:{lo * 100:.1f}%;width:{max((hi - lo) * 100, 1):.1f}%'></i><u style='left:{bk / bn * 100:.1f}%'></u><b style='left:{hk / hn * 100:.1f}%'></b></div>"
+                f"<p class='gnote'>{f'Only {hn} here: too few to read this game against the others.' if small else 'The band is where your earlier games fell, not a margin of error; one game inside or outside it is not a trend.'}</p></div>")
+    ranges = rng("A strong move among your candidates", hist["strong"], "cands") + rng("Their threats dealt with", hist["threats"], "four")
+    rec = ""
+    for k, text in HIST_SHORT.items():
+        c = hist["classes"][k]
+        if not c["games"]:
+            continue
+        here = sum(1 for d in decisions.values() if d["cls"]["key"] == k)
+        state = "recurring" if c["games"] >= lab.RECURRING else "seen before"
+        ex = "".join(f"<a href='{_e(game_url(e['gid']))}/#pos-{e['ply'] - 1}'><b>{_e(e['label'])}</b><small>vs {_e(e['opp'])}</small></a>" for e in c["examples"])
+        rec += (f"<details class='recur'><summary><span class='rc-t'>{_e(text)}</span><span class='rt' aria-hidden='true'><i class='t-select' style='width:{c['games'] / hist['n'] * 100:.0f}%'></i></span>"
+                f"<b>{c['games']} of {hist['n']} games</b><em class='h-{state.split()[0]}'>{state}</em><small>{c['count']} decisions in those games{f' · {here} in this one' if here else ''}</small></summary>"
+                f"<div class='sims'>{ex}</div></details>")
+    return (f"<div id='g-history'><p class='qlead2'>Set beside your <b>{hist['n']}</b> earlier {_e(hist['speed'] or '')} games, played before this one.</p>"
+            f"<div class='hgrid'><div><p class='gsub'>This game against the others</p>{ranges or _empty('Too few decisions of these kinds here to place.')}</div>"
+            f"<div><p class='gsub'>In how many earlier games each pattern appeared</p>{rec or _empty('None of the patterns the review tracks appeared in your earlier games.')}"
+            f"<p class='gnote'>Called recurring from {lab.RECURRING} games out of at least {lab.MIN_HISTORY}. Open a pattern for its positions.</p></div></div></div>")
 
 
-def thinking_report(report: dict, analysis: dict, decisions: dict, white: bool, sty: dict | None = None, hist: dict | None = None) -> str:
-    s, moves = report["summary"], report["moves"]
-    lab = lambda m: f"{m['move_number']}{'.' if white else '...'} {m['move_san']}"  # noqa: E731
+def time_view(report: dict, P: dict, white: bool) -> str:
+    t = P["time"]
+    if not t:
+        return _empty("No clock data came with this game.")
+    cs = lab.clock_split(report)
+    (hk, hn, _), (lk, ln, _) = cs["hi"], cs["lo"]
+    mins = f"{cs['low_s'] / 60:.0f} min" if cs["low_s"] >= 120 else f"{cs['low_s']:.0f} s"
+    top = max(t["crit_median"], t["other_median"], 1)
+    bar = lambda lb, v, tone: (f"<div class='rate still'><span class='rl'>{lb}</span><span class='rt' aria-hidden='true'><i class='t-{tone}' style='width:{max(v / top * 100, 1.5):.1f}%'></i></span><b>{v:.0f} s</b></div>")  # noqa: E731
+    rb = lambda lb, k, n: (f"<div class='rate still'><span class='rl'>{lb}</span><span class='rt' aria-hidden='true'><i class='t-bad' style='width:{(100 * k / n if n else 0):.1f}%'></i></span><b>{coach.ratio(k, n) if n else 'none'}</b></div>")  # noqa: E731
+    ex = "".join(_xrow(p["ply"] - 1, f"<b>{_e(timing.label(p, white))}</b>", f"{p['time']:.0f} s · only {_e(p['best'])} held", "rushed", f"Only {p['best']} held here, and the move took {p['time']:.0f} s.", cats="cand,best", tone="bad") for p in t["rushed"][:3])
+    ex += "".join(_xrow(p["ply"] - 1, f"<b>{_e(timing.label(p, white))}</b>", f"{p['time']:.0f} s · {p['good']} moves about equal", "lingered", f"{p['good']} moves were about equally good here, and the move took {p['time']:.0f} s.", cats="cand,best", tone="time") for p in t["lingered"][:2])
+    return ("<div class='tmgrid'><div class='tmchart'><svg id='tm' tabindex='0' role='img' aria-label='Win chance, both clocks and the time spent on each of your moves, on one move axis. Select a point, or use the arrow keys, to read that move.'></svg><p class='tmread' id='tmread' aria-live='polite'></p>"
+            "<p class='gnote'>Top: your win chance (engine estimate). Middle: time left, yours solid and theirs dashed. Bottom: seconds on each of your moves; red is a costly move, a dot under a bar marks a position where only one move held.</p></div>"
+            f"<div class='tmside'><p class='gsub'>Median think time</p>{bar('Where one move held (%d)' % t['critical'], t['crit_median'], 'time')}{bar('Everywhere else', t['other_median'], 'time')}"
+            f"<p class='gsub'>Costly moves, by time left</p>{rb(f'Over {mins} left', hk, hn)}{rb(f'Under {mins} left', lk, ln)}"
+            f"<p class='gnote'>{_e(timing.sentence(t))} Counts, not causes: late positions are often harder too.</p>"
+            + (f"<p class='gsub'>Timing worth a look</p><div class='xlist'>{ex}</div>" if ex else "") + "</div></div>")
+
+
+def found_view(report: dict, P: dict, decisions: dict, white: bool) -> str:
+    from .insights import _phrase
+    me = "white" if white else "black"
     out = []
-    # Their threats: recognition and resolution, apart.
-    real = [m for m in moves if (m.get("q3") or {}).get("status") in ("spotted", "handled", "not_drawn")]
-    rec_n = sum(1 for m in real if m["q3"]["status"] == "spotted")
-    held = coach._held(report)
-    rows = []
-    for m in real:
-        st = m["q3"]["status"]
-        rows.append((m["ply"] - 1, f"<b>{_e(lab(m))}</b> threat {_e(m['q3']['threat_san'])}: "
-                     + ("in your recorded thinking" if st == "spotted" else "not in your recorded thinking")
-                     + "; " + ("your move dealt with it" if st == "handled" or not m.get("mistake") else "your move didn't hold")))
-    met = [m["ply"] - 1 for m in real if m["q3"]["status"] == "spotted" and not m.get("mistake")]
-    quiet = [m["ply"] - 1 for m in real if m["q3"]["status"] != "spotted" and (m["q3"]["status"] == "handled" or not m.get("mistake"))]
-    open_ = [m["ply"] - 1 for m in real if m["ply"] - 1 not in met and m["ply"] - 1 not in quiet]
-    seg = _segbar("Their real threats", [("Recorded, and your move dealt with it", "good", met),
-                                         ("Dealt with by your move, not recorded", "quiet", quiet), ("Not dealt with", "opp", open_)])
-    out.append(_report_section("threats", "Opponent threats", f"your moves dealt with {coach.ratio(len(met) + len(quiet), len(real))} · recorded {coach.ratio(rec_n, len(real))}",
-                               rows, "Two separate questions: did the move you played deal with their threat, and was the threat in your arrows or words? "
-                               "Where it wasn't recorded, the review can't tell whether you saw it or the move happened to cover it.", open_=True, fold=True).replace(
-                                   "<div class='rb'>", "<div class='rb'>" + seg, 1))
-    # Candidates.
-    from .questions import best_move  # the same count as the summary and the four questions
+    for i in sorted(report.get("insights") or [], key=lambda i: -i.get("weight", 0)):
+        body = i.get("body") or ""
+        q = re.search(r"'([^']{6,}?)'(?=[ ,.:;)]|$)", body)
+        quote = q.group(1) if q else ""
+        if i.get("kind") == "reaction" and quote and _phrase(quote, me) is None:
+            continue   # the words turn out to be about the opponent's position (stored before that was read from the player's side)
+        said = body[:q.start()].rstrip(" :,") + " …" + body[q.end():] if q else body
+        said = re.sub(r"^\s*…\s*", "", said).strip()
+        said = said[:1].upper() + said[1:]
+        ply = i.get("ply")
+        pos = ply - 1 if ply and ply - 1 in decisions else ply if ply in decisions else None
+        went = re.search(r"\((\d+% → \d+%)\)", body)
+        out.append(f"<article class='disc'><h4>{_e(i['head'])}</h4>"
+                   + (f"<p class='dmeta'>{_e(decisions[pos]['label'])}{f' · win chance {went.group(1)}' if went else ''}</p>" if pos is not None else "")
+                   + (f"<blockquote class='dq'><small>Recorded</small>“{_e(quote)}”</blockquote>" if quote else "")
+                   + f"<p class='dsys'><small>The review's reading</small>{_e(said)}</p>"
+                   + (f"<button type='button' class='xrow dgo' data-xpos='{pos}' data-cat='' data-note='{_e(i['head'])}.' data-hl='' data-cats='cand,idea,best'><span class='xm'>See it on the board</span><span class='xs'>&rarr;</span></button>" if pos is not None else "")
+                   + "</article>")
+    if not out:
+        return _empty("Nothing in the arrows or words of this game stood out beyond the move-by-move review.")
+    return (f"<div class='discs'>{''.join(out[:8])}</div>"
+            "<p class='gnote'>Each of these is read from what was drawn and said. The recorded words are quoted as heard; the reading beside them is the review's, and a mood word is evidence, not a diagnosis.</p>")
 
-    bm = best_move([{"id": report["game"].get("id"), "report": report}])
-    k, n = bm["found"], bm["total"]
-    tt_ = report.get("thresholds", {}).get("time_trouble", 30)
-    rej = [m for m in moves if m.get("mistake") and (m.get("q4") or {}).get("wrongly_rejected")
-           and not (m.get("clock_before") is not None and m["clock_before"] < tt_)]
-    rows = [(m["ply"] - 1, f"<b>{_e(lab(m))}</b>: a strong move ({_e(', '.join(m['q4']['wrongly_rejected'][:2]))}) was among your "
-                           f"candidates, and the move played cost {pts(m['wp_loss'])}") for m in rej]
-    with_c = [m for m in moves if any(d.get("legal") for d in m.get("drawn_candidates") or [])]
-    strong_n = sum(1 for m in with_c if (m.get("q4") or {}).get("found"))
-    rows += [(m["ply"] - 1, f"<b>{_e(lab(m))}</b>: best move {_e(m['best_move_san'])}, " + (lambda c: f"your only candidate" if c == 1 else f"among your {c} candidates")(len(decisions[m['ply'] - 1]['drawn'])))
-             for m in moves if m["ply"] - 1 in decisions and m["best_move_san"] in decisions[m["ply"] - 1]["drawn"]
-             and not m.get("mistake")][:4]
-    out.append(_report_section("cands", "Candidate moves", f"strong move among yours {coach.ratio(strong_n, len(with_c))} · engine's first choice {coach.ratio(k, n)}"
-                               + (f" · strong candidate passed over {len(rej)}" if rej else ""), rows,
-                               "A strong move is one within 5 points of the engine's first choice: an equally good alternative counts.", open_=True).replace(
-                                   "<div class='rb'>", "<div class='rb'>" + _segbar("Your reviewed moves", [
-                                       ("Strong move recorded, strong move played", "good", [m["ply"] - 1 for m in with_c if (m.get("q4") or {}).get("found") and not m.get("mistake")]),
-                                       ("Strong move recorded, weaker move played", "select", [m["ply"] - 1 for m in with_c if (m.get("q4") or {}).get("found") and m.get("mistake")]),
-                                       ("Candidates recorded, none of them strong", "bad", [m["ply"] - 1 for m in with_c if not (m.get("q4") or {}).get("found")]),
-                                       ("No candidate recorded", "none", [m["ply"] - 1 for m in moves if m not in with_c and m["ply"] - 1 in decisions])]), 1))
-    if sty:
-        out.append(_styles_section(sty, decisions))
-    if hist:
-        out.append(_history_section(hist))
-    # Weaknesses and worst pieces (Aagaard's questions 2 and 4).
-    w_rows, p_rows = [], []
-    for m in moves:
-        for w in (m.get("q1") or {}).get("weaknesses") or []:
-            w_rows.append((m["ply"] - 1, f"<b>{_e(lab(m))}</b>: {_e(w.get('kind', 'weakness'))} on {_e(w.get('square'))} ({_e(w.get('side', ''))})"
-                           + (" · in your recorded thinking" if w.get("you") else " · not in your recorded thinking")))
-        wp = (m.get("q2") or {}).get("worst")
-        if wp:
-            p_rows.append((m["ply"] - 1, f"<b>{_e(lab(m))}</b>: your {_e(wp.get('piece'))} on {_e(wp.get('square'))} reached {pct(wp.get('activity') or 0)} "
-                           f"of its squares; the engine's way: {_e(wp.get('engine_line', ''))}"))
-    out.append(_report_section("weak", "Positional weaknesses",
-                               coach.ratio(s.get("q1_found", 0), s.get("q1_weaknesses", 0)) + " recorded" if s.get("q1_weaknesses") else "none found",
-                               w_rows[:6]))
-    out.append(_report_section("pieces", "Worst-placed pieces",
-                               coach.ratio(s.get("q2_found", 0), s.get("q2_positions", 0)) + " recorded" if s.get("q2_positions") else "none found",
-                               p_rows[:6]))
-    # Psychology: what was said, set against the engine (insights.py), each at its move.
-    ins = [i for i in report.get("insights") or [] if i.get("kind") in ("reaction", "rosy", "gloomy", "gave_up", "inner", "hindsight", "instinct", "read_plan", "planned", "right_piece")]
-    rows = [(i["ply"] - 1 if i.get("ply") else None, f"<b>{_e(i['head'])}</b> {_e(i['body'])}") for i in ins]
-    out.append(_report_section("mind", "Psychology and confidence", f"{len(ins)} observation{'s' * (len(ins) != 1)}" if ins else "none",
-                               rows, "Read from what you said and drew, set against the engine. A mood word is evidence, not a diagnosis."))
-    # Time.
-    t = timing.game(analysis, report) if analysis.get("moves") else None
-    rows = []
-    if t:
-        for p in t["rushed"][:3]:
-            rows.append((p["ply"] - 1, f"<b>{_e(timing.label(p, white))}</b> {p['time']:.0f} s: only {_e(p['best'])} held"))
-        for p in t["lingered"][:2]:
-            rows.append((p["ply"] - 1, f"<b>{_e(timing.label(p, white))}</b> {p['time']:.0f} s with {p['good']} moves about equally good"))
-    stat = (f"{t['crit_median']:.0f} s on critical moves ({t['critical']}) · {t['other_median']:.0f} s elsewhere" if t else "not enough data")
-    out.append(_report_section("time", "Time management", stat, rows, _e(timing.sentence(t)) if t else ""))
-    # Critical decisions.
-    chosen = pick(report, analysis, 4) if analysis.get("moves") else []
-    rows = [(c["move"]["ply"] - 1, f"<b>{_e(lab(c['move']))}</b> " + (f"{pct(c['move']['wp_before'])} → {pct(c['move']['wp_after'])}"
-            + (f" · {_e(SHORT.get(c['move']['gap'], ''))}" if c["move"].get("gap") else "") if c["why"] == "costly" else "only one move held"))
-            for c in chosen]
-    out.append(_report_section("critical", "Critical decisions", f"{len(chosen)}", rows))
-    return "".join(out)
+
+def explore_view(report: dict, analysis: dict, P: dict, sty: dict, hist: dict | None, decisions: dict, white: bool) -> str:
+    """Explore: an overview of six destinations, each a chart whose parts list their positions, all read on one board."""
+    t, nc, n_t = P["time"], len(P["with_c"]), P["n_threats"]
+    found = found_view(report, P, decisions, white)
+    n_found = found.count("<article")
+    rec_n = sum(1 for k in HIST_SHORT if hist and hist["enough"] and hist["classes"][k]["games"] >= lab.RECURRING)
+    prev = {
+        "four": (f"<b>{coach.ratio(P['dealt'], n_t)}</b> threats dealt with" if n_t else "<b>No</b> real threats") + (f" · <b>{coach.ratio(P['strong'], nc)}</b> with a strong candidate" if nc else ""),
+        "cands": _minibar([(C_TONE[k], len(P["cands"][k])) for k, _ in lab.CAND_STATES]) + f"<b>{len(P['cands']['strong_passed'])}</b> strong candidate{'s' * (len(P['cands']['strong_passed']) != 1)} passed over",
+        "styles": (_minibar([(f"s-{k}", len(sty["by"][k]["plies"])) for k in lab.STYLE_ORDER]) + f"<b>{sty['n']} of {len(P['moves'])}</b> decisions placed") if sty["n"] else "Too little recorded to place",
+        "history": (f"<b>{hist['n']}</b> earlier {_e(hist['speed'] or '')} games · <b>{rec_n}</b> recurring pattern{'s' * (rec_n != 1)}" if hist and hist["enough"] else "Not enough earlier games yet" if hist else "No earlier games here"),
+        "time": f"<b>{t['crit_median']:.0f} s</b> where one move held · <b>{t['other_median']:.0f} s</b> elsewhere" if t else "No clock data",
+        "found": f"<b>{n_found}</b> from your arrows and words" if n_found else "Nothing stood out",
+    }
+    what = {"four": "Threats, weaknesses, the worst piece and candidates: what the recording shows for each.", "cands": "Did you find a strong move, and did you play one?",
+            "styles": "How each decision was made: wide or narrow, their idea or yours first.", "history": "How this game sits beside your earlier ones.",
+            "time": "Where the clock went, and whether it went where it mattered.", "found": "What the arrows and words showed that an engine alone can't."}
+    home = "<div class='xhome'>" + "".join(f"<button type='button' class='xcard' data-sub-go='{k}'><span class='xc-t'>{_e(tt)}</span><span class='xc-w'>{what[k]}</span><span class='xc-p'>{prev[k]}</span></button>" for k, tt in DEEP) + "</div>"
+    views = {"four": four_view(P, decisions), "cands": cands_view(P, decisions), "styles": styles_view(P, sty, decisions), "history": history_view(P, hist, decisions),
+             "time": time_view(report, P, white), "found": found}
+    nav = ("<button type='button' role='tab' data-sub-go='home' aria-selected='false'>Overview</button>"
+           + "".join(f"<button type='button' role='tab' data-sub-go='{k}' aria-selected='false'>{_e(t_)}</button>" for k, t_ in DEEP)
+           + "<button type='button' class='methgo' data-method>How the numbers are made</button>")
+    lead = {"four": "The four questions", "cands": "Did you find a strong move, and did you play one?", "styles": "How each decision was made", "history": "How does this game relate to your earlier games?",
+            "time": "Where the time went", "found": "What your arrows and words showed"}
+    return (f"<nav class='subtabs' role='tablist' aria-label='Explore'>{nav}</nav><div class='xwrap'><div class='xmain'>"
+            f"<div class='subv' data-sub='home' role='tabpanel' hidden>{home}</div>"
+            + "".join(f"<div class='subv' data-sub='{k}' role='tabpanel' hidden><h2 class='xh'>{_e(lead[k])}</h2>{views[k]}</div>" for k, _ in DEEP)
+            + "</div><aside class='xp' id='xp' aria-label='The selected position' hidden><div class='xp-head'><button type='button' class='xp-back' data-xclose>&larr; Back</button><b class='xp-title'></b>"
+              "<span class='xp-nav'><button type='button' data-xstep='-1' aria-label='Previous position in this list'>&#9664;</button><span class='xp-count'></span><button type='button' data-xstep='1' aria-label='Next position in this list'>&#9654;</button></span></div>"
+              "<div class='xp-board'><svg class='board xb' viewBox='0 0 360 360' role='img' aria-label='The selected position'></svg></div><div class='xp-ev'></div></aside></div>"
+            f"<dialog id='method' aria-label='How the numbers are made'><div class='method'><button type='button' class='mclose' data-mclose aria-label='Close'>&times;</button><h3>How the numbers are made</h3>{METHOD}</div></dialog>")
 
 
 METHOD = """<p><b>Win chance</b> is an engine estimate (Stockfish evaluation, mapped to the chance of winning the way lichess
@@ -403,7 +634,9 @@ def earlier_games(out_dir, games_dir, gid: str) -> list[dict] | None:
 
 def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line_for=None, game=None, player: str | None = None,
            earlier: list[dict] | None = None) -> str:
-    """`player`: whose game this is, when it isn't the reader's own (the public sample): the page says so up front.
+    """The single-game review: three views of one game (Review, Insights, Explore) in one page.
+
+    `player`: whose game this is, when it isn't the reader's own (the public sample): the page says so up front.
     `earlier`: the reader's own reviews played before this one (earlier_games); None leaves other games out."""
     g, s = report["game"], report["summary"]
     white = g["my_color"] == "white"
@@ -419,21 +652,20 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
             decisions[m["ply"] - 1] = decision(m, rec, windows.get(m["ply"]), tone.get(m["ply"]), white, crit.get(m["ply"]),
                                                report.get("thresholds") or {}, sans[m["ply"]] if m["ply"] < len(sans) else None)
     from . import badges, ui
-    # One class per decision (lab.classify), and the badge that stands for it in the move list and the filters: the
-    # same six badges as everywhere else, chosen from this page's reading of the decision so the two never disagree.
+    # One class per decision (lab.classify), and the badge that stands for it in the move list: the same six badges as
+    # everywhere else, chosen from this page's reading of the decision so the two never disagree.
     KIND = {"rejected": "rejected", "threat_seen": "threat", "resource": "threat", "not_recorded": "not_recorded", "costly": "not_recorded",
             "unknown": "unknown", "time": "unknown", "limited": "routine", "found_only": "found", "found": "found", "threat_met": "found",
             "threat_handled": "routine", "routine": "routine"}
     RAIL = {"not_recorded": lab.CLASSES["not_recorded"][0]}  # this page's name for the badge, the same as in the decision's heading
     classes = {d["ply"]: d["cls"] for d in decisions.values()}
-    cnt = {k: 0 for k in badges.ORDER}
-    for d_ in decisions.values():
-        d_["badge"] = KIND[d_["cls"]["key"]]
-        cnt[d_["badge"]] += 1
-    ins = lab.insight(report, analysis, classes)
     sty = lab.styles(report)
     for d_ in decisions.values():
+        d_["badge"] = KIND[d_["cls"]["key"]]
         d_["tl"]["st"] = sty["per"].get(d_["ply"])
+        lead, rest = lab.brief(d_["cls"]["improve"])
+        d_["cls"] = dict(d_["cls"], head=lab.HEADLINE[d_["cls"]["key"]], lead=lead, rest=rest)   # the short form the page leads with
+    ins = lab.insight(report, analysis, classes)
     hist = lab.history(report, classes, earlier) if earlier is not None and not player else None
     trn = lab.training(ins, report, classes)
     picked = lab.moments(report, analysis, classes, 4) if analysis.get("moves") else []
@@ -445,55 +677,49 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
         last = before.get(i, after.get(i, last))
         wp.append(round(last, 3))
     summ = coach.summary(report, analysis)
-    chosen = pick(report, analysis, n) if analysis.get("moves") else []
     moments = [{"pos": x["ply"] - 1, "label": decisions[x["ply"] - 1]["label"], "costly": x["key"] not in lab.POSITIVE,
                 "tone": x["tone"], "what": x["label"]} for x in picked if x["ply"] - 1 in decisions]
     # the page opens on the decision with the most to teach, which is often not the biggest loss
     focus_pos = next((x["ply"] - 1 for x in picked if x.get("first")), (summ["focus"]["start"] - 1) if summ["focus"].get("start") else 0)
     T = coach.third if player else (lambda x: x)  # someone else's game: "he", "his"
     if player:
-        summ["focus"]["why"] = T(summ["focus"]["why"])
         for w in summ["well"]:
             w["text"] = T(w["text"])
         for st_ in summ["stats"]:
             st_["label"], st_["tip"] = T(st_["label"]), T(st_.get("tip", ""))
         for d_ in decisions.values():
-            d_["coach"] = [(k, t if k == "lesson" else T(t)) for k, t in d_["coach"]]
-            d_["cls"] = dict(d_["cls"], what=T(d_["cls"]["what"]), evidence=T(d_["cls"]["evidence"]))
-            if d_["cls"]["key"] in ("found_only", "found", "threat_met", "threat_seen", "limited"):  # about him, not advice to the reader
-                d_["cls"]["improve"] = T(d_["cls"]["improve"])
+            c_ = d_["cls"]
+            about_him = c_["key"] in ("found_only", "found", "threat_met", "threat_seen", "limited")   # the rest is advice to the reader
+            d_["cls"] = dict(c_, what=T(c_["what"]), evidence=T(c_["evidence"]), head=T(c_["head"]),
+                             lead=T(c_["lead"]) if about_him else c_["lead"], rest=T(c_["rest"]) if about_him else c_["rest"])
         ins = dict(ins, title=T(ins["title"]), body=T(ins["body"]),
                    metrics=[dict(x, label=T(x["label"]), explain=T(x["explain"])) for x in ins["metrics"]],
                    also=[dict(a, text=T(a["text"])) for a in ins["also"]])
     gid_ = report["game"].get("id") or ""
     data = {"fens": fens, "sans": sans, "ucis": ucis, "wp": wp, "white": white, "dec": decisions, "moments": moments, "third": bool(player),
-            "gid": gid_, "src": "sample" if player else "game", "back": game_url(gid_) + "/",
-            "ins": {"metrics": [{"explain": x["explain"], "pos": [q - 1 for q in x["plies"] if q - 1 in decisions]} for x in ins["metrics"]],
-                    "also": [[q - 1 for q in a["plies"] if q - 1 in decisions] for a in ins["also"]]},
+            "gid": gid_, "src": "sample" if player else "game", "back": game_url(gid_) + "/", "obs": ins["title"],
             "hist": ({"n": hist["n"], "enough": hist["enough"], "speed": hist["speed"],
                       "cls": {k: {"games": v["games"], "count": v["count"],
                                   "ex": [{"href": f"{game_url(e['gid'])}/#pos-{e['ply'] - 1}", "label": e["label"], "opp": e["opp"]} for e in v["examples"]]}
                               for k, v in hist["classes"].items() if v["examples"]}} if hist else None),
             "modes": {k: [v, lab.MODE_NAME[v]] for k, v in lab.CLASS_MODE.items()},
             "styles": {k: [sty["names"][k], STYLE_COLOR[k]] for k in lab.STYLE_ORDER} if sty["n"] else None,
-            "start": focus_pos, "kinds": {k: [v[0], RAIL.get(k, v[1]), v[2], v[3]] for k, v in badges.KINDS.items()}, "cats": [{"key": k, "label": lb, "color": c, "dash": d, "on": on} for k, lb, c, d, on in CATS]}
+            "ck": [[r["ply"], r.get("clock_after"), r.get("opp_clock")] for r in analysis.get("moves", []) if r.get("ply") is not None and r.get("clock_after") is not None],
+            "tm": [{"p": m["ply"] - 1, "t": m.get("time_spent_pgn"), "c": (recs.get(m["ply"]) or {}).get("clock_after"),
+                    "o": (recs.get(m["ply"]) or {}).get("opp_clock"), "x": bool(m.get("mistake")), "k": bool((crit.get(m["ply"]) or {}).get("critical"))}
+                   for m in report["moves"] if m["ply"] - 1 in decisions] if analysis.get("moves") else [],
+            "start": focus_pos, "kinds": {k: [v[0], RAIL.get(k, v[1]), v[2], v[3]] for k, v in badges.KINDS.items()},
+            "cats": [{"key": k, "label": lb, "color": c, "dash": d, "on": on} for k, lb, c, d, on in CATS]}
     blob = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
     pieces = "".join(chess.svg.PIECES[sym].replace('id="', 'id="p-', 1) for sym in "PNBRQKpnbrqk")
 
     me, them = (g["white"], g["black"]) if white else (g["black"], g["white"])
     res = g.get("result", "*")
     outcome = "Draw" if res == "1/2-1/2" else ("Win" if (res == "1-0") == white else "Loss") if res in ("1-0", "0-1") else "Unfinished"
-    f = summ["focus"]
-    well = "".join(f"<li>{_e(w['text'])}{' <em>small sample</em>' if w.get('small') else ''}</li>" for w in summ["well"])
-    dec = "".join(f"<button type='button' class='mchip {d['kind']}' data-pos='{d['ply'] - 1}' data-cats='cand,idea,best,reply'>"
-                  f"<b>{_e(d['label'])}</b><small>{_e(d['text'])}</small></button>" for d in summ["decisions"])
-    mom = "".join(f"<button type='button' class='mchip t-{m['tone']}' data-pos='{m['pos']}' data-cats='cand,idea,best,reply'>"
-                  f"<b>{_e(m['label'])}</b><small>{_e(m['what'])}</small></button>" for m in moments)
     legend = "".join(
         f"<label class='cat'><input type='checkbox' data-cat='{k}'{' checked' if on else ''}><svg viewBox='0 0 28 10' aria-hidden='true'>"
         f"<line x1='1' y1='5' x2='27' y2='5' stroke='{c}' stroke-width='3' stroke-dasharray='{d}'/></svg>{_e(lb)}</label>"
         for k, lb, c, d, on in CATS)
-    sample = ""  # whose game it is rides in the meta line (below), not in a block of its own
     # little or nothing recorded: the page says so at the top, because without arrows or words this is an engine review
     n_th, n_mv = s.get("moves_with_thoughts", 0), s.get("moves_reviewed", 0)
     thin = ""
@@ -503,47 +729,28 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
                 "which moves you considered, and what you expected from your opponent. Next game, draw two or three candidate arrows "
                 "or say them out loud when a position needs a real decision. "
                 "<a href='https://thoughtcoach.org/play'>How to show your thinking</a></p>")
-    voice_off = sample + thin + ("<p class='note'>Voice was off this game: the thinking here comes from your arrows and circles only.</p>"
-                 if report.get("voice") == "off" else "")
-    chart = game_chart(report, analysis, [x["ply"] for x in picked], "." if white else "...") if analysis.get("moves") else ""
-    aagaard = questions.render(questions.compute([{"id": g["id"], "report": report}], examples=6),
-                               title="The four questions, position by position", link="lichess",
-                               sub="Every position where the engine found something to see, and whether it is in your recorded thinking.")
+    notes = thin + ("<p class='note'>Voice was off this game: the thinking here comes from your arrows and circles only.</p>"
+                    if report.get("voice") == "off" else "")
     story_url = game_url(g["id"], story=True)
-    # the takeaway's first sentence leads; the rest opens under "Why?"
-    from .story import _split_first  # (never splits at a move number: "At 22. Qc1")
-    why_first, why_rest = _split_first(f["why"])
-    short = lambda v: re.sub(r"^(\d+) of (\d+).*$", r"\1/\2", v)  # noqa: E731
-    stats = summ["stats"]
-    ins_metrics = "".join(f"<button type='button' class='im' data-m='{i}' aria-expanded='false'><b>{_e(short(x['value']))}</b>"
-                          f"<span>{_e(x['label'])}</span></button>" for i, x in enumerate(ins["metrics"]))
-    ins_also = "".join(f"<button type='button' class='alsob' data-also='{i}'>{_e(a['text'])}</button>" if a["plies"] else
-                       f"<span class='alsob'>{_e(a['text'])}</span>" for i, a in enumerate(ins["also"]))
-    rail = ("<div class='tsr railfilters'>"
-            + "".join(f"<button type='button' class='tsb' data-kind='{k}' title='{RAIL.get(k, badges.KINDS[k][1])}: show these moves'>"
-                      f"{badges.chip(k)}<b>{cnt[k]}</b><span>{RAIL.get(k, badges.KINDS[k][1])}</span></button>"
-                      for k in badges.ORDER if cnt[k] and k != "routine") + "</div>") if any(cnt.values()) else ""
-    strip = ("<section class='tstrip' aria-label='Your decisions at a glance'><p class='k'>Your decisions</p><div class='tsr'>"
-             + "".join(f"<button type='button' class='tsb' data-kind='{k}' title='{RAIL.get(k, badges.KINDS[k][1])}: show these moves'>"
-                       f"{badges.chip(k)}<b>{cnt[k]}</b><span>{RAIL.get(k, badges.KINDS[k][1])}</span></button>"
-                       for k in badges.ORDER if cnt[k] and k != "routine")
-             + (f"<span class='tsr-r'>{badges.chip('routine', True)} {cnt['routine']} routine</span>" if cnt["routine"] else "")
-             + "</div></section>") if any(cnt.values()) else ""
-
-    # this game beside the earlier ones: one line in the band (the finding's own kind first), the rest in the report
+    # this game beside the earlier ones: one line with the game's finding (the finding's own kind first)
     hist_line = ""
     if hist:
         WANT = {"selection": "rejected", "widen": "not_recorded", "resource": "resource", "threats": "threats", "candidates": "strong"}
         lead_h = next((t for k, t in hist["lines"] if k == WANT.get(ins["key"])), hist["lines"][0][1] if hist["lines"] else "")
         if lead_h:
-            hist_line = f"<p class='ih hl'><b>Across your games.</b> {_e(lead_h)} <a href='#r-history'>More</a></p>"
+            hist_line = f"<p class='ih hl'><b>Across your games.</b> {_e(lead_h)}</p>"
     practise = "".join(
         f"<a class='tgo' href='/puzzles/#game/{_e(gid_)}-{p}?back={quote(game_url(gid_) + '/#pos-' + str(p - 1), safe='')}'>Practice {_e(decisions[p - 1]['label'])}</a>"
         for p in trn["plies"] if p - 1 in decisions) if not player else ""
-    train = (f"<div class='trainrec' id='practice'><p class='k'>Recommended practice</p><p><b>{_e(trn['title'])}.</b> {_e(T(trn['why']))}</p><p class='tgos'>{practise}"
+    train = (f"<div class='trainrec' id='practice'><p><b>{_e(trn['title'])}.</b> {_e(T(trn['why']))}</p><p class='tgos'>{practise}"
              + (f"<a class='tgo alt' href='/puzzles/#{trn['mode']}/1'>Master Moments: {_e(trn['mode_name'])}</a>" if trn["mode"] else
                 "<a class='tgo alt' href='https://thoughtcoach.org/play'>How to show your thinking</a>")
              + ("" if player else "<a class='tgo alt' href='/training/'>Your training</a>") + "</p></div>")
+    P = game_parts(report, analysis, decisions, white)
+    insights_html = (insights_view(report, P, ins, summ, sty, hist, trn, decisions, train, hist_line))
+    deep_html = explore_view(report, analysis, P, sty, hist, decisions, white)
+    keys = ("<span class='keys' role='group' aria-label='Step through the important decisions'><button type='button' data-key='prev' aria-label='Previous of these decisions'>&#9664;</button>"
+            "<span class='keylab'>Key moments</span><button type='button' data-key='next' aria-label='Next of these decisions'>&#9654;</button></span>")
 
     page = f"""<!doctype html>
 <html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -551,358 +758,534 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>{pieces}
 {''.join(f"<marker id='ah-{k}' viewBox='0 0 10 10' refX='5' refY='5' markerWidth='3.2' markerHeight='3.2' orient='auto-start-reverse'><path d='M0 0 10 5 0 10z' fill='{c}'/></marker>" for k, _, c, _, _ in CATS)}
 <marker id='ah-var' viewBox='0 0 10 10' refX='5' refY='5' markerWidth='3.2' markerHeight='3.2' orient='auto'><path d='M0 0 10 5 0 10z' fill='#9c36b5'/></marker></defs></svg>
-<div class="review">
-  <header class="top"><div class="gameheading">
-      {'' if player else f'<a class="homelink" href="{_e(home_url())}">&larr; Back to your home page</a>'}
-      <h1>{_e(g['white'])} <span class="vs">vs</span> {_e(g['black'])}</h1>
-      <div class="gamemeta"><b class="result {outcome.lower()}">{outcome} · {_e(res.replace('-', '–'))}</b><span>{_e(coach.human_tc(g.get('time_control')))}</span>
-        <span>{_e(g['my_color'].capitalize())}</span><span>{len(analysis.get('moves') or []) or s['moves_reviewed']} moves · {s['moves_reviewed']} reviewed</span>{f"<span>{_e(player)}'s game, shared with his permission</span>" if player else ""}</div></div>
-    <div class="headeractions">{'' if player else sharing.BUTTON}<a class="storycta" href="{_e(story_url)}">&#9654; Watch Game Story</a></div></header>
-  <nav class="reviewnav" aria-label="Review sections"><a class="active" href="#workspace">Move by move</a><a href="#report">Thinking Report</a>
-    <a href="#analysis">Deep Analysis</a><span class="navnote">Post-game analysis</span></nav>
-  {voice_off}
-  <section class="insight" id="game-takeaway" aria-label="What this game shows">
-    <div class="ins-main"><p class="k">What this game shows</p><h2>{_e(ins['title'])}</h2><p class="ib">{_e(ins['body'])}</p>
-      <p class="ih habit"><b>{_e(ins['habit'][0])}.</b> {_e(ins['habit'][1])}</p>{hist_line}</div>
-    <div class="ins-metrics" role="group" aria-label="The numbers behind it">{ins_metrics}</div>
-    <div class="ins-explain" hidden></div>
-    <div class="ins-foot">{f"<div class='dec'><p class='k'>Key moments</p><div class='chips'>{mom}</div></div>" if mom else ""}</div>
-    {ui.disclose(T("More from this game"), (f"<div class='also'><p class='k'>Also in this game</p>{ins_also}</div>" if ins_also else "")
-        + (f"<p class='k'>What went well</p><ul class='wl'>{well}</ul>" if well else "") + f"<div class='stats'>{_stats_html(summ['stats'])}</div>")}
-  </section>
-  <section class="ws" id="workspace" aria-label="The board and the selected position">
-    <div class="boardcol board-panel"><div class="panelheading"><span>Position</span><a class="jumpmoves" href="#move-history">Moves &darr;</a></div>
-      <div class="pl them"><span class="dotc {'b' if white else 'w'}"></span>{_e(them)}</div>
-      <div class="boardwrap"><div class="evalbar" aria-hidden="true"><i></i><span></span></div>
-        <svg class="board" viewBox="0 0 360 360" role="img" aria-label="Chess board"></svg></div>
-      <div class="pl me"><span class="dotc {'w' if white else 'b'}"></span>{_e(me)}</div>
-      <div class="varbar" hidden><span class="vt"></span><button type="button" class="vback">&#8617; Back to the game</button></div>
-      <div class="nav" role="group" aria-label="Move navigation">
-        <button type="button" data-go="first" aria-label="First position">&#9198;</button><button type="button" data-go="prev" aria-label="Previous move">&#9664;</button>
-        <span class="mv" aria-live="polite"></span>
-        <button type="button" data-go="next" aria-label="Next move">&#9654;</button><button type="button" data-go="last" aria-label="Last position">&#9197;</button>
-        <button type="button" data-go="flip" aria-label="Flip the board">&#8645;</button></div>
-      <div class="overlay-presets" role="group" aria-label="What the arrows show"><button type="button" data-preset="recorded">Recorded</button>
-        <button type="button" data-preset="compare">Compare</button><button type="button" data-preset="engine">Engine</button></div>
-      <p class="arrowkey" id="arrowkey" aria-live="polite" hidden></p>
-      <details class="cats"><summary>Customize overlays</summary><div class="legend">{legend}</div>
-        <label class="cat all"><input type="checkbox" data-all> Show every recorded arrow (the board shows the most relevant few)</label>
-        <p class="hint">Line style tells them apart as well as colour. Purple shows an engine variation you're exploring.</p></details>
-      <section class="tl" aria-label="Thinking Timeline"><div class="tlhead"><p class="k">Thinking Timeline</p>
-          <div class="tllayers" role="group" aria-label="What the timeline shows"><button type="button" data-layer="wp">Win chance</button><button type="button" data-layer="time">Think time</button>
-            <button type="button" data-layer="cands">Candidates</button><button type="button" data-layer="threats">Threats</button>
-            <button type="button" data-layer="crit">Critical</button><button type="button" data-layer="cover">Recording</button>{'<button type="button" data-layer="styles">Styles</button>' if sty["n"] else ''}</div></div>
-        <div class="tlbox"><svg id="tl" role="img" aria-label="The game from first move to last. Select a point to open that decision."></svg></div>
-        <div class="tlaxis" aria-hidden="true"><span>move 1</span><span class="tlnow"></span><span class="tlend"></span></div>
-        <p class="tlkey"></p></section>
+<div class="review" data-view="review">
+  <header class="gh">
+    <div class="gh-id">{'' if player else f'<a class="homelink" href="{_e(home_url())}" aria-label="Home: back to your home page"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg><span>Home</span></a>'}
+      <div><h1>{_e(g['white'])} <span class="vs">vs</span> {_e(g['black'])}</h1>
+      <p class="gamemeta"><b class="result {outcome.lower()}">{outcome} {_e(res.replace('-', '–'))}</b><span>{_e(coach.human_tc(g.get('time_control')))}</span><span>{_e(g['my_color'].capitalize())}</span>
+        <span>{len(analysis.get('moves') or []) or s['moves_reviewed']} moves, {s['moves_reviewed']} reviewed</span>{f"<span>{_e(player)}'s game, shared with his permission</span>" if player else ""}</p></div></div>
+    <nav class="vtabs" role="tablist" aria-label="Views of this game"><button type="button" role="tab" data-view="review" aria-selected="true">Review</button>
+      <button type="button" role="tab" data-view="insights" aria-selected="false">Insights</button><button type="button" role="tab" data-view="deep" aria-selected="false">Explore</button></nav>
+    <div class="gh-act">{'' if player else sharing.BUTTON}<a class="storycta" href="{_e(story_url)}">&#9654; <span class="lg">Watch Game </span>Story</a></div></header>
+  {notes}
+  <section class="view v-review" data-v="review" aria-label="Review, position by position">
+    <p class="obs"></p>
+    <div class="ws" id="workspace">
+      <div class="boardcol">
+        <div class="pl them"><span class="dotc {'b' if white else 'w'}"></span>{_e(them)}</div>
+        <div class="boardwrap"><div class="evalbar" aria-hidden="true"><i></i><span></span></div>
+          <svg class="board" viewBox="0 0 360 360" role="img" aria-label="Chess board"></svg></div>
+        <div class="pl me"><span class="dotc {'w' if white else 'b'}"></span>{_e(me)}</div>
+        <div class="under"><div class="varbar" hidden><span class="vt"></span><button type="button" class="vback">&#8617; Back to the game</button></div>
+          <p class="arrowkey" id="arrowkey" aria-live="polite"></p></div>
+        <div class="ctlrow">
+          <div class="ctl" role="group" aria-label="Move navigation">
+            <button type="button" data-go="first" aria-label="First position">&#9198;</button><button type="button" data-go="prev" aria-label="Previous move">&#9664;</button>
+            <span class="mv" aria-live="polite"></span>
+            <button type="button" data-go="next" aria-label="Next move">&#9654;</button><button type="button" data-go="last" aria-label="Last position">&#9197;</button>
+            {keys}<button type="button" class="movesbtn" data-sheet="open" aria-haspopup="dialog">Moves</button></div>
+          <div class="ovr"><div class="overlay-presets" role="group" aria-label="What the arrows show"><button type="button" data-preset="recorded">Recorded</button>
+              <button type="button" data-preset="compare">Compare</button><button type="button" data-preset="engine">Engine</button></div>
+            <button type="button" data-go="flip" aria-label="Flip the board">&#8645;</button>
+            <details class="ovl"><summary aria-label="Choose which arrows are shown">&#9881;</summary><div class="ovl-pop"><div class="legend">{legend}</div>
+              <label class="cat all"><input type="checkbox" data-all> Every recorded arrow (the board shows the most relevant few)</label>
+              <p class="hint">Line style tells them apart as well as colour. Purple is a move you selected or a variation.</p></div></details></div></div>
+      </div>
+      <div class="ctxcol">
+        <div class="ctxhead"><div class="ch-top"><h2 class="cl"></h2><span class="cb"></span></div><p class="cw"></p><p class="chl prose"></p></div>
+        <div class="dtabs" role="tablist" aria-label="About this decision"><button type="button" role="tab" data-dtab="coach">Coaching</button>
+          <button type="button" role="tab" data-dtab="think"><span class="wide">Recorded Thinking</span><span class="narrow">Thoughts</span></button><button type="button" role="tab" data-dtab="engine">Engine</button></div>
+        <div class="dpanel c-coach" data-panel="coach" role="tabpanel"></div>
+        <div class="dpanel c-think" data-panel="think" role="tabpanel" hidden></div>
+        <div class="dpanel c-engine" data-panel="engine" role="tabpanel" hidden></div>
+      </div>
+      <aside class="moves" id="move-history" aria-label="Move history">
+        <div class="mhead"><b>Moves</b><select id="mfilter" aria-label="Show which decisions"></select><button type="button" class="sheetx" data-sheet="close" aria-label="Close the move list">&times;</button></div>
+        <div class="c-moves"></div></aside>
     </div>
-    <div class="ctxcol analysis-panel">
-      <div class="ctxhead"><p class="eyebrow">SELECTED DECISION</p><h2 class="cl"></h2><p class="cw"></p><div class="cb"></div></div>
-      <section class="coachbox" aria-label="Coaching for this decision"><div class="c-coach"></div></section>
-      <details class="ctx" open><summary>Recorded thinking</summary><div class="c-think"></div></details>
-      <section class="ctx cmpbox" aria-label="Candidates compared"><h3>Candidates compared <small>win chance after each move (engine estimate)</small></h3><div class="c-cmp"></div></section>
-      <details class="ctx"><summary>Engine details</summary><div class="c-engine"></div></details>
-    </div>
-    <details class="ctx move-rail" id="move-history" open><summary>Move history</summary>
-      <div class="c-moves">{rail}<div class="move-col-head"><span>#</span><span>White</span><span>Black</span></div></div>
-      <p class="railhint">Select a reviewed move to see the position before the decision. Use &larr; / &rarr; to step through the game.</p></details>
+    <section class="tl" aria-label="Thinking Timeline"><div class="tlhead"><b>Thinking Timeline</b>
+        <select id="tllayer" aria-label="What the timeline shows"><option value="wp">Win chance</option><option value="time">Thinking time</option><option value="cands">Candidate breadth</option>
+          <option value="threats">Opponent awareness</option>{'<option value="styles">Thinking styles</option>' if sty["n"] else ''}<option value="crit">Critical decisions</option><option value="cover">Recording coverage</option></select>
+        <button type="button" class="tlinfo" aria-expanded="false" aria-controls="tlkey" aria-label="What this layer shows">i</button>{keys}
+        <span class="tlaxis" aria-hidden="true"><span class="tlnow"></span><span class="tlend"></span></span></div>
+      <p class="tlkey" id="tlkey" hidden></p>
+      <div class="tlbox"><svg id="tl" role="img" aria-label="The game from first move to last. Select a point to open that decision."></svg></div></section>
   </section>
-
-  <section class="report" id="report"><h2>Thinking Report</h2>
-    <p class="sectiondesc">Review the patterns in {'his' if player else 'your'} decisions, then select any row to return to its position.</p>
-    {T(thinking_report(report, analysis, decisions, white, sty, hist))}
-  </section>
-
-  <section class="deep" id="analysis"><h2>Deep Analysis</h2><p class="sectiondesc">Explore the evaluation, clocks, thinking time, and position-by-position evidence.</p>
-    <details class="rs" open><summary><span class="rt">The game, move by move</span><span class="rv">win chance, clocks, think time</span></summary>
-      <div class="rb chartbox">{chart}</div></details>
-    <details class="rs"><summary><span class="rt">Time where it mattered</span><span class="rv">median think time</span></summary><div class="rb">{time_card(report, analysis) if analysis.get("moves") else ""}</div></details>
-    <details class="rs"><summary><span class="rt">The four questions, position by position</span><span class="rv">boards from this game</span></summary><div class="rb">{coach.third_html(aagaard) if player else aagaard}</div></details>
-    <details class="rs"><summary><span class="rt">How the numbers are made</span><span class="rv">methodology</span></summary><div class="rb method">{METHOD}</div></details>
-  </section>
-  <section class="practice"><p class="k">{'What to take from his game' if player else 'Before your next game'}</p><p><b>{_e(ins['habit'][0])}.</b> {_e(ins['habit'][1])}</p>{train}</section>
+  <section class="view v-insights" data-v="insights" aria-label="Insights" hidden>{insights_html}</section>
+  <section class="view v-deep" data-v="deep" aria-label="Explore" hidden>{deep_html}</section>
 </div>
+<div class="sheetbg" data-sheet="close" hidden></div>
 {'' if player else sharing.PANEL}<div id="tip"></div>
 <script type="application/json" id="rvdata">{blob}</script>
 <script>{DASH_JS}</script><script>{JS}</script>{'' if player else f"<script>{sharing.JS}</script>"}
 </body></html>"""
-    return coach.third_html(page, keep=("habit", "method", "practice")) if player else page
+    return coach.third_html(page, keep=("habit", "method", "trainrec")) if player else page
 
 
 CSS = """
-body { overflow:auto; }
-.review { max-width:1400px; margin:0 auto; padding:12px 18px 40px; }
-.review .k { font-size:11.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); font-weight:700; margin:0 0 6px; }
-.review em { font-style:normal; font-size:11px; color:var(--warn); border:1px solid currentColor; border-radius:6px; padding:0 5px; margin-left:6px; white-space:nowrap; }
-header.top { display:grid; grid-template-columns:minmax(0, 1fr) auto auto; gap:4px 12px; align-items:end; margin-bottom:12px; }
-header.top .homelink { grid-column:1 / -1; }
-header.top h1 { margin:0; font-size:20px; } header.top h1 span { color:var(--muted); font-weight:400; }
-header.top .gi p { margin:2px 0 0; color:var(--fg2); font-size:13.5px; }
-.modes { display:flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
-.modes .mode { padding:9px 14px; color:var(--fg2); text-decoration:none; font-size:14px; font-weight:600; border-left:1px solid var(--line); min-height:40px; display:flex; align-items:center; }
-.modes .mode:first-child { border-left:0; } .modes .mode:hover { background:var(--s1-soft); color:var(--fg); }
-.modes .mode.story { background:var(--accent); color:var(--accent-fg, #fff); }
-.note { margin:0 0 12px; padding:8px 12px; border:1px solid var(--line); border-radius:10px; font-size:14px; color:var(--fg2); }
-.summary2 { display:grid; grid-template-columns:minmax(0, 1.5fr) minmax(0, 1fr); gap:14px; margin:6px 0 8px; align-items:start; }
-.summary2 .habit { margin:0 0 10px; } .summary2 .wl { margin:0 0 10px; padding-left:18px; } .summary2 .wl li::marker { content:"✓  "; color:var(--good); }
-.side2 { display:grid; gap:10px; align-content:start; } .storylink { width:100%; }
-@media (max-width:860px) { .summary2 { grid-template-columns:1fr; } }
-.summary { display:grid; grid-template-columns:minmax(0, 1.1fr) minmax(0, 1fr); gap:14px; margin-bottom:14px; align-items:start; }
-.focus { background:var(--card); border:1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-left:4px solid var(--accent); border-radius:14px; padding:16px 18px; }
-.focus h2 { margin:0 0 8px; font-size:21px; line-height:1.2; } .focus p { margin:0 0 10px; color:var(--fg2); font-size:14.5px; line-height:1.5; }
-.focus .habit { margin:0; padding:10px 12px; border-radius:10px; background:color-mix(in srgb, var(--good) 10%, transparent); border-left:3px solid var(--good); color:var(--fg); }
-.side { display:grid; gap:10px; align-content:start; }
-.well ul { margin:0; padding-left:18px; color:var(--fg2); font-size:14px; } .well li { margin:3px 0; } .well li::marker { content:"✓  "; color:var(--good); }
-.stats { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; }
-.st { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 10px; cursor:help; }
-.st b { display:block; font-size:17px; font-variant-numeric:tabular-nums; } .st span { color:var(--fg2); font-size:12.5px; }
-.chips { display:flex; flex-wrap:wrap; gap:6px; }
-.mchip { all:unset; box-sizing:border-box; cursor:pointer; display:inline-flex; align-items:center; gap:8px; min-height:40px; padding:6px 11px;
-  border-radius:10px; border:1px solid var(--line); background:var(--card); font-size:13.5px; }
-.mchip small { color:var(--muted); font-size:12px; } .mchip .n { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%;
-  background:var(--accent); color:var(--accent-fg, #fff); font-size:11.5px; font-weight:700; }
-.cl-line.practice a { font-weight:700; } .cl-line.practice .savepos { font:inherit; background:none; border:0; padding:0; color:var(--accent); cursor:pointer; font-weight:600; }
-.mchip.costly { border-left:3px solid var(--s2); } .mchip.good { border-left:3px solid var(--good); }
-.mchip:hover, .mchip.on { border-color:var(--accent); background:var(--s1-soft); }
-.mchip:focus-visible, .row:focus-visible, .nav button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-.storybtn { display:none; }
-.ws { display:grid; grid-template-columns:minmax(320px, 560px) minmax(0, 1fr); gap:18px; align-items:start; margin:6px 0 24px; }
-.boardcol { position:sticky; top:10px; display:grid; gap:8px; }
-.moments { display:flex; flex-wrap:wrap; gap:6px; align-items:center; } .moments .k { margin:0 4px 0 0; }
-.pl { display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; }
-.dotc { width:12px; height:12px; border-radius:50%; border:1px solid var(--muted); } .dotc.w { background:#f0f0f0; } .dotc.b { background:#222; }
-.boardwrap { display:grid; grid-template-columns:14px minmax(0, 1fr); gap:6px; }
-.board { width:100%; height:auto; aspect-ratio:1; display:block; border-radius:6px; box-shadow:0 6px 20px #0005; touch-action:pan-y; }
-.evalbar { position:relative; border-radius:4px; background:#2b2b2b; overflow:hidden; }
+/* ---- the page: a compact header, then one of three views */
+.review { --radius:12px; --sel:#9c36b5; max-width:1900px; margin:0 auto; padding:10px 20px 14px; display:flex; flex-direction:column; gap:8px; min-height:100svh; }
+.gh { display:flex; align-items:center; gap:10px 18px; flex-wrap:wrap; }
+.gh-id { display:flex; align-items:center; gap:10px; min-width:0; flex:1 1 260px; }
+.gh-id .homelink { margin:0 4px 0 0; display:inline-flex; align-items:center; gap:8px; height:44px; padding:0 18px 0 14px; border-radius:12px; background:var(--c-action); color:#fff;
+  font-size:16px; font-weight:800; text-decoration:none; white-space:nowrap; flex:none; } .gh-id .homelink:hover { filter:brightness(1.12); }
+.gh-id .homelink:focus-visible { outline:2px solid #ffc078; outline-offset:2px; }
+.gh-id h1 { margin:0; font-size:18px; letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .gh-id .vs { color:var(--muted); font-weight:400; }
+.gh-id > div { min-width:0; }
+.gamemeta { margin:1px 0 0; display:flex; flex-wrap:wrap; gap:0 10px; font-size:12.5px; color:var(--fg2); } .gamemeta span::before { content:"·"; margin-right:10px; color:var(--muted); }
+.result.win { color:var(--c-good); } .result.loss { color:var(--c-bad); } .result { font-weight:700; }
+.vtabs { display:flex; gap:2px; padding:3px; border-radius:10px; background:var(--sec); border:1px solid var(--line); }
+.vtabs button, .dtabs button, .subtabs button { all:unset; box-sizing:border-box; cursor:pointer; text-align:center; white-space:nowrap; color:var(--fg2); font-weight:600; }
+.vtabs button { padding:7px 16px; border-radius:7px; font-size:13.5px; min-height:34px; }
+.vtabs button[aria-selected=true] { background:var(--accent); color:var(--accent-fg); }
+.vtabs button:focus-visible, .dtabs button:focus-visible, .subtabs button:focus-visible, .ctl button:focus-visible, .ovr button:focus-visible, .keys button:focus-visible,
+.cmpr:focus-visible, .ev:focus-visible, .lnk:focus-visible, .row:focus-visible, [data-seg]:focus-visible, .mchip:focus-visible, .tgo:focus-visible, .nx:focus-visible,
+.sims a:focus-visible, .rpbig:focus-visible, .rpctl button:focus-visible, .playline:focus-visible, .movelist button:focus-visible, select:focus-visible, .tlinfo:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.gh-act { display:flex; align-items:center; gap:8px; margin-left:auto; }
+.storycta { display:inline-flex; align-items:center; min-height:36px; padding:0 14px; border-radius:8px; background:var(--c-action); color:#fff; text-decoration:none; font-weight:700; font-size:13px; white-space:nowrap; } .storycta:hover { filter:brightness(1.12); }
+.note { margin:0; padding:8px 12px; border-radius:9px; border:1px solid var(--line); background:var(--sec); font-size:13px; color:var(--fg2); } .note b { color:var(--fg); } .note a { color:var(--accent); }
+.view[hidden] { display:none !important; }
+.quiet { margin:0; color:var(--fg2); font-size:13.5px; line-height:1.5; }
+.lnk { all:unset; cursor:pointer; color:var(--accent); font-weight:600; font-size:inherit; text-decoration:underline; text-underline-offset:2px; }
+
+/* ---- Review: board | decision | moves, with the timeline across the bottom */
+.v-review { display:flex; flex-direction:column; gap:8px; min-height:0; }
+.obs { margin:0; display:flex; align-items:center; gap:10px; font-size:13px; color:var(--fg2); min-height:24px; white-space:nowrap; overflow:hidden; }
+.obs .obs-t { overflow:hidden; text-overflow:ellipsis; } .obs .obs-t b { color:var(--fg); font-weight:600; } .obs button { flex:none; }
+.obs .backi { all:unset; cursor:pointer; padding:3px 10px; border-radius:999px; border:1px solid var(--accent); color:var(--fg); font-weight:700; font-size:12.5px; }
+.obs .clr { all:unset; cursor:pointer; width:24px; height:24px; display:inline-grid; place-items:center; border-radius:50%; color:var(--fg2); } .obs .clr:hover { background:var(--s1-soft); }
+.ws { display:grid; grid-template-columns:minmax(0,43fr) minmax(0,42fr) minmax(176px,15fr); gap:10px; min-height:0; }
+.boardcol, .ctxcol, .moves, .tl { background:var(--sec); border:1px solid var(--line); border-radius:var(--radius); min-width:0; }
+.boardcol { display:flex; flex-direction:column; gap:5px; padding:8px 10px; min-height:0; }
+.pl { display:flex; align-items:center; gap:7px; font-size:12.5px; font-weight:600; line-height:1.2; }
+.dotc { width:11px; height:11px; border-radius:50%; border:1px solid var(--muted); flex:none; } .dotc.w { background:#f0f0f0; } .dotc.b { background:#222; }
+.boardwrap { display:flex; justify-content:center; gap:6px; container-type:inline-size; }
+svg.board { --b:calc(100cqw - 22px); width:var(--b); height:var(--b); border-radius:5px; display:block; touch-action:pan-y; }
+.evalbar { position:relative; width:16px; border-radius:3px; background:#2b2b2b; overflow:hidden; flex:none; }
 .evalbar i { position:absolute; left:0; right:0; bottom:0; background:#eee; transition:height .25s; }
-.evalbar span { position:absolute; left:50%; top:4px; transform:translateX(-50%); writing-mode:vertical-rl; font-size:10px; color:#888; }
-.varbar { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border-radius:10px;
-  background:color-mix(in srgb, #9c36b5 16%, transparent); border:1px solid #9c36b5; font-size:13.5px; }
-.varbar .vt b { color:#e599f7; } .varbar[hidden] { display:none; }
-.vback { all:unset; cursor:pointer; font-weight:700; min-height:36px; display:flex; align-items:center; }
-.nav { display:flex; align-items:center; gap:6px; }
-.nav button { all:unset; box-sizing:border-box; cursor:pointer; min-width:48px; height:44px; display:grid; place-items:center; border-radius:10px;
-  border:1px solid var(--line); background:var(--card); font-size:16px; }
-.nav button:hover { border-color:var(--accent); }
-.nav .mv { flex:1; text-align:center; font-weight:700; font-variant-numeric:tabular-nums; font-size:14px; }
-.cats summary { cursor:pointer; font-size:13px; color:var(--fg2); min-height:32px; display:flex; align-items:center; }
-.legend { display:flex; flex-wrap:wrap; gap:6px 14px; } .cat { display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--fg2); min-height:32px; cursor:pointer; }
-.arrowkey { margin:4px 0 0; display:flex; flex-wrap:wrap; gap:2px 14px; font-size:12.5px; color:var(--fg2); line-height:1.35; } .arrowkey[hidden] { display:none; }
-.arrowkey span { display:inline-flex; align-items:center; gap:6px; } .arrowkey svg { width:26px; height:10px; flex:none; } .arrowkey .aknote { flex-basis:100%; display:block; white-space:normal; color:var(--muted); font-size:12px; border:0; padding:0; }
-.cat svg { width:28px; height:10px; } .hint { margin:6px 0 0; font-size:12px; color:var(--muted); }
-.ctxcol { display:grid; gap:10px; min-width:0; }
-.ctxhead h2 { margin:0; font-size:19px; } .ctxhead p { margin:2px 0 0; color:var(--fg2); font-size:14px; }
-.ctx { background:var(--card); border:1px solid var(--line); border-radius:12px; }
-.ctx > summary { cursor:pointer; padding:10px 14px; font-weight:700; font-size:14px; min-height:44px; display:flex; align-items:center; }
-.ctx > div { padding:0 14px 12px; font-size:14px; color:var(--fg2); }
-.cl-line { margin:0 0 8px; padding-left:10px; border-left:3px solid var(--line); line-height:1.45; }
-.cl-line.good { border-color:var(--good); } .cl-line.gap, .cl-line.why { border-color:var(--warn); } .cl-line.lesson { border-color:var(--accent); color:var(--fg); }
-.cl-line.threat { border-color:#a61e4d; } .cl-line b { color:var(--fg); }
-.tag { display:inline-block; font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); margin:2px 4px 2px 0; }
-.quote { font-style:italic; color:var(--fg); margin:6px 0; padding:6px 10px; border-left:3px solid var(--s2); background:var(--s1-soft); border-radius:0 8px 8px 0; }
-.eline { all:unset; box-sizing:border-box; cursor:pointer; display:block; width:100%; padding:8px 10px; margin:4px 0; border:1px solid var(--line); border-radius:8px; font-size:13.5px; }
-.eline:hover { border-color:#9c36b5; } .eline b { color:var(--fg); } .eline small { color:var(--muted); display:block; }
-.tstrip { margin:18px 0 6px; } .tstrip .k { margin:0 0 6px; }
-.tsr { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-.tsb { all:unset; cursor:pointer; display:inline-flex; align-items:center; gap:8px; padding:7px 12px 7px 8px; border-radius:12px;
-  background:var(--card); border:1px solid var(--line); font-size:13.5px; color:var(--fg2); }
-.tsb b { color:var(--fg); font-size:16px; font-variant-numeric:tabular-nums; } .tsb:hover, .tsb.on { border-color:var(--fg2); color:var(--fg); }
-.tsb:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-.tsr-r { font-size:13px; color:var(--muted); display:inline-flex; gap:6px; align-items:center; }
-.movelist button .tbadge { margin-left:6px; }
-.ctxhead .cb { display:grid; gap:4px; margin-top:8px; } .cbr { margin:0; font-size:13.5px; display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
-.cbr span:last-child { color:var(--fg2); } .cbr .tbadge { align-self:center; }
-@media (max-width:640px) { .tsb span { display:none; } }
-.movelist { display:grid; grid-template-columns:42px 1fr 1fr; gap:2px; max-height:360px; overflow-y:auto; font-variant-numeric:tabular-nums; }
-.movelist .no { color:var(--muted); padding:5px 4px; font-size:13px; }
-.movelist button { all:unset; cursor:pointer; padding:5px 8px; border-radius:6px; font-size:13.5px; min-height:36px; display:flex; align-items:center; }
-.movelist button.cur { background:var(--accent); color:var(--accent-fg, #fff); } .movelist button.costly { color:var(--s2); font-weight:700; }
-/* (critical moments are the chips above the board; "!" is the rejected-candidate badge) */
-.report, .deep { margin-top:8px; } .report h2, .deep h2 { font-size:20px; margin:20px 0 4px; } .report .sub { color:var(--fg2); margin:0 0 12px; font-size:14px; }
-details.rs { background:var(--card); border:1px solid var(--line); border-radius:12px; margin:0 0 8px; }
-details.rs > summary { cursor:pointer; list-style:none; display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:4px 12px; align-items:center;
-  padding:12px 14px; min-height:48px; }
-details.rs > summary::-webkit-details-marker { display:none; }
-details.rs > summary::after { content:"+"; color:var(--muted); font-size:18px; grid-column:2; grid-row:1; }
-details.rs[open] > summary::after { content:"–"; }
-.rt { font-weight:700; font-size:15px; } .rv { grid-column:1; color:var(--muted); font-size:13px; }
-.rb { padding:0 14px 12px; } .rb .intro { color:var(--muted); font-size:13px; margin:0 0 6px; }
-.row { all:unset; box-sizing:border-box; display:block; width:100%; padding:9px 10px; border-top:1px solid var(--line); font-size:14px; color:var(--fg2); cursor:pointer; line-height:1.45; }
-p.row { cursor:default; } .row b { color:var(--fg); } button.row:hover { background:var(--s1-soft); }
-.none { color:var(--muted); font-size:13.5px; } .method p { color:var(--fg2); font-size:14px; line-height:1.5; }
-.chartbox .timeline { width:100%; height:auto; cursor:pointer; }
-.practice { margin-top:18px; padding:14px 16px; border-radius:12px; border:1px solid color-mix(in srgb, var(--good) 45%, var(--line));
-  background:color-mix(in srgb, var(--good) 8%, transparent); } .practice p { margin:0; } .practice .k { color:var(--good); margin-bottom:4px; }
-#tip { position:fixed; }
-/* Wide monitors: use the width instead of scrolling. A bigger board, the move list in a third column of its own
-   (scrolling inside itself), and the reports below side by side. Laptops and phones are unchanged. */
-@media (min-width:1480px) {
-  .review { max-width:min(96vw, 2360px); }
-  .ws { grid-template-columns:minmax(420px, min(34vw, calc(100vh - 500px), 820px)) minmax(0, 1fr); gap:22px; }
-  .ctxcol { display:grid; grid-template-columns:minmax(0, 1.35fr) minmax(300px, 1fr); gap:10px 18px; align-items:start;
-    grid-template-rows:auto auto auto auto 1fr; }
-  .ctxcol > .ctxhead { grid-column:1 / -1; } .ctxcol > details.ctx { grid-column:1; }
-  .ctxcol > details.ctx:last-child { grid-column:2; grid-row:2 / -1; }
-  .ctxcol > details.ctx:last-child .movelist { max-height:max(360px, calc(100vh - 520px)); scrollbar-width:thin; }
-  .report, .deep { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:0 14px; align-items:start; }
-  .report > h2, .report > .sub, .deep > h2, .deep > details.rs:first-of-type { grid-column:1 / -1; }
+.evalbar span { position:absolute; left:50%; top:4px; transform:translateX(-50%); writing-mode:vertical-rl; font-size:10.5px; color:#888; white-space:nowrap; }
+.varbar { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 9px; border-radius:8px; border:1px solid var(--sel); background:color-mix(in srgb, var(--sel) 12%, transparent); font-size:12.5px; }
+.varbar .vt { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .varbar .vt b { color:#e599f7; } .varbar[hidden] { display:none; }
+.vback { all:unset; cursor:pointer; font-weight:700; font-size:12.5px; white-space:nowrap; }
+.ctlrow { display:flex; align-items:center; justify-content:space-between; gap:6px 10px; flex-wrap:wrap; }
+.ctl, .ovr, .keys { display:flex; align-items:center; gap:4px; }
+.ctl button, .ovr > button, .keys button, .ovl summary { all:unset; box-sizing:border-box; cursor:pointer; display:inline-grid; place-items:center; min-width:34px; height:34px; border-radius:7px; border:1px solid var(--line); background:var(--card); color:var(--fg); font-size:13px; }
+.ctl button:hover, .ovr > button:hover, .keys button:hover, .ovl summary:hover { border-color:var(--fg2); }
+.ctl .mv { min-width:74px; text-align:center; font-weight:700; font-variant-numeric:tabular-nums; font-size:13.5px; }
+.keys .keylab { font-size:12px; color:var(--fg2); padding:0 4px; white-space:nowrap; max-width:230px; overflow:hidden; text-overflow:ellipsis; } .keys button { border-color:color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.ctl .keys, .movesbtn { display:none !important; }
+.overlay-presets { display:flex; gap:2px; padding:2px; border-radius:8px; border:1px solid var(--line); background:var(--card); }
+.overlay-presets button { all:unset; box-sizing:border-box; cursor:pointer; padding:0 10px; height:28px; display:inline-flex; align-items:center; border-radius:6px; font-size:12.5px; color:var(--fg2); font-weight:600; }
+.overlay-presets button.on { background:color-mix(in srgb, var(--accent) 22%, transparent); color:var(--fg); box-shadow:inset 0 0 0 1px var(--accent); }
+.ovl { position:relative; } .ovl summary { list-style:none; } .ovl summary::-webkit-details-marker { display:none; } .ovl[open] summary { border-color:var(--accent); }
+.ovl-pop { position:absolute; right:0; bottom:40px; z-index:6; width:min(300px, 86vw); padding:10px 12px; border-radius:10px; border:1px solid var(--line2, var(--line)); background:var(--card); box-shadow:0 8px 28px rgba(0,0,0,.5); }
+.legend { display:grid; gap:2px; } .cat { display:flex; align-items:center; gap:7px; font-size:13px; min-height:30px; cursor:pointer; } .cat svg { width:28px; height:10px; flex:none; } .cat.all { margin-top:6px; padding-top:6px; border-top:1px solid var(--line); }
+.hint { margin:6px 0 0; font-size:12px; color:var(--muted); }
+.arrowkey { margin:0; display:flex; flex-wrap:wrap; gap:1px 12px; font-size:12px; color:var(--fg2); line-height:1.3; } .arrowkey[hidden] { display:none; }
+.arrowkey span { display:inline-flex; align-items:center; gap:5px; } .arrowkey svg { width:22px; height:10px; flex:none; } .arrowkey .aknote { color:var(--muted); }
+
+.ctxcol { display:flex; flex-direction:column; min-height:0; }
+.ctxhead { padding:10px 14px 9px; border-bottom:1px solid var(--line); }
+.ch-top { display:flex; align-items:baseline; justify-content:space-between; gap:6px 12px; flex-wrap:wrap; }
+.ctxhead h2 { margin:0; font-size:21px; letter-spacing:-.02em; line-height:1.15; }
+.ctxhead .cb { display:inline-flex; align-items:center; gap:6px; font-size:12.5px; color:var(--fg2); } .ctxhead .cb .alsoc { color:var(--muted); }
+.ctxhead .cw { margin:2px 0 0; font-size:13px; color:var(--fg2); font-variant-numeric:tabular-nums; }
+.ctxhead .chl { margin:6px 0 0; font-size:16.5px; font-weight:650; line-height:1.3; color:var(--fg); } .ctxhead .chl:empty { display:none; }
+.dtabs { display:flex; gap:0; padding:0 8px; border-bottom:1px solid var(--line); }
+.dtabs button { padding:8px 12px; font-size:13px; border-bottom:2px solid transparent; margin-bottom:-1px; min-height:36px; } .dtabs button[aria-selected=true] { color:var(--fg); border-bottom-color:var(--accent); }
+.dtabs .narrow { display:none; }
+.dpanel { padding:10px 14px 12px; min-height:0; overflow-y:auto; scrollbar-width:thin; flex:1; } .dpanel[hidden] { display:none; }
+
+/* candidates compared: the centrepiece of a decision */
+.cmp { display:grid; gap:3px; }
+.cmpr { all:unset; box-sizing:border-box; cursor:pointer; display:grid; grid-template-columns:minmax(0,1.3fr) minmax(64px,1.5fr) 40px minmax(74px,auto); gap:2px 10px; align-items:center; padding:5px 8px; border-radius:8px; border:1px solid transparent; min-height:38px; }
+.cmpr:hover { background:var(--s1-soft); } .cmpr.on { border-color:var(--sel); background:color-mix(in srgb, var(--sel) 12%, transparent); }
+.cm { display:flex; align-items:baseline; gap:4px 8px; flex-wrap:wrap; min-width:0; } .cm b { font-size:15.5px; font-variant-numeric:tabular-nums; }
+.tg { font-size:11.5px; color:var(--fg2); white-space:nowrap; } .tg.played { color:var(--accent); font-weight:700; } .tg.none { color:var(--muted); }
+.cbar { position:relative; height:12px; border-radius:4px; background:color-mix(in srgb, var(--fg) 9%, transparent); } .cbar i { position:absolute; left:0; top:0; bottom:0; border-radius:4px; background:var(--c-neutral); }
+.cmpr.strong .cbar i { background:var(--c-good); } .cmpr.reasonable .cbar i { background:var(--c-caution); } .cmpr.costly .cbar i { background:var(--c-bad); }
+.cbar u { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--fg); opacity:.5; }
+.cv { font-size:14.5px; font-weight:700; text-align:right; font-variant-numeric:tabular-nums; } .cd { font-size:12px; color:var(--fg2); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.cmpmore { margin:4px 0 0 8px; font-size:12.5px; }
+.cmpd { margin:6px 0 0; padding:7px 10px; border-radius:8px; border:1px solid var(--sel); background:color-mix(in srgb, var(--sel) 10%, transparent); font-size:13px; color:var(--fg2); display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; }
+.cmpd[hidden] { display:none; } .cmpd p { margin:0; flex:1 1 220px; line-height:1.4; } .cmpd b { color:var(--fg); } .cmpd .linetxt { flex-basis:100%; font-variant-numeric:tabular-nums; } .cmpd .linetxt[hidden] { display:none; }
+.playline { all:unset; box-sizing:border-box; cursor:pointer; font-weight:700; font-size:12.5px; padding:5px 10px; border-radius:7px; border:1px solid var(--line); background:var(--card); min-height:32px; display:inline-flex; align-items:center; } .playline:hover { border-color:var(--sel); }
+.voice { margin:10px 0 0; display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; padding:6px 11px; border-radius:10px; border-left:3px solid var(--accent); background:color-mix(in srgb, var(--accent) 8%, transparent); }
+.voice q { font-size:15px; font-style:italic; color:var(--fg); quotes:"\\201C" "\\201D"; } .voice small { font-size:11.5px; color:var(--muted); } .voice > span { color:var(--accent); font-size:15px; }
+.voice.none { border-left-color:var(--c-neutral); background:none; color:var(--fg2); font-size:13px; padding:2px 0 2px 10px; }
+.reco { margin:10px 0 0; font-size:14px; line-height:1.5; padding-left:10px; border-left:3px solid var(--accent); } .reco.keep { border-left-color:var(--c-good); }
+.reco b { font-size:11px; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); margin-right:6px; }
+.acts { margin:10px 0 0; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.acts a.go, .tgo { display:inline-flex; align-items:center; min-height:34px; padding:5px 12px; border-radius:7px; background:#e27930; color:#1a1108; text-decoration:none; font-size:12.5px; font-weight:800; }
+.nx, .acts .savepos, .tgo.alt { all:unset; box-sizing:border-box; cursor:pointer; display:inline-flex; align-items:center; min-height:34px; padding:5px 11px; border-radius:7px; border:1px solid var(--line); color:var(--fg); background:none; font-size:12.5px; font-weight:600; text-decoration:none; }
+.nx:hover, .sims a:hover, .acts .savepos:hover, .tgo.alt:hover { border-color:var(--fg2); } .acts .savepos[disabled] { opacity:.6; cursor:default; }
+.full { margin:10px 0 0; } .full > summary { font-size:12.5px; }
+.cq { margin:8px 0 0; padding-left:10px; border-left:2px solid var(--line2, var(--line)); } .cq .ck { margin:0; font-size:11.5px; font-weight:700; color:var(--muted); } .cq .ct { margin:1px 0 0; font-size:13.5px; line-height:1.5; color:var(--fg); max-width:74ch; }
+.simk { margin:10px 0 4px; font-size:12.5px; color:var(--fg2); } .sims { display:flex; flex-wrap:wrap; gap:6px; }
+.sims a { display:inline-flex; align-items:baseline; gap:6px; min-height:32px; padding:5px 10px; border-radius:7px; border:1px solid var(--line); text-decoration:none; color:var(--fg); font-size:12.5px; } .sims small { color:var(--muted); font-size:11.5px; }
+.cmpnote { margin:8px 0 0; font-size:12px; color:var(--muted); line-height:1.4; }
+
+/* recorded thinking: what was recorded, in order */
+.rphead { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin:0 0 8px; }
+.rpbig { all:unset; box-sizing:border-box; cursor:pointer; display:inline-flex; align-items:center; gap:6px; min-height:36px; padding:5px 14px; border-radius:999px; background:var(--accent); color:var(--accent-fg); font-size:13px; font-weight:800; }
+.rpctl { display:inline-flex; gap:4px; align-items:center; } .rpctl button { all:unset; box-sizing:border-box; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; min-height:34px; min-width:34px; padding:2px 10px; border-radius:999px; border:1px solid var(--accent); font-size:12.5px; font-weight:700; } .rpctl button[disabled] { opacity:.35; cursor:default; }
+.rphead small { font-size:12px; color:var(--muted); }
+.rstrip { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:6px 0; align-items:center; }
+.rstrip li { display:inline-flex; align-items:center; max-width:100%; } .rstrip li + li::before { content:"\\2192"; color:var(--muted); margin:0 5px; font-size:12px; }
+.ev { all:unset; box-sizing:border-box; cursor:pointer; display:inline-flex; align-items:baseline; gap:5px; padding:4px 9px; min-height:32px; border-radius:8px; border:1px solid var(--line); background:var(--card); font-size:13px; min-width:0; }
+.ev .ic { font-size:11px; color:var(--muted); align-self:center; } .ev b { font-variant-numeric:tabular-nums; } .ev small { font-size:11px; color:var(--muted); white-space:nowrap; } .ev em { font-style:normal; font-size:11.5px; color:var(--fg2); }
+.ev-cand { border-left:3px solid #15781B; } .ev-idea { border-left:3px dashed #e8590c; } .ev-said { border-radius:12px 12px 12px 2px; border-color:color-mix(in srgb, var(--accent) 45%, var(--line)); font-style:italic; }
+.ev-said b { font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:22ch; } .ev-played { background:color-mix(in srgb, var(--accent) 18%, transparent); border-color:var(--accent); font-weight:700; }
+.ev.how-hover { border-left-style:dotted; } .ev:hover { border-color:var(--fg2); } .ev.on { border-color:var(--sel); background:color-mix(in srgb, var(--sel) 14%, transparent); }
+.ev.later { opacity:.3; } .ev.now { box-shadow:0 0 0 2px var(--accent); }
+.rlab { margin:12px 0 5px; font-size:12px; font-weight:700; color:var(--fg2); } .rlab i { font-style:normal; font-weight:400; color:var(--muted); margin-left:6px; }
+.qcards { display:flex; flex-wrap:wrap; gap:6px; } .qcard { margin:0; padding:6px 11px 7px; border-radius:10px; border-left:3px solid var(--accent); background:color-mix(in srgb, var(--accent) 8%, transparent); font-size:14.5px; line-height:1.45; font-style:italic; max-width:72ch; }
+.qcard.on { box-shadow:0 0 0 2px var(--sel); }
+.tag { display:inline-block; padding:3px 8px; border-radius:7px; border:1px solid var(--line); font-size:13px; margin:0 4px 4px 0; }
+.dline, .rfoot { margin:10px 0 0; font-size:12.5px; color:var(--fg2); } .rfoot { color:var(--muted); }
+.eline { all:unset; box-sizing:border-box; cursor:pointer; display:block; width:100%; padding:7px 10px; margin:0 0 5px; border:1px solid var(--line); border-radius:8px; font-size:13px; background:var(--card); }
+.eline:hover { border-color:var(--sel); } .eline b { display:block; line-height:1.45; overflow-wrap:anywhere; } .eline small { color:var(--muted); font-size:11.5px; }
+.cl-line { margin:0 0 6px; font-size:13px; color:var(--fg2); line-height:1.45; } .cl-line b { color:var(--fg); }
+
+/* move history */
+.moves { display:flex; flex-direction:column; min-height:0; }
+.mhead { display:flex; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid var(--line); } .mhead b { font-size:13.5px; }
+.mhead select, .tlhead select { appearance:auto; background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:7px; padding:4px 6px; font:inherit; font-size:12.5px; min-height:30px; max-width:100%; min-width:0; flex:1; }
+.sheetx { all:unset; display:none; cursor:pointer; width:36px; height:36px; place-items:center; font-size:22px; border-radius:8px; }
+.c-moves { flex:1; min-height:0; overflow-y:auto; scrollbar-width:thin; padding:4px 6px 8px; }
+.movelist { display:grid; grid-template-columns:30px 1fr 1fr; gap:1px 2px; font-variant-numeric:tabular-nums; }
+.movelist .no { color:var(--muted); padding:5px 3px; font-size:11.5px; align-self:center; }
+.movelist button { all:unset; box-sizing:border-box; cursor:pointer; padding:3px 6px; border-radius:6px; font-size:12.5px; min-height:28px; display:flex; align-items:center; gap:4px; }
+.movelist button:hover { background:var(--s1-soft); } .movelist button.cur { color:#f6d1aa; background:#47301f; box-shadow:inset 0 0 0 1px var(--accent); font-weight:700; }
+.movelist button.costly { font-weight:700; } .movelist .tbadge.sm { width:15px; height:15px; font-size:9.5px; border-radius:4px; } .movelist.filtered button:not(.hit):not(.cur) { opacity:.3; }
+.movelist.filtered button.hit:not(.cur) { box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent); }
+
+/* the Thinking Timeline: the whole game on one line */
+.tl { padding:6px 12px 6px; }
+.tlhead { display:flex; align-items:center; gap:10px; flex-wrap:wrap; } .tlhead > b { font-size:13px; } .tlhead select { flex:0 1 190px; }
+.tlinfo { all:unset; box-sizing:border-box; cursor:pointer; width:24px; height:24px; border-radius:50%; border:1px solid var(--line); display:inline-grid; place-items:center; font-size:12px; font-weight:700; font-style:italic; color:var(--fg2); font-family:Georgia, serif; }
+.tlinfo[aria-expanded=true] { border-color:var(--accent); color:var(--fg); }
+.tlaxis { margin-left:auto; display:flex; gap:12px; font-size:11.5px; color:var(--muted); font-variant-numeric:tabular-nums; } .tlnow { color:var(--accent); font-weight:700; }
+.tlkey { margin:4px 0 0; font-size:12px; color:var(--fg2); line-height:1.4; max-width:120ch; } .tlkey[hidden] { display:none; }
+.tlbox { margin-top:2px; } #tl { display:block; width:100%; cursor:pointer; color:var(--fg2); } #tl text { font-family:inherit; }
+
+/* ---- Game Insights */
+.v-insights, .v-deep { display:block; }
+.gi-lead { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:14px 22px; align-items:start; padding:14px 18px; border-radius:var(--radius); border:1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background:var(--sec); }
+.gi-lead h2 { margin:0 0 4px; font-size:23px; letter-spacing:-.02em; line-height:1.2; } .gi-lead .ib { margin:0 0 8px; font-size:14px; color:var(--fg2); line-height:1.5; }
+.ih { margin:0 0 5px; font-size:13.5px; line-height:1.45; padding-left:10px; border-left:3px solid var(--c-good); } .ih.hl { border-left-color:var(--c-neutral); color:var(--fg2); }
+.alsoline { margin:8px 0 0; display:flex; flex-wrap:wrap; gap:5px 6px; align-items:center; font-size:12px; color:var(--muted); }
+.alsob { all:unset; box-sizing:border-box; font-size:12.5px; color:var(--fg2); padding:4px 10px; border-radius:999px; border:1px solid var(--line); } button.alsob { cursor:pointer; } button.alsob:hover { border-color:var(--fg2); color:var(--fg); }
+.ins-metrics { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; align-content:start; }
+.im { all:unset; box-sizing:border-box; cursor:pointer; padding:9px 11px; border-radius:10px; border:1px solid var(--line); background:var(--card); display:grid; gap:2px; align-content:start; }
+.im b { font-size:22px; font-variant-numeric:tabular-nums; letter-spacing:-.02em; } .im span { font-size:12px; color:var(--fg2); line-height:1.3; }
+.im:hover, [data-seg][aria-expanded=true] { border-color:var(--accent); }
+.gi-grid { margin-top:12px; display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:12px; align-items:start; }
+.gcard { padding:13px 15px 14px; border-radius:var(--radius); border:1px solid var(--line); background:var(--sec); min-width:0; }
+.gcard h3, .dblock h3 { margin:0 0 9px; font-size:15px; letter-spacing:-.01em; } .dblock h3 small { font-weight:400; color:var(--muted); font-size:12.5px; margin-left:8px; }
+.gstats { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px 14px; margin:0 0 10px; }
+.gstat b { display:block; font-size:28px; font-weight:800; letter-spacing:-.02em; line-height:1.05; font-variant-numeric:tabular-nums; } .gstat span { display:block; font-size:12.5px; color:var(--fg); line-height:1.3; margin-top:2px; } .gstat small { font-size:12px; color:var(--muted); }
+.gnote { margin:9px 0 0; font-size:12px; color:var(--muted); line-height:1.45; } .gsub { margin:10px 0 5px; font-size:12.5px; color:var(--fg2); font-weight:600; } .gsub:first-child { margin-top:0; }
+.segwrap { margin:0; } .segt { margin:0 0 5px; font-size:12.5px; color:var(--fg2); font-weight:600; } .segt small { font-weight:400; color:var(--muted); }
+.seg { display:flex; gap:2px; height:12px; border-radius:4px; overflow:hidden; } .seg i { display:block; min-width:4px; }
+.segleg { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; }
+.segb { all:unset; box-sizing:border-box; cursor:pointer; display:inline-flex; align-items:center; gap:6px; padding:4px 9px 4px 7px; min-height:32px; border-radius:8px; border:1px solid var(--line); background:var(--card); font-size:12.5px; color:var(--fg2); }
+.segb b { font-size:14.5px; color:var(--fg); font-variant-numeric:tabular-nums; } .segb i { width:11px; height:11px; border-radius:3px; flex:none; } .segb:hover { border-color:var(--fg2); color:var(--fg); }
+.seg i.t-good, .segb i.t-good, .rt i.t-good { background:#2f9e44; } .seg i.t-quiet, .segb i.t-quiet { background:repeating-linear-gradient(135deg, #2f9e44 0 3px, transparent 3px 6px); box-shadow:inset 0 0 0 1.5px #2f9e44; }
+.seg i.t-opp, .segb i.t-opp { background:#9c36b5; } .seg i.t-select, .segb i.t-select { background:#e8a400; } .seg i.t-bad, .segb i.t-bad, .rt i.t-bad { background:#e03131; }
+.seg i.t-none, .segb i.t-none { background:transparent; box-shadow:inset 0 0 0 1.5px var(--c-neutral); } .rt i.t-time { background:var(--s1); }
+.seg i.t-s-sv, .segb i.t-s-sv { background:#20c997; } .seg i.t-s-cr, .segb i.t-s-cr { background:#fd7e14; } .seg i.t-s-gu, .segb i.t-s-gu { background:#339af0; } .seg i.t-s-hu, .segb i.t-s-hu { background:#e64980; }
+.segnone { margin:6px 0 0; font-size:12px; color:var(--muted); }
+.rate { all:unset; box-sizing:border-box; display:grid; grid-template-columns:minmax(0,1fr) minmax(60px,1.2fr) auto; gap:8px; align-items:center; width:100%; padding:4px 6px; border-radius:7px; border:1px solid transparent; min-height:32px; font-size:13px; }
+button.rate { cursor:pointer; } button.rate:hover:not([disabled]) { background:var(--s1-soft); } .rate .rl { color:var(--fg2); } .rate b { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.rt { display:block; height:10px; border-radius:4px; background:color-mix(in srgb, var(--fg) 9%, transparent); overflow:hidden; } .rt i { display:block; height:100%; border-radius:4px; }
+.hrow { all:unset; box-sizing:border-box; cursor:pointer; display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:9px; align-items:baseline; width:100%; padding:5px 6px; border-radius:7px; border:1px solid transparent; font-size:13px; min-height:32px; }
+.hrow:hover { background:var(--s1-soft); } .hrow b { font-variant-numeric:tabular-nums; white-space:nowrap; } .hrow span { color:var(--fg2); } .hrow em { font-style:normal; font-size:11.5px; padding:1px 7px; border-radius:999px; border:1px solid var(--line); color:var(--fg2); white-space:nowrap; }
+.hrow em.h-recurring { border-color:var(--c-caution); color:var(--fg); }
+.rng { margin:10px 0 0; } .rng p { margin:0 0 5px; font-size:13px; } .rng p small { color:var(--muted); font-size:12px; }
+.rtrack { position:relative; height:12px; border-radius:6px; background:color-mix(in srgb, var(--fg) 8%, transparent); }
+.rtrack i { position:absolute; top:0; bottom:0; border-radius:6px; background:color-mix(in srgb, var(--s1) 45%, transparent); } .rtrack u { position:absolute; top:-2px; bottom:-2px; width:2px; background:var(--fg2); }
+.rtrack b { position:absolute; top:50%; width:12px; height:12px; margin:-6px 0 0 -6px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 2px var(--sec); }
+.wl { margin:0; padding-left:18px; font-size:13.5px; color:var(--fg2); line-height:1.5; } .wl em { color:var(--muted); font-size:12px; }
+.trainrec p { margin:0; font-size:13.5px; line-height:1.5; } .tgos { display:flex; flex-wrap:wrap; gap:7px; margin-top:10px !important; }
+.drill { margin:10px 0 0; padding:9px 11px; border-radius:9px; border:1px solid var(--accent); background:var(--card); }
+.drill p { margin:0 0 7px; font-size:13px; color:var(--fg2); line-height:1.45; } .drill p b { color:var(--fg); }
+.dchips { display:flex; flex-wrap:wrap; gap:5px; max-height:124px; overflow-y:auto; scrollbar-width:thin; }
+.mchip { all:unset; box-sizing:border-box; cursor:pointer; display:inline-flex; flex-direction:column; justify-content:center; padding:3px 9px; min-height:36px; border-radius:8px; border:1px solid var(--line); background:var(--sec); line-height:1.25; }
+.mchip b { font-size:13px; } .mchip small { font-size:11px; color:var(--muted); } .mchip:hover { border-color:var(--accent); }
+.gi-lead .drill { grid-column:1 / -1; margin:0; }
+
+/* ---- Deep Analysis: one subject at a time */
+.subtabs { display:flex; flex-wrap:wrap; gap:2px; border-bottom:1px solid var(--line); margin-bottom:12px; }
+.subtabs button { padding:9px 13px; font-size:13.5px; border-bottom:2px solid transparent; margin-bottom:-1px; min-height:38px; } .subtabs button[aria-selected=true] { color:var(--fg); border-bottom-color:var(--accent); }
+.subv[hidden] { display:none; }
+.dblock { padding:14px 16px; border-radius:var(--radius); border:1px solid var(--line); background:var(--sec); margin:0 0 12px; min-width:0; }
+.dblock .intro { margin:-3px 0 10px; font-size:13px; color:var(--fg2); line-height:1.5; max-width:110ch; }
+.row { all:unset; box-sizing:border-box; display:block; width:100%; padding:8px 10px; border-top:1px solid var(--line); font-size:13.5px; color:var(--fg2); line-height:1.45; } button.row { cursor:pointer; } button.row:hover { background:var(--s1-soft); }
+.row b { color:var(--fg); } p.row { margin:0; }
+.chartbox { min-width:0; } .chartbox svg.timeline { height:auto; min-height:230px; cursor:pointer; }
+.stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; } .stats .st { padding:9px 11px; border-radius:9px; border:1px solid var(--line); background:var(--card); }
+.stats .st b { display:block; font-size:19px; font-variant-numeric:tabular-nums; } .stats .st span { font-size:12px; color:var(--fg2); } .stats .st em { display:block; font-style:normal; color:var(--muted); font-size:11px; }
+.method p { margin:0 0 9px; font-size:13.5px; color:var(--fg2); line-height:1.55; max-width:100ch; } .method b { color:var(--fg); }
+.sheetbg { position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:19; } .sheetbg[hidden] { display:none; }
+
+/* ---- desktop: the Review fills the window and nothing but its own panels scroll */
+@media (min-width:861px) and (min-height:600px) {
+  .review[data-view=review] { height:100svh; } .v-review { flex:1; } .ws { flex:1; }
+  .boardwrap { flex:1; min-height:0; container-type:size; } svg.board { --b:min(100cqw - 22px, 100cqh); } .evalbar { height:min(100cqw - 22px, 100cqh); }
 }
-/* ultrawide: past the width the three columns were drawn for, the page scales up instead of leaving a third empty */
-@media (max-width:1100px) { .ws { grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); } }
+@media (min-width:861px) and (max-height:599px) { .boardwrap { max-width:440px; width:100%; margin:0 auto; } .dpanel { max-height:420px; } .c-moves { max-height:420px; } }
+/* a narrower desktop or a tablet on its side: board and decision, with the move list in a sheet */
+@media (min-width:861px) and (max-width:1099px) {
+  .ws { grid-template-columns:minmax(0,47fr) minmax(0,53fr); } .movesbtn { display:inline-grid !important; padding:0 10px; }
+}
+@media (max-width:1099px) {
+  .moves { position:fixed; left:0; right:0; bottom:0; z-index:20; max-height:72svh; border-radius:16px 16px 0 0; transform:translateY(105%); transition:transform .2s; visibility:hidden; }
+  .sheet-open .moves { transform:none; visibility:visible; } .sheetx { display:inline-grid; } .movelist button { min-height:40px; font-size:14px; } .movelist .no { font-size:13px; }
+  .mhead select { min-height:38px; }
+}
+@media (max-width:1280px) { .gi-grid { grid-template-columns:repeat(2, minmax(0,1fr)); } .gi-lead { grid-template-columns:1fr; } .vtabs button { padding:7px 12px; } }
+/* ---- a phone (and a tablet upright): the decision, the board, the timeline, then one panel at a time */
 @media (max-width:860px) {
-  .review { padding:10px 14px 32px; }
-  header.top { grid-template-columns:1fr; } .modes { width:100%; } .modes .mode { flex:1; justify-content:center; padding:8px 6px; font-size:13px; text-align:center; }
-  .summary { grid-template-columns:1fr; } .stats { grid-template-columns:1fr 1fr; }
-  .storybtn { display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:52px; margin:0 0 14px; padding:10px; border-radius:12px;
-    background:var(--accent); color:var(--accent-fg, #fff); text-decoration:none; font-weight:700; } .storybtn small { font-weight:400; opacity:.85; }
-  .modes .mode.story { display:none; }
-  .ws { grid-template-columns:minmax(0, 1fr); } .boardcol { position:static; min-width:0; }
-  .nav button { flex:1 1 0; min-width:0; }
-  .board { max-width:min(100%, 560px); margin:0 auto; }
-  .ctx > summary { min-height:48px; }
-  .movelist { max-height:none; } .movelist button { min-height:44px; } .cats summary { min-height:44px; }
-  header.top .homelink { display:inline-flex; align-items:center; min-height:44px; }
+  .review { padding:8px 10px 70px; gap:7px; min-height:0; }
+  .gh { gap:7px 10px; } .gh-id { flex-basis:100%; } .gh-id h1 { font-size:16px; } .gamemeta { font-size:12px; gap:0 7px; } .gamemeta span::before { margin-right:7px; }
+  .vtabs { flex:1; } .vtabs button { flex:1; padding:6px 4px; font-size:13px; min-height:36px; } .gh-act .storycta { min-height:36px; padding:0 10px; font-size:12px; } .gh-act .share-btn span { display:none; }
+  .obs:not(.focus) { display:none; }
+  .ws, .ctxcol { display:contents; } .v-review { gap:7px; }
+  .ctxhead { order:1; background:var(--sec); border:1px solid var(--line); border-radius:var(--radius); padding:8px 12px; } .ctxhead h2 { font-size:18px; } .ctxhead .chl { font-size:15px; margin-top:4px; } .ctxhead .cb .alsoc { display:none; }
+  .boardcol { order:2; padding:7px; } .tl { order:3; } .dtabs { order:4; background:var(--sec); border:1px solid var(--line); border-radius:var(--radius) var(--radius) 0 0; border-bottom:0; margin-bottom:-7px; padding:0 4px; }
+  .dtabs button { flex:1; min-height:44px; } .dtabs .wide { display:none; } .dtabs .narrow { display:inline; }
+  .dpanel { order:5; background:var(--sec); border:1px solid var(--line); border-radius:0 0 var(--radius) var(--radius); overflow:visible; padding:10px 12px 12px; }
+  svg.board { --b:calc(100cqw - 20px); } .evalbar { width:14px; }
+  .ctl { position:fixed; left:0; right:0; bottom:0; z-index:15; padding:7px 10px calc(7px + env(safe-area-inset-bottom)); background:color-mix(in srgb, var(--bg) 94%, transparent); border-top:1px solid var(--line); justify-content:space-between; backdrop-filter:blur(6px); }
+  .ctl button { min-width:42px; height:42px; } .ctl [data-go=first], .ctl [data-go=last] { display:none; } .ctl .mv { min-width:62px; }
+  .ctl .keys { display:inline-flex !important; } .ctl .keys .keylab { display:none; } .tlhead .keys { display:none; } .movesbtn { display:inline-grid !important; padding:0 12px; font-weight:700; }
+  .ovr { width:100%; justify-content:space-between; } .ovr > button, .ovl summary { min-width:40px; height:38px; } .overlay-presets button { height:34px; padding:0 12px; } .ovl-pop { bottom:44px; }
+  .tlhead select { flex:1; min-height:36px; } .tlaxis .tlend { display:none; } .tlinfo { width:32px; height:32px; }
+  .cmpr { grid-template-columns:minmax(0,1fr) 44px auto; min-height:44px; } .cmpr .cm { grid-column:1 / -1; } .cmpr .cbar { grid-column:1; }
+  .ev, .nx, .sims a, .acts .savepos, .segb, .playline { min-height:40px; } .acts a.go, .tgo, .rpbig { min-height:44px; } .rpctl button { min-height:40px; min-width:40px; }
+  .gi-grid { grid-template-columns:1fr; } .gi-lead { padding:12px 13px; } .gi-lead h2 { font-size:20px; } .gcard, .dblock { padding:12px 13px; } .gstat b { font-size:24px; }
+  .im { padding:8px 9px; } .im b { font-size:18px; } .im span { font-size:11.5px; } .rate { grid-template-columns:minmax(0,1.2fr) minmax(40px,1fr) auto; }
+  .subtabs { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; } .subtabs button { min-height:44px; flex:none; } .mchip { min-height:40px; }
 }
-@media (max-width:360px) { .nav .mv { display:none; } }
-@media (max-width:860px) { .theme-toggle { position:absolute !important; top:8px; right:10px; bottom:auto !important; } }
+@media (prefers-reduced-motion:reduce) { .moves, .evalbar i { transition:none; } }
 
-/* ---- the three-part workspace (header tabs, board panel, selected decision, move history) ---- */
+/* under the board: what the arrows are, or the variation / replay being shown (one fixed slot, so the board never jumps) */
+.under { min-height:32px; display:flex; align-items:center; } .under > * { flex:1; min-width:0; }
+@media (min-width:861px) { .under { height:32px; overflow:hidden; } .arrowkey { max-height:32px; overflow:hidden; } }
+@media (min-width:861px) and (max-height:760px) { .obs:not(.focus) { display:none; } .review { padding-top:6px; padding-bottom:8px; gap:6px; } .v-review { gap:6px; } }
+@media (max-width:860px) { .boardwrap { width:100%; max-width:calc(100svh - 400px); min-width:min(100%, 280px); margin:0 auto; } }
+.rate.still { cursor:default; }
+.gh-act .share-btn, .gh-act [data-share] { min-height:36px; }
+button[disabled] { opacity:.45; cursor:default; }
+/* Game Insights cards pack into columns, so a short card never leaves a hole beside a tall one */
+.gi-grid { display:block; columns:3; column-gap:12px; } .gcard { break-inside:avoid; margin:0 0 12px; }
+@media (max-width:1280px) { .gi-grid { display:block; columns:2; } }
+@media (max-width:860px) { .gi-grid { columns:1; }
+  .gh-id { flex:1 1 0; order:1; } .gh-act { order:2; margin-left:0; } .vtabs { order:3; flex:1 1 100%; } .storycta .lg { display:none; }
+  .ctl .keys button { font-size:11px; line-height:1; } .ctl .keys button::after { content:"key"; font-size:9.5px; color:var(--fg2); font-weight:600; } }
+/* the shared time card inside its Deep Analysis block: the block already carries its title, sentence and rows */
+.dblock .timecard { border:0; padding:0; margin:0 0 6px; background:none; } .dblock .timecard h3, .dblock .timecard .tc-lead, .dblock .timecard .tc-list { display:none; }
+.storycta { gap:5px; }
 
+/* ---- Insights: one aligned dashboard */
+.eyebrow { margin:0 0 4px; font-size:11.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--fg2); }
+.gi-mods { margin-top:12px; display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:12px; align-items:stretch; }
+.gi-mods.n3 { grid-template-columns:repeat(3, minmax(0,1fr)); } .gi-mods.n2 { grid-template-columns:repeat(2, minmax(0,1fr)); } .gi-mods.n1 { grid-template-columns:minmax(0,1fr); }
+.mod { display:flex; flex-direction:column; gap:8px; padding:13px 15px; border-radius:var(--radius); border:1px solid var(--line); background:var(--sec); min-width:0; }
+.mod h3 { margin:0; font-size:14.5px; letter-spacing:-.01em; }
+.mod p { margin:0; font-size:13.5px; line-height:1.5; color:var(--fg2); }
+.mod .gnote { margin:0; }
+.mbig { display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px; align-items:center; }
+.mbig b { font-size:30px; letter-spacing:-.03em; color:var(--fg); font-variant-numeric:tabular-nums; line-height:1; }
+.mbig span { font-size:12.5px; color:var(--fg2); line-height:1.35; } .mbig small { display:block; color:var(--muted); font-size:11.5px; }
+.modgo { all:unset; box-sizing:border-box; cursor:pointer; margin-top:auto; padding-top:6px; font-size:12.5px; font-weight:700; color:var(--fg); min-height:30px; display:inline-flex; align-items:center; }
+.modgo:hover { text-decoration:underline; } .modgo:focus-visible, .xrow:focus-visible, .fchip:focus-visible, .qcard2:focus-visible, .quad:focus-visible, .stc:focus-visible, .xcard:focus-visible, #tm:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.mod .drill { margin:0; }
+.gi-foot { margin-top:12px; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); gap:12px; align-items:stretch; }
+.gi-foot .mod:only-child { grid-column:1 / -1; }
+.mod.well { border-left:3px solid var(--c-good); } .mod.well p { color:var(--fg); }
+.mod.train .trainrec { margin:0; padding:0; border:0; background:none; }
 
-html{scroll-padding-top:20px;} 
-.review{--radius:13px;width:100%;max-width:min(96vw,1900px);margin:auto;padding:22px 28px 54px;}
-header.top{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:0 0 18px;}
-.gameheading .homelink{font-size:13px;color:var(--muted);margin-bottom:5px;}
-header.top h1{font-size:clamp(24px,2.1vw,33px);letter-spacing:-.035em;line-height:1.15;font-weight:760;}
-header.top h1 .vs{color:var(--muted);font-size:.7em;font-weight:500;}
-.gamemeta{display:flex;align-items:center;flex-wrap:wrap;gap:8px 15px;font-size:13px;color:var(--fg2);margin-top:9px;}
-.gamemeta span+span:before{content:'·';margin-right:12px;color:#74746e;}.result{color:#8ac99c;font-weight:700;}
-.headeractions{display:flex;align-items:center;gap:14px;flex:none;}
-.storycta{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:9px;background:var(--c-action);color:#fff;text-decoration:none;font-weight:750;font-size:14px;}.storycta:hover{filter:brightness(1.12);}
-.reviewnav{display:flex;align-items:center;gap:25px;border-bottom:1px solid var(--line);margin-bottom:15px;}.reviewnav a{display:flex;align-items:center;min-height:39px;padding:0 2px 9px;color:var(--fg2);font-size:14px;font-weight:600;text-decoration:none;border-bottom:2px solid transparent;}.reviewnav a.active,.reviewnav a:hover{color:var(--accent);border-color:var(--accent);}.navnote{margin-left:auto;font-size:12px;color:var(--muted);padding-bottom:9px;}
-.takeaway-panel{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:center;gap:18px;background:var(--sec);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--radius);padding:15px 19px;margin-bottom:13px;}
-.takeaway-copy .k{margin:0 0 3px;color:var(--accent);font-size:10.5px;}.takeaway-copy .t{margin:0 0 4px;font-size:19px;font-weight:760;letter-spacing:-.02em;}.takeaway-copy .b{margin:0;font-size:13.5px;color:var(--fg2);}.takeaway-copy .u-more>summary{font-size:12px;padding:3px 0 0;}.takeaway-copy .u-more>div{font-size:13px;}.game-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}.game-metrics>div{border-left:1px solid var(--line);padding:3px 0 3px 16px;min-width:0;}.game-metrics b{display:block;font-size:25px;line-height:1.15;letter-spacing:-.04em;font-variant-numeric:tabular-nums;}.game-metrics span{font-size:12px;color:var(--fg2);display:block;line-height:1.35;margin-top:5px;}
-.reviewtools{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:0 0 13px;}.reviewtools .dec,.reviewtools .tsr{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}.reviewtools .dec .k,.strip-label{font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;margin:0 4px 0 0;}.reviewtools .chips{margin:0;}.mchip,.tsb{min-height:34px;border-radius:8px;padding:5px 9px;font-size:12px;}.mchip.on{border:1px solid var(--accent);background:#392b1f;}.mchip small{font-size:11px;}.tsb .tbadge{width:18px;height:18px;font-size:11px;}.tsb b{font-size:14px;}
-.ws{display:grid;grid-template-columns:minmax(0,min(36vw,650px,max(400px,calc(100svh - 250px)))) minmax(0,1fr) 225px;grid-template-areas:"board context moves";gap:14px;align-items:start;margin:0 0 28px;}
-.boardcol{grid-area:board;position:sticky;top:12px;display:grid;gap:8px;background:var(--sec);border:1px solid var(--line);border-radius:var(--radius);padding:12px;min-width:0;}.panelheading{display:flex;justify-content:space-between;align-items:center;color:var(--muted);text-transform:uppercase;font-size:11px;font-weight:700;letter-spacing:.065em;}.jumpmoves{display:none;color:var(--accent);text-transform:none;}.pl{font-size:13px;}.boardwrap{grid-template-columns:17px minmax(0,1fr);gap:6px;}.board{border-radius:5px;box-shadow:none;max-width:none;}.evalbar{border-radius:3px;}.evalbar span{font-size:11px;}.nav{gap:5px;}.nav button{min-width:34px;height:36px;border-radius:7px;font-size:13px;}.nav .mv{font-size:12px;}.cats{border-top:1px solid var(--line);padding-top:4px;}.cats summary{font-weight:650;min-height:30px;}.overlay-presets{display:flex;gap:5px;margin:4px 0 6px;}.overlay-presets button{border:1px solid var(--line);color:var(--fg2);background:var(--card);border-radius:7px;padding:6px 10px;font:600 12px system-ui;cursor:pointer;}.overlay-presets button.on{border-color:var(--accent);color:var(--accent);background:#392b1f;}.legend{gap:3px 10px;}.cat{font-size:11.5px;min-height:28px;gap:4px;}.cat input{accent-color:var(--accent);}.cat svg{width:20px;}.hint{font-size:11px;}
-.ctxcol{grid-area:context;display:flex!important;flex-direction:column;gap:10px;min-width:0;}.ctxhead{background:var(--sec);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;}.ctxhead .eyebrow{font-size:10.5px;letter-spacing:.1em;font-weight:700;color:var(--muted);margin:0 0 4px;}.ctxhead h2{font-size:26px;line-height:1.2;letter-spacing:-.025em;}.ctxhead .cw{font-size:14px;color:var(--fg2);margin:6px 0 0;font-variant-numeric:tabular-nums;}.ctxhead .cb{border-top:1px solid var(--line);padding-top:9px;margin-top:10px;gap:5px;}.ctxhead .cbr{font-size:12px;line-height:1.4;gap:5px;}.cbr span:last-child{color:var(--fg2);flex-basis:100%;padding-left:24px;}.cbr .tbadge{width:17px;height:17px;}
-.ctx{border-radius:var(--radius);background:var(--card);border:1px solid var(--line);min-width:0;}.ctx>summary{padding:12px 15px;min-height:42px;font-size:14px;display:flex;justify-content:space-between;}.ctx>summary:after{content:'+';color:var(--muted);font-size:17px;font-weight:500;}.ctx[open]>summary:after{content:'−';}.ctx>div{padding:0 15px 13px;font-size:13px;}.c-think .quote{background:#1d282f;border-left:2px solid #7194a5;padding:11px 12px;font-size:14px;line-height:1.5;color:#e1e6e6;margin:0 0 10px;border-radius:0 7px 7px 0;}.c-think p{margin:7px 0;}.tag{border-radius:6px;font-size:13px;font-weight:600;background:#1b1b1a;padding:3px 7px;}.c-think p:nth-of-type(2) .tag{border-color:#42714d;color:#a8dbb0;}.c-think p:nth-of-type(3) .tag{border-color:#865331;color:#ffc08b;}
-.c-coach .cl-line.why{border-color:var(--accent);color:var(--fg);font-size:14px;line-height:1.55;}.c-coach .u-more>summary{font-size:12.5px;}.c-coach .u-more>div{font-size:13px;}.cl-line.practice{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:9px 0 0;padding:0;border:none;background:none;}.cl-line.practice a{background:#e27930;color:#1a1108;text-decoration:none;border-radius:7px;padding:8px 12px;font-size:12px;font-weight:800;}.cl-line.practice .savepos{padding:7px 8px;border:1px solid var(--line);border-radius:7px;font-size:12px;color:var(--muted);opacity:.65;cursor:not-allowed;}.eline{padding:8px 10px;font-size:12.5px;background:#191918;}.eline b{display:block;line-height:1.5;overflow-wrap:anywhere;}.eline small{font-size:11px;}.c-engine>.cl-line{font-size:12px;}
-.move-rail{grid-area:moves;position:sticky;top:12px;align-self:start;}.move-rail>summary{font-size:13.5px;}.move-rail>div{padding:0 9px 8px;}.move-col-head{display:grid;grid-template-columns:29px 1fr 1fr;color:var(--muted);font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;padding:4px 3px 8px;border-bottom:1px solid var(--line);}.movelist{position:relative;grid-template-columns:29px 1fr 1fr;gap:2px;max-height:max(250px,calc(100svh - 345px))!important;overflow-y:auto;scrollbar-width:thin;}.movelist .no{font-size:11px;padding:5px 3px;}.movelist button{font-size:12px;min-height:29px;padding:4px 5px;gap:4px;}.movelist button.cur{color:#f6d1aa;background:#47301f;box-shadow:inset 0 0 0 1px #c37e42;}.movelist button .tbadge{width:15px;height:15px;margin:0;font-size:10px;}.railhint{margin:0;padding:8px 12px 12px;font-size:11px;color:var(--muted);border-top:1px solid var(--line);}
-.report,.deep{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;background:var(--sec);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin:20px 0;scroll-margin-top:15px;align-items:start;}.report>h2,.deep>h2,.report>.sectiondesc,.deep>.sectiondesc,.deep>details.rs:first-of-type{grid-column:1/-1;}.report>h2,.deep>h2{margin:0;font-size:23px;letter-spacing:-.025em;}.sectiondesc{margin:-7px 0 4px;color:var(--fg2);font-size:13px;}.report details.rs,.deep details.rs{margin:0;}.practice:not(.cl-line){margin-top:20px;}
-@media(min-width:1480px){.ctxcol>details.ctx{grid-column:auto;grid-row:auto;}.ctxcol>.ctxhead{grid-column:auto;}}
-@media(max-width:1240px){.ws{grid-template-columns:minmax(0,43%) minmax(0,1fr);grid-template-areas:"board context" "moves context";}.boardcol,.move-rail{position:static;}.jumpmoves{display:block;}.movelist{max-height:330px!important;}.review{padding:18px 20px 40px;}}
-@media(max-width:860px){.review{padding:14px 12px 32px;}header.top{align-items:start;flex-direction:column;gap:10px;}.headeractions{width:100%;justify-content:space-between;flex-wrap:wrap;}.gamemeta{gap:5px 10px;}.gamemeta span+span:before{margin-right:7px;}.reviewnav{gap:18px;overflow-x:auto;white-space:nowrap;}.reviewnav a{font-size:13px;}.navnote{display:none;}.takeaway-panel{grid-template-columns:1fr;padding:13px 14px;gap:10px;}.game-metrics>div{padding:4px 8px;border-left:0;border-top:1px solid var(--line);}.game-metrics b{font-size:22px;}.game-metrics span{font-size:11px;}.reviewtools{gap:8px;}.reviewtools .dec,.reviewtools .tsr{gap:5px;}.reviewtools .tsb span{display:inline-grid;}.reviewtools .tsb span:not(.tbadge){display:inline;font-size:11px;}.ws{grid-template-columns:minmax(0,1fr);grid-template-areas:"board" "context" "moves";gap:10px;}.board-panel{width:100%;max-width:620px;justify-self:center;padding:9px;}.board{max-width:none;margin:0;}.nav button{flex:0 0 36px;height:42px;}.nav .mv{display:block;}.cats{padding-bottom:0;}.cat{min-height:32px;}.report,.deep{grid-template-columns:1fr;padding:13px;}.move-rail{width:100%;}.movelist button{min-height:44px;font-size:14px;}.move-col-head{font-size:12px;}.railhint{font-size:12px;}.move-rail>summary{min-height:44px;}}
-@media(max-width:360px){.nav button{flex-basis:30px;min-width:0;}.nav .mv{font-size:11px;}.reviewnav{gap:12px;}.reviewnav a{font-size:12px;}}
+/* ---- Explore */
+.subtabs button.methgo { margin-left:auto; font-size:12.5px; font-weight:500; color:var(--muted); text-decoration:underline; text-underline-offset:2px; }
+.xwrap { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; align-items:start; }
+.xwrap.with-xp { grid-template-columns:minmax(0,1fr) clamp(330px, 29vw, 470px); }
+.xh { margin:0 0 10px; font-size:19px; letter-spacing:-.02em; line-height:1.25; }
+.xhome { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:12px; }
+.xcard { all:unset; box-sizing:border-box; cursor:pointer; display:grid; gap:5px; align-content:start; padding:14px 16px; min-height:128px; border-radius:var(--radius); border:1px solid var(--line); background:var(--sec); }
+.xcard:hover { border-color:var(--fg2); }
+.xc-t { font-size:15.5px; font-weight:700; letter-spacing:-.01em; } .xc-w { font-size:12.5px; color:var(--fg2); line-height:1.4; }
+.xc-p { margin-top:4px; font-size:13px; color:var(--fg2); line-height:1.6; } .xc-p .seg { margin:2px 0 7px; } .xc-p b { color:var(--fg); font-size:15px; font-variant-numeric:tabular-nums; }
+.seg.mini { height:8px; display:flex; }
+.empty { margin:0; padding:22px 18px; border:1px dashed var(--line); border-radius:var(--radius); color:var(--fg2); font-size:13.5px; line-height:1.5; text-align:center; }
+.qlead { margin:10px 0 12px; } .qlead2 { margin:0 0 12px; font-size:13.5px; color:var(--fg2); }
 
+.qgrid { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px; }
+.qcard2 { all:unset; box-sizing:border-box; cursor:pointer; display:grid; gap:8px; align-content:start; padding:14px 16px; min-height:138px; border-radius:var(--radius); border:1px solid var(--line); background:var(--sec); }
+.qcard2:hover:not(.none) { border-color:var(--fg2); } .qcard2[aria-pressed=true] { border-color:var(--fg); box-shadow:inset 0 -3px 0 var(--fg); }
+.qcard2.none { cursor:default; border-style:dashed; background:none; }
+.qq { font-size:14.5px; font-weight:700; } .qv { display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px; align-items:center; }
+.qv b { font-size:30px; letter-spacing:-.03em; line-height:1; font-variant-numeric:tabular-nums; } .qv span { font-size:12.5px; color:var(--fg2); line-height:1.35; }
+.qgo { font-size:12.5px; font-weight:700; } .qnone { font-size:13px; color:var(--fg2); line-height:1.45; }
+.qgrid.picked { grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; }
+.qgrid.picked .qcard2 { min-height:0; padding:9px 12px; gap:4px; } .qgrid.picked .seg, .qgrid.picked .qgo, .qgrid.picked .qv span, .qgrid.picked .qnone { display:none; }
+.qgrid.picked .qq { font-size:12.5px; font-weight:600; color:var(--fg2); } .qgrid.picked .qv b { font-size:20px; }
+.subv[data-q]:not([data-q=""]) .qlead { display:none; }
+.qpanel { margin-top:12px; } .qh { margin:0 0 8px; font-size:15px; }
 
-.review{padding-top:17px;}
-header.top{margin-bottom:9px;}.gameheading .homelink{font-size:12px;margin-bottom:2px;}header.top h1{font-size:clamp(22px,1.7vw,29px);}.gamemeta{margin-top:5px;}.reviewnav{margin-bottom:10px;}.reviewnav a{min-height:34px;padding-bottom:6px;}.navnote{padding-bottom:6px;}
-.reviewtools{padding-bottom:9px;}.takeaway-link{font-size:12px;color:var(--accent);font-weight:650;text-decoration:none;}.takeaway-link:hover{text-decoration:underline;}
-.ws{grid-template-columns:minmax(0,min(37vw,650px,max(340px,calc(100svh - 470px)))) minmax(0,1fr) 229px;gap:12px;}
-.boardcol{gap:5px;padding:10px;}.panelheading{font-size:10px;}.pl{font-size:12px;}.boardwrap{gap:5px;}.nav button{height:36px;}.cats summary{min-height:26px;}.legend{gap:0 8px;}.cat{min-height:25px;}.overlay-presets{margin:2px 0 3px;}.hint{margin:3px 0 0;}
-.ctxhead{padding:13px 15px;}.ctxhead h2{font-size:26px;}.ctxhead .cb{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px;padding-top:8px;}.ctxhead .cbr{background:var(--card);border:1px solid var(--line);padding:4px 7px;border-radius:6px;align-items:center;font-size:11.5px;}.ctxhead .cbr span:last-child{display:none;}.ctxhead .cbr .tbadge{width:16px;height:16px;}
-.ctx>summary{padding:10px 14px;min-height:38px;}.ctx>div{padding:0 14px 10px;}.c-think .quote{font-size:13.5px;padding:9px 11px;margin-bottom:8px;}.c-think p{margin:4px 0;}.tag{padding:2px 6px;}.c-coach .cl-line.why{font-size:14px;}.c-engine>.cl-line{margin-bottom:4px;}
-.railfilters{display:grid;gap:5px;margin:0 0 10px;}.railfilters .tsb{display:flex;justify-content:flex-start;min-height:30px;padding:4px 7px;font-size:11px;gap:5px;}.railfilters .tsb b{font-size:12px;}.railfilters .tsb .tbadge{width:15px;height:15px;font-size:9px;}.move-rail>div{padding:0 9px 7px;}.movelist{max-height:max(260px,calc(100svh - 400px))!important;}
-.takeaway-panel{scroll-margin-top:15px;margin:0 0 20px;}
-@media(max-width:1240px){.ws{grid-template-columns:minmax(0,43%) minmax(0,1fr);}.movelist{max-height:330px!important;}}
-@media(max-width:860px){.review{padding-top:10px;}header.top{gap:7px;margin-bottom:6px;}.gameheading .homelink{min-height:24px;}.headeractions .storycta{min-height:37px;font-size:12px;padding:0 11px;}.reviewnav{margin-bottom:7px;gap:17px;}.reviewnav a{min-height:33px;font-size:12px;}.reviewtools{gap:5px;}.reviewtools .dec{gap:5px;}.reviewtools .dec .k{width:100%;font-size:10px;}.takeaway-link{font-size:11px;}.ws{grid-template-columns:minmax(0,1fr);}.boardcol{padding:9px;}.boardcol .nav button{height:40px;}.cat{min-height:32px;}.railfilters{display:flex;flex-wrap:wrap;}.railfilters .tsb span:not(.tbadge){display:inline;}.move-rail>summary{min-height:44px;}.takeaway-panel{margin-bottom:13px;}.game-metrics>div{padding-top:7px;}}
+.fchips { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 8px; }
+.fchip { all:unset; box-sizing:border-box; cursor:pointer; display:inline-flex; align-items:center; gap:6px; min-height:32px; padding:4px 11px; border-radius:16px; border:1px solid var(--line); font-size:12.5px; color:var(--fg2); }
+.fchip b { color:var(--fg); font-variant-numeric:tabular-nums; } .fchip:hover { border-color:var(--fg2); }
+.fchip.on { border-color:var(--fg); color:var(--fg); background:var(--card); }
+.dot { display:inline-block; width:10px; height:10px; border-radius:3px; flex:none; }
+.dot.t-good { background:#2f9e44; } .dot.t-select { background:#e8a400; } .dot.t-bad { background:#e03131; } .dot.t-opp { background:#9c36b5; } .dot.t-time { background:#339af0; }
+.dot.t-none { box-shadow:inset 0 0 0 1.5px var(--c-neutral); } .dot.t-quiet { background:repeating-linear-gradient(135deg, #2f9e44 0 3px, transparent 3px 6px); box-shadow:inset 0 0 0 1.5px #2f9e44; }
+.dot.t-s-sv { background:#20c997; } .dot.t-s-cr { background:#fd7e14; } .dot.t-s-gu { background:#339af0; } .dot.t-s-hu { background:#e64980; }
+.xlist { display:grid; border-top:1px solid var(--line); }
+.xrow { all:unset; box-sizing:border-box; cursor:pointer; display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:9px; align-items:center; padding:8px 10px; min-height:42px; border-bottom:1px solid var(--line); font-size:13.5px; }
+.xrow[hidden] { display:none; } .xmore { display:none; } .xrow:hover { background:var(--s1-soft); }
+.xrow.on { background:color-mix(in srgb, var(--fg) 9%, transparent); box-shadow:inset 3px 0 0 var(--accent); }
+.xrow:not(:has(> .dot)) { grid-template-columns:minmax(0,1fr) auto; }
+.xm small { color:var(--muted); font-size:12px; margin-left:4px; } .xs { font-size:12.5px; color:var(--fg2); text-align:right; }
 
+.flow { display:flex; align-items:stretch; gap:10px; margin:0 0 12px; }
+.fstep { flex:1; display:grid; gap:2px; align-content:start; padding:11px 14px; border-radius:var(--radius); border:1px solid var(--line); background:var(--sec); }
+.fstep small { font-size:11.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--fg2); }
+.fstep b { font-size:24px; letter-spacing:-.02em; font-variant-numeric:tabular-nums; } .fstep span { font-size:12.5px; color:var(--fg2); line-height:1.35; }
+.farrow { align-self:center; color:var(--muted); font-size:20px; }
+.v-deep .segwrap { margin:0 0 10px; } .v-deep .segt small, .mod .segt small { font-size:11.5px; }
+.thead, .xrow.trow { display:grid; grid-template-columns:minmax(92px,1fr) minmax(0,1.5fr) minmax(74px,1fr) 46px 40px 44px; gap:8px; align-items:center; }
+.thead { padding:0 10px 5px; font-size:11.5px; font-weight:700; color:var(--muted); letter-spacing:.03em; }
+.thead span:nth-child(n+4), .tc-p, .tc-l, .tc-t { text-align:right; font-variant-numeric:tabular-nums; }
+.tc-m { display:inline-flex; align-items:center; gap:8px; } .tc-k { font-size:12.5px; color:var(--fg2); } .tc-r small { color:var(--muted); font-size:11.5px; }
+.tc-l.cost { color:#ff8787; font-weight:700; }
 
- .ctxcol{align-items:stretch!important;} .ctxcol > *{width:100%;min-width:0;}.c-coach .cl-line,.c-think .quote{max-width:72ch;}.overlay-presets{display:flex;margin:0;}.cats{padding-top:0;}.cats summary{min-height:30px;} .cats:not([open]){border-top:0;}.board-panel .overlay-presets:before{content:"Overlays";color:var(--muted);align-self:center;font-size:11px;font-weight:650;margin-right:4px;}.board-panel .overlay-presets button{min-height:33px;}.railfilters .tsb span:not(.tbadge){display:inline;}
-@media(max-width:860px){.board-panel .overlay-presets button{min-height:40px;}.cats summary{min-height:40px;}.board-panel .overlay-presets:before{font-size:10px;}}
+.stgrid { display:grid; grid-template-columns:minmax(0,1.05fr) minmax(0,1fr); gap:20px; align-items:start; margin-bottom:12px; }
+.qmap { display:grid; grid-template-columns:84px minmax(0,1fr) minmax(0,1fr); grid-template-rows:1fr 1fr auto; gap:6px; }
+.ax { font-size:11.5px; font-weight:700; color:var(--fg2); } .ax i { display:block; font-style:normal; font-weight:400; color:var(--muted); }
+.ay { grid-area:1 / 1; align-self:center; } .ay2 { grid-area:2 / 1; align-self:center; } .ax1 { grid-area:3 / 2; } .ax2 { grid-area:3 / 3; text-align:right; }
+.quads { grid-area:1 / 2 / 3 / 4; display:grid; grid-template-columns:1fr 1fr; grid-auto-rows:1fr; gap:6px; }
+.quad { all:unset; box-sizing:border-box; cursor:pointer; display:grid; gap:3px; align-content:start; padding:10px 12px; min-height:104px; border-radius:10px; border:1px solid color-mix(in srgb, var(--q) 55%, transparent); background:color-mix(in srgb, var(--q) 11%, transparent); }
+.q-sv { --q:#20c997; } .q-cr { --q:#fd7e14; } .q-gu { --q:#339af0; } .q-hu { --q:#e64980; }
+.quad:hover { border-color:var(--q); } .quad.on { border-color:var(--q); box-shadow:inset 0 0 0 2px var(--q); }
+.quad .qn { font-size:13px; font-weight:700; } .quad b { font-size:26px; line-height:1; font-variant-numeric:tabular-nums; } .quad small { font-size:11.5px; color:var(--fg2); line-height:1.3; }
+.qdots { display:flex; flex-wrap:wrap; gap:3px; min-height:9px; } .qdots i { width:9px; height:9px; border-radius:50%; background:var(--q); } .qdots i.c { box-shadow:0 0 0 2px #e03131; }
+.ststat { margin:0 0 5px; font-size:13.5px; color:var(--fg2); line-height:1.45; } .ststat b { color:var(--fg); }
+.ststrip { display:flex; flex-wrap:wrap; gap:3px; }
+.stc { all:unset; box-sizing:border-box; cursor:pointer; width:24px; height:28px; border-radius:5px; }
+.stc.s-sv { background:#20c997; } .stc.s-cr { background:#fd7e14; } .stc.s-gu { background:#339af0; } .stc.s-hu { background:#e64980; }
+.stc.un { box-shadow:inset 0 0 0 1.5px var(--c-neutral); } .stc.cost { border-bottom:4px solid #e03131; }
+.stc.on { outline:2px solid var(--fg); outline-offset:1px; } .stc.dim { opacity:.22; }
+.ph { display:grid; grid-template-columns:78px minmax(0,1fr); gap:3px 10px; align-items:center; margin:0 0 7px; font-size:12.5px; color:var(--fg2); }
+.ph small { grid-column:2; color:var(--muted); font-size:11.5px; }
 
-/* ---- the decision lab: the game's insight, the three coaching answers, the candidates side by side ---- */
-.insight{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);gap:6px 20px;align-items:start;background:var(--sec);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--radius);padding:10px 16px 8px;margin:0 0 10px;scroll-margin-top:15px;}
-.insight .k{margin:0 0 2px;font-size:10.5px;}.insight .ins-main .k{color:var(--accent);}.insight h2{margin:0 0 3px;font-size:clamp(18px,1.5vw,22px);line-height:1.2;letter-spacing:-.02em;}
-.insight .ib{margin:0 0 5px;font-size:13.5px;color:var(--fg2);line-height:1.45;}.insight .ih{margin:0;font-size:13px;color:var(--fg);padding-left:9px;border-left:3px solid var(--c-good);line-height:1.45;}
-.ins-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
-.im{all:unset;box-sizing:border-box;cursor:pointer;display:block;padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:var(--card);min-height:44px;}
-.im b{display:block;font-size:19px;font-variant-numeric:tabular-nums;line-height:1.1;}.im span{display:block;font-size:11.5px;color:var(--fg2);line-height:1.3;margin-top:3px;}
-.im:hover,.im[aria-expanded=true]{border-color:var(--accent);}.im:focus-visible,.cmpr:focus-visible,.alsob:focus-visible,.playline:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
-.ins-explain,.ins-foot,.insight>.u-more{grid-column:1 / -1;}.ins-explain{font-size:13px;color:var(--fg2);padding:8px 10px;border-radius:9px;background:var(--card);border:1px solid var(--line);}.ins-explain[hidden]{display:none;}.ins-explain p{margin:0 0 6px;line-height:1.45;}
-.ins-foot{display:flex;flex-wrap:wrap;gap:8px 22px;align-items:flex-start;}.ins-foot .dec,.ins-foot .also{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;min-width:0;}.ins-foot .k{margin:0 2px 0 0;}
-.insight .mchip{min-height:36px;padding:4px 10px;flex-direction:column;align-items:flex-start;gap:0;line-height:1.25;}.insight .mchip b{font-size:13px;}.insight .mchip small{font-size:11px;}
-.mchip.t-good{border-left:3px solid var(--c-good);}.mchip.t-select{border-left:3px solid var(--c-caution);}.mchip.t-bad{border-left:3px solid var(--c-bad);}.mchip.t-opp{border-left:3px solid var(--c-opp);}.mchip.t-none{border-left:3px solid var(--c-neutral);}
-.alsob{all:unset;box-sizing:border-box;font-size:12.5px;color:var(--fg2);padding:5px 9px;border-radius:8px;border:1px solid var(--line);line-height:1.3;}button.alsob{cursor:pointer;}button.alsob:hover{border-color:var(--accent);color:var(--fg);}
-.insight>.u-more>summary{font-size:12.5px;}.insight .also{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin:8px 0;}.insight .also .k{margin:0 2px 0 0;}.insight .wl{margin:6px 0 8px;padding-left:18px;font-size:13px;color:var(--fg2);}.insight .stats{grid-template-columns:repeat(4,minmax(0,1fr));}
-.clsline{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:15px;}.clsline b{color:var(--fg);}.clsline .alsoc{font-size:12px;color:var(--muted);}
-.coachbox{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:12px 15px;}
-.cq{margin:0 0 9px;padding-left:10px;border-left:3px solid var(--line);}.cq:last-of-type{margin-bottom:0;}.cq .ck{margin:0 0 1px;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:var(--muted);}
-.cq .ct{margin:0;font-size:14px;line-height:1.5;color:var(--fg);max-width:74ch;}.cq.ev{border-color:var(--c-neutral);}.cq.try{border-color:var(--accent);}.cq.keep{border-color:var(--c-good);}.coachbox .cl-line.practice{margin:10px 0 0;}
-.cmpbox{padding:11px 14px 12px;}.cmpbox h3{margin:0 0 8px;font-size:14px;}.cmpbox h3 small{font-weight:400;color:var(--muted);font-size:12px;margin-left:6px;}
-.cmp{display:grid;gap:4px;}
-.cmpr{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(70px,1.4fr) 42px minmax(96px,auto);gap:4px 10px;align-items:center;padding:6px 8px;border-radius:8px;border:1px solid transparent;min-height:40px;}
-.cmpr:hover{background:var(--s1-soft);}.cmpr.on{border-color:#9c36b5;background:color-mix(in srgb,#9c36b5 12%,transparent);}.cmpr.played{border-color:color-mix(in srgb,var(--accent) 60%,transparent);}.cmpr.played.on{border-color:#9c36b5;}
-.cm{display:flex;flex-wrap:wrap;align-items:center;gap:3px 6px;min-width:0;}.cm b{font-size:15px;color:var(--fg);font-variant-numeric:tabular-nums;margin-right:2px;}
-.tg{font-size:10.5px;line-height:1.3;padding:1px 6px;border-radius:999px;border:1px solid var(--line);color:var(--fg2);white-space:nowrap;}.tg.played{border-color:var(--accent);color:var(--accent);font-weight:700;}.tg.rec{border-color:color-mix(in srgb,var(--c-good) 55%,var(--line));color:var(--fg);}.tg.none{border-style:dashed;color:var(--muted);}
-.cbar{position:relative;height:12px;border-radius:4px;background:color-mix(in srgb,var(--fg,#ccc) 9%,transparent);overflow:visible;}.cbar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--c-neutral);}
-.cmpr.strong .cbar i{background:var(--c-good);}.cmpr.reasonable .cbar i{background:var(--c-caution);}.cmpr.costly .cbar i{background:var(--c-bad);}.cbar u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--fg);opacity:.55;text-decoration:none;}
-.cv{font-size:14px;font-weight:700;color:var(--fg);text-align:right;font-variant-numeric:tabular-nums;}.cd{font-size:12px;color:var(--fg2);white-space:nowrap;font-variant-numeric:tabular-nums;}
-.cmpnote{margin:7px 0 0;font-size:12px;color:var(--muted);line-height:1.4;}.cmpd{margin:8px 0 0;padding:8px 10px;border-radius:8px;border:1px solid #9c36b5;background:color-mix(in srgb,#9c36b5 10%,transparent);font-size:13px;color:var(--fg2);}.cmpd[hidden]{display:none;}.cmpd p{margin:0 0 6px;line-height:1.45;}.cmpd b{color:var(--fg);}
-.playline{all:unset;box-sizing:border-box;cursor:pointer;font-weight:700;font-size:13px;color:var(--fg);padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);min-height:36px;display:inline-flex;align-items:center;}.playline:hover{border-color:#9c36b5;}
-@media(max-width:1100px){.insight{grid-template-columns:minmax(0,1fr);}.insight .stats{grid-template-columns:repeat(2,minmax(0,1fr));}}
-@media(max-width:640px){.insight{padding:10px 12px;}.im{padding:7px 8px;}.im b{font-size:17px;}.im span{font-size:11px;}.cmpr{grid-template-columns:minmax(0,1fr) 42px minmax(84px,auto);}.cmpr .cm{grid-column:1 / -1;}.cmpr .cbar{grid-column:1;}.insight .mchip,.alsob,.im,.playline{min-height:44px;}}
-/* ---- the Thinking Timeline, recorded thinking as evidence, bars in parts ---- */
-.tl{border-top:1px solid var(--line);padding-top:7px;margin-top:2px;min-width:0;}.tlhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;}.tlhead .k{margin:0;font-size:10.5px;}
-.tllayers{display:flex;flex-wrap:wrap;gap:4px;}.tllayers button{all:unset;box-sizing:border-box;cursor:pointer;font-size:11.5px;padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--fg2);min-height:26px;display:inline-flex;align-items:center;}
-.tllayers button.on{border-color:var(--accent);color:var(--fg);background:color-mix(in srgb,var(--accent) 14%,transparent);font-weight:700;}.tllayers button:focus-visible,.rchip:focus-visible,.segb:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
-.tlbox{margin-top:5px;min-width:0;}#tl{display:block;width:100%;cursor:pointer;color:var(--fg2);touch-action:manipulation;}
-.tlaxis{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;}.tlaxis .tlnow{color:var(--accent);font-weight:700;}
-.tlkey{margin:3px 0 0;font-size:11.5px;line-height:1.4;color:var(--muted);}
-.qcards{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px;}.rlab i{font-style:normal;font-weight:400;letter-spacing:0;text-transform:none;margin-left:6px;}.rlab:first-child{margin-top:0!important;}.qcard{margin:0;padding:6px 11px 7px;border-radius:10px;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent);font-size:14.5px;line-height:1.45;color:var(--fg);font-style:italic;max-width:72ch;}
-.qcard .qk{display:block;font-style:normal;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:var(--accent);margin-bottom:2px;}.qcard .qk i{font-style:normal;font-weight:400;letter-spacing:0;text-transform:none;color:var(--muted);margin-left:6px;}
-.rlab{margin:8px 0 4px!important;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:var(--muted);}.rchips{display:flex;flex-wrap:wrap;gap:5px;}.rnone{font-size:13px;color:var(--muted);margin:0;}
-.rchip{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:baseline;gap:6px;padding:4px 9px;border-radius:8px;border:1px solid var(--line);background:var(--card);min-height:32px;}
-.rchip b{font-size:14px;color:var(--fg);font-variant-numeric:tabular-nums;}.rchip small{font-size:11px;color:var(--muted);}.rchip.cand{border-left:3px solid #15781B;}.rchip.idea{border-left:3px dashed #e8590c;}
-.rchip:hover{border-color:var(--fg2);}.rchip.on{border-color:#9c36b5;background:color-mix(in srgb,#9c36b5 14%,transparent);}
-.rorder{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 5px;}.rorder li{display:inline-flex;align-items:baseline;gap:5px;font-size:12.5px;color:var(--fg2);padding:3px 8px 3px 4px;border-radius:999px;background:color-mix(in srgb,var(--fg,#ccc) 6%,transparent);max-width:100%;}
-.rorder .rn{display:inline-grid;place-items:center;min-width:17px;height:17px;border-radius:50%;background:color-mix(in srgb,var(--fg,#ccc) 16%,transparent);font-size:10.5px;font-weight:700;color:var(--fg);align-self:center;}
-.rorder b{color:var(--fg);}.rorder i{font-style:normal;color:var(--muted);font-size:11px;}.rorder small{color:var(--muted);font-size:11px;}.rorder q{font-style:italic;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:26ch;}
-.rorder .ro-idea{box-shadow:inset 0 0 0 1px color-mix(in srgb,#e8590c 45%,transparent);}.rorder .ro-played{background:color-mix(in srgb,var(--accent) 18%,transparent);}.rorder .ro-played .rn{background:var(--accent);color:#fff;}.rorder .ro-more{color:var(--muted);}
-.rfoot{margin:8px 0 0!important;font-size:11.5px;color:var(--muted);}
-.segwrap{margin:0 0 10px;}.segt{margin:0 0 5px;font-size:13px;font-weight:700;color:var(--fg);}.segt small{font-weight:400;color:var(--muted);}
-.seg{display:flex;gap:2px;height:14px;border-radius:5px;overflow:hidden;}.seg i{min-width:5px;}.segleg{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;}
-.segb{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:7px;padding:5px 10px 5px 8px;min-height:36px;border-radius:8px;border:1px solid var(--line);background:var(--card);font-size:12.5px;color:var(--fg2);}
-.segb b{font-size:15px;color:var(--fg);font-variant-numeric:tabular-nums;}.segb i{width:12px;height:12px;border-radius:3px;flex:none;}.segb:hover{border-color:var(--fg2);color:var(--fg);}
-.seg i.t-good,.segb i.t-good{background:#2f9e44;}.seg i.t-quiet,.segb i.t-quiet{background:repeating-linear-gradient(135deg,#2f9e44 0 3px,transparent 3px 6px);box-shadow:inset 0 0 0 1.5px #2f9e44;}.seg i.t-opp,.segb i.t-opp{background:#9c36b5;}
-.seg i.t-select,.segb i.t-select{background:#e8a400;}.seg i.t-bad,.segb i.t-bad{background:#e03131;}.seg i.t-none,.segb i.t-none{background:transparent;box-shadow:inset 0 0 0 1.5px var(--c-neutral);}
-.seg i.t-s-sv,.segb i.t-s-sv{background:#20c997;}.seg i.t-s-cr,.segb i.t-s-cr{background:#fd7e14;}.seg i.t-s-gu,.segb i.t-s-gu{background:#339af0;}.seg i.t-s-hu,.segb i.t-s-hu{background:#e64980;}
-.ih.hl{margin-top:6px;font-size:13px;color:var(--fg2);}.ih.hl a{color:var(--accent);font-weight:600;white-space:nowrap;}
-.trainrec{margin-top:12px;padding-top:12px;border-top:1px solid color-mix(in srgb,var(--good) 30%,var(--line));}.trainrec .k{margin-bottom:4px;}.tgos{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px!important;}
-.tgo{display:inline-flex;align-items:center;min-height:36px;padding:6px 12px;border-radius:7px;background:#e27930;color:#1a1108;text-decoration:none;font-size:12.5px;font-weight:800;}.tgo.alt{background:none;border:1px solid var(--line);color:var(--fg);font-weight:600;}.tgo:focus-visible,.nx:focus-visible,.sims a:focus-visible,.rpctl button:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
-.nextup{margin:10px 0 0;padding:9px 0 0;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px;align-items:center;}.nextup .ck{flex-basis:100%;margin:0;}
-.nx{display:inline-flex;align-items:center;min-height:32px;padding:4px 10px;border-radius:7px;border:1px solid var(--line);color:var(--fg);text-decoration:none;font-size:12.5px;font-weight:600;}.nx:hover,.sims a:hover{border-color:var(--fg2);}
-.simk{flex-basis:100%;margin:4px 0 0!important;font-size:12.5px;color:var(--fg2);}.sims{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%;}.sims a{display:inline-flex;align-items:baseline;gap:6px;min-height:32px;padding:5px 10px;border-radius:7px;border:1px solid var(--line);text-decoration:none;color:var(--fg);font-size:12.5px;}.sims small{color:var(--muted);font-size:11px;}
-.rphead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;}.rpctl{display:inline-flex;gap:4px;text-transform:none;letter-spacing:0;}
-.rpctl button{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-height:28px;min-width:28px;padding:2px 9px;border-radius:999px;border:1px solid var(--accent);color:var(--fg);font-size:11.5px;font-weight:700;}.rpctl button[disabled]{opacity:.35;cursor:default;}
-.rorder li.later{opacity:.32;}.rorder li.now{box-shadow:inset 0 0 0 2px var(--accent);}
-@media (max-width:860px){.rpctl button{min-height:40px;min-width:40px;}.nx,.sims a{min-height:40px;}.tgo{min-height:44px;}}
-.segb[aria-expanded=true]{border-color:var(--accent);color:var(--fg);}.segnone{margin:5px 0 0;font-size:12px;color:var(--muted);}.segout{margin:8px 0 0;font-size:13px;color:var(--fg2);}.segout[hidden]{display:none;}.segout p{margin:0 0 6px;}
-.segout .mchip{min-height:36px;padding:4px 10px;flex-direction:column;align-items:flex-start;gap:0;line-height:1.25;}.segout .mchip small{font-size:11px;}
-/* phones: what this decision is comes first, then the board, then the evidence */
-@media(max-width:860px){.ws{display:flex!important;flex-direction:column;gap:10px;}.ctxcol{display:contents!important;}.ctxhead{order:1;}.boardcol{order:2;}.coachbox{order:3;}.ctxcol>details.ctx:nth-of-type(1){order:4;}.cmpbox{order:5;}.ctxcol>details.ctx:nth-of-type(2){order:6;}.move-rail{order:7;}
-  .ctxhead h2{font-size:21px;}.tllayers button{min-height:36px;padding:4px 10px;}.rchip{min-height:40px;}.segb{min-height:44px;}}
-.review .note.thin{border-left:3px solid var(--c-caution,#e8a400);background:color-mix(in srgb,var(--c-caution,#e8a400) 10%,transparent);}.result.loss{color:#f08f86;}.result.draw,.result.unfinished{color:var(--fg2);}
-.headeractions .sharebtn,.headeractions button{min-height:44px;}
-.takeaway-copy .habit{margin:8px 0;}.review .note{margin:0 0 12px;}
+.hgrid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:24px; align-items:start; }
+.hr { margin:0 0 16px; } .hr-t { margin:0 0 6px; font-size:14px; } .hr-t em, .mod em { font-style:normal; font-size:11px; color:var(--muted); border:1px solid var(--line); border-radius:8px; padding:1px 6px; margin-left:4px; }
+.hr-n { display:flex; flex-wrap:wrap; gap:4px 18px; margin:0 0 9px; font-size:12.5px; color:var(--fg2); } .hr-n b { color:var(--fg); font-size:16px; font-variant-numeric:tabular-nums; } .hr-n small { color:var(--muted); font-size:11.5px; }
+.recur { border-bottom:1px solid var(--line); }
+.recur summary { cursor:pointer; list-style:none; display:grid; grid-template-columns:minmax(0,1.5fr) minmax(46px,.8fr) auto auto; gap:4px 10px; align-items:center; padding:9px 4px; min-height:42px; font-size:13.5px; }
+.recur summary::-webkit-details-marker { display:none; }
+.recur .rt { display:block; height:8px; border-radius:4px; overflow:hidden; background:color-mix(in srgb, var(--fg) 9%, transparent); } .recur .rt i { display:block; height:100%; border-radius:4px; }
+.recur summary small { grid-column:1 / -1; color:var(--muted); font-size:12px; } .recur summary em { font-style:normal; font-size:11.5px; padding:1px 7px; border-radius:8px; border:1px solid var(--line); color:var(--fg2); }
+.recur summary b { font-variant-numeric:tabular-nums; white-space:nowrap; } .recur[open] summary { background:var(--s1-soft); } .recur .sims { padding:4px 4px 10px; }
+
+.tmgrid { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(250px,1fr); gap:20px; align-items:start; }
+.tmchart { min-width:0; } #tm { display:block; max-width:100%; cursor:pointer; }
+.tml { font-size:11.5px; font-weight:700; fill:var(--fg2); } .tml2 { font-size:10.5px; fill:var(--muted); } .tmn { font-size:10.5px; fill:var(--muted); text-anchor:middle; } .tmn.s { text-anchor:start; }
+.tmax { stroke:var(--line); } .tmmid { stroke:var(--line); stroke-dasharray:3 4; }
+.tmwp { fill:none; stroke:var(--fg); stroke-width:2; stroke-linejoin:round; } .tmc { fill:none; stroke-width:2; stroke-linejoin:round; } .tmc.me { stroke:#339af0; } .tmc.op { stroke:#868e96; stroke-dasharray:5 4; }
+.tmb { fill:#339af0; } .tmb.x, .tmx { fill:#e03131; } .tmk { fill:var(--fg2); } .tmcur { stroke:var(--accent); stroke-width:1.5; }
+.tmread { margin:8px 0 0; padding:7px 10px; border-radius:8px; background:var(--sec); border:1px solid var(--line); font-size:13px; color:var(--fg2); min-height:34px; } .tmread b { color:var(--fg); }
+.tmside .rate.still { cursor:default; }
+
+.discs { display:grid; grid-template-columns:repeat(auto-fill, minmax(270px, 1fr)); gap:10px; }
+.disc { display:flex; flex-direction:column; gap:6px; padding:12px 14px 4px; border-radius:var(--radius); border:1px solid var(--line); background:var(--sec); min-width:0; }
+.disc h4 { margin:0; font-size:14.5px; letter-spacing:-.01em; } .dmeta { margin:0; font-size:12px; color:var(--muted); }
+.dq, .xq { margin:0; padding:2px 0 2px 10px; border-left:3px solid var(--fg2); font-size:13.5px; line-height:1.45; color:var(--fg); overflow-wrap:anywhere; }
+.dq small, .dsys small, .xq small { display:block; font-size:11px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); font-style:normal; }
+.dsys { margin:0; font-size:13px; line-height:1.45; color:var(--fg2); }
+.disc .dgo { margin-top:auto; border-bottom:0; border-top:1px solid var(--line); padding:6px 0; font-size:12.5px; font-weight:700; min-height:38px; }
+.disc .dgo.on { box-shadow:none; background:none; } .disc:has(.dgo.on) { border-color:var(--fg); }
+
+.xp { position:sticky; top:10px; display:grid; gap:9px; padding:11px 12px 12px; border-radius:var(--radius); border:1px solid var(--line); background:var(--sec); min-width:0; }
+.xp[hidden] { display:none; }
+.xp-head { display:flex; align-items:center; gap:8px; } .xp-title { font-size:15px; flex:1; min-width:0; }
+.xp-nav { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--fg2); font-variant-numeric:tabular-nums; }
+.xp-nav button, .xp-back { all:unset; box-sizing:border-box; cursor:pointer; min-width:34px; height:34px; padding:0 8px; border-radius:7px; border:1px solid var(--line); text-align:center; font-size:12.5px; }
+.xp-back { display:none; } .xp-nav button:disabled { opacity:.35; cursor:default; } .xp-nav button:hover:not(:disabled) { border-color:var(--fg2); }
+.xp-board { width:100%; margin:0 auto; } .xp-board svg { display:block; width:100%; height:auto; aspect-ratio:1; border-radius:6px; }
+.xp-ev { display:grid; gap:8px; } .xp-ev p { margin:0; }
+.xnote { font-size:13.5px; line-height:1.45; color:var(--fg); } .xcls { font-size:12.5px; color:var(--fg2); } .xcls b { color:var(--fg); }
+.xcmp { display:grid; gap:5px; } .xc { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(50px,1fr) 38px; gap:8px; align-items:center; font-size:13px; }
+.xc-m small { display:block; font-size:11.5px; color:var(--muted); } .xc-v { text-align:right; font-variant-numeric:tabular-nums; } .xc.played .xc-m b { text-decoration:underline; text-underline-offset:3px; }
+.xc.strong .cbar i { background:var(--c-good); } .xq.none { border-left-color:var(--line); color:var(--fg2); font-size:12.5px; }
+.xacts { display:flex; flex-wrap:wrap; gap:8px; } .xacts .go { all:unset; box-sizing:border-box; cursor:pointer; display:inline-flex; align-items:center; min-height:36px; padding:5px 13px; border-radius:7px; background:#e27930; color:#1a1108; font-size:12.5px; font-weight:800; }
+dialog#method { max-width:min(860px, 92vw); max-height:86vh; padding:20px 22px; border-radius:14px; border:1px solid var(--line); background:var(--sec); color:var(--fg); }
+dialog#method::backdrop { background:rgba(0,0,0,.6); } dialog#method h3 { margin:0 0 12px; font-size:17px; }
+.mclose { all:unset; cursor:pointer; float:right; width:34px; height:34px; text-align:center; font-size:22px; border-radius:7px; } .mclose:hover { background:var(--card); }
+
+/* ---- Review polish: engine lines as compact rows; when each recorded step fell within the think */
+.eline { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:baseline; margin:0; padding:8px 4px; border:0; border-bottom:1px solid var(--line); border-radius:0; background:none; min-height:38px; }
+.eline:hover { background:var(--s1-soft); } .eline b { font-weight:600; } .eline small { white-space:nowrap; }
+.tstrip { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:8px; align-items:center; margin:0 0 9px; }
+.tsl { font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; } .tsbar { position:relative; height:14px; border-radius:7px; background:color-mix(in srgb, var(--fg) 8%, transparent); }
+.tsbar i { position:absolute; top:2px; bottom:2px; width:4px; margin-left:-2px; border-radius:2px; background:#2f9e44; } .tsbar i.ts-idea { background:#9c36b5; } .tsbar i.ts-said { background:var(--fg2); } .tsbar i.ts-played { background:var(--fg); width:3px; top:0; bottom:0; }
+
+@media (min-width:861px) {
+  .v-deep .xlist { max-height:max(220px, calc(100svh - 372px)); overflow-y:auto; scrollbar-width:thin; }
+  .subv[data-sub=styles] .xlist { max-height:max(150px, calc(100svh - 528px)); }
+  .xp { max-height:calc(100svh - 124px); overflow-y:auto; scrollbar-width:thin; } .xp-board { max-width:max(240px, calc(100svh - 440px)); }
+}
+@media (max-width:1380px) { .gi-mods, .gi-mods.n3 { grid-template-columns:repeat(2, minmax(0,1fr)); } .tmgrid { grid-template-columns:minmax(0,1fr); } .hgrid { gap:16px; } }
+@media (max-width:1180px) { .stgrid { grid-template-columns:minmax(0,1fr); } .xwrap.with-xp { grid-template-columns:minmax(0,1fr) 330px; } }
+@media (max-width:860px) {
+  .gi-mods, .gi-mods.n3, .gi-mods.n2, .gi-foot, .hgrid, .stgrid { grid-template-columns:minmax(0,1fr); }
+  .xhome { grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; } .xcard { min-height:0; padding:11px 12px; } .xc-w { display:none; } .xc-t { font-size:14px; }
+  .xwrap.with-xp { grid-template-columns:minmax(0,1fr); }
+  .xp { position:fixed; inset:0; z-index:70; border:0; border-radius:0; overflow-y:auto; align-content:start; padding:10px 12px 24px; background:var(--bg, #121212); }
+  body.xp-open { overflow:hidden; } .xp-back { display:inline-block; line-height:34px; padding:0 12px; font-weight:700; } .xp-nav button { min-width:44px; height:44px; } .xp-back { height:44px; line-height:44px; }
+  .xp-board { max-width:min(100%, 56svh); margin:0 auto; width:100%; }
+  .qgrid, .qgrid.picked { grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; } .qcard2 { min-height:0; padding:11px 12px; } .qv b { font-size:24px; } .qq { font-size:13.5px; }
+  .xrow.cut { display:none; } .xmore:not([hidden]) { all:unset; box-sizing:border-box; cursor:pointer; display:block; width:100%; text-align:center; min-height:44px; line-height:44px; font-size:13px; font-weight:700; border-bottom:1px solid var(--line); }
+  .xrow { min-height:46px; } .fchip { min-height:38px; } .xh { font-size:17px; }
+  .flow { gap:6px; } .fstep { padding:9px 10px; } .fstep b { font-size:20px; } .farrow { display:none; }
+  .thead { display:none; } .xrow.trow { grid-template-columns:minmax(0,1fr) auto 40px 44px; grid-template-areas:"m r l t" "k k k k"; gap:2px 8px; padding:8px 10px; }
+  .tc-m { grid-area:m; } .tc-r { grid-area:r; font-size:12.5px; } .tc-l { grid-area:l; } .tc-t { grid-area:t; font-size:12.5px; color:var(--fg2); } .tc-k { grid-area:k; font-size:12px; } .tc-p { display:none; }
+  .qmap { grid-template-columns:64px minmax(0,1fr) minmax(0,1fr); } .quad { min-height:92px; padding:8px 9px; } .stc { width:30px; height:38px; }
+  .recur summary { grid-template-columns:minmax(0,1fr) auto; } .recur summary .rt { display:none; } .recur summary .rc-t { grid-column:1 / -1; }
+  .discs { grid-template-columns:minmax(0,1fr); } .subtabs button.methgo { margin-left:0; }
+  dialog#method { padding:16px; }
+}
 """
 
 JS = """
 (() => {
   const D = JSON.parse(document.getElementById('rvdata').textContent);
-  const svg = document.querySelector('svg.board'), NS = 'http://www.w3.org/2000/svg';
-  const st = { pos: 0, flip: !D.white, v: null, sel: null, rp: null, all: false, cats: Object.fromEntries(D.cats.map(c => [c.key, c.on])) };
+  const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
+  const root = $('.review'), svg = $('svg.board'), BOARD = svg, NS = 'http://www.w3.org/2000/svg';
+  const st = { pos: 0, flip: !D.white, v: null, sel: null, rp: null, all: false, cats: Object.fromEntries(D.cats.map(c => [c.key, c.on])),
+    view: 'review', sub: 'home', dtab: 'coach', layer: 'wp', filter: 'all', focus: null, showAll: false, evAll: false, line: false, q: null };
   const PIECE = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
   const sq = (s) => { const f = s.charCodeAt(0) - 97, r = +s[1] - 1; return st.flip ? [7 - f, r] : [f, 7 - r]; };
   const el = (t, a) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
-  const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  function draw(fen, arrows, last, circles) {
+  const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const phone = () => matchMedia('(max-width:860px)').matches;
+  const decs = Object.keys(D.dec).map(Number).sort((a, b) => a - b), NPOS = D.fens.length - 1;
+  const pctx = (x) => Math.round(x * 100) + '%';
+  const T = (s) => !D.third ? s : s.replace(/\\byou'd\\b/g, "he'd").replace(/\\bYour\\b/g, 'His').replace(/\\byour\\b/g, 'his')
+    .replace(/\\bYou\\b/g, 'He').replace(/\\byou\\b/g, 'he');
+
+  // ---- the board
+  function draw(fen, arrows, last, circles, into, hl) {
+    const svg = into || BOARD;
     svg.textContent = '';
     for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++)
       svg.append(el('rect', { x: x * 45, y: y * 45, width: 45, height: 45, fill: (x + y) % 2 ? '#b58863' : '#f0d9b5' }));
     if (last) for (const s of [last.slice(0, 2), last.slice(2, 4)]) { const [x, y] = sq(s);
       svg.append(el('rect', { x: x * 45, y: y * 45, width: 45, height: 45, fill: '#cdd26a', opacity: .55 })); }
+    for (const s of hl || []) { const [x, y] = sq(s);
+      svg.append(el('rect', { x: x * 45 + 1.5, y: y * 45 + 1.5, width: 42, height: 42, fill: '#e8590c', 'fill-opacity': .38, stroke: '#e8590c', 'stroke-width': 3 })); }
     const rows = fen.split(' ')[0].split('/');
     rows.forEach((row, ri) => { let fi = 0; for (const ch of row) { if (/\\d/.test(ch)) { fi += +ch; continue; }
       const name = (ch === ch.toUpperCase() ? 'white-' : 'black-') + PIECE[ch.toLowerCase()];
@@ -917,208 +1300,261 @@ JS = """
         opacity: .82, 'marker-end': `url(#ah-${a.k})` })); }
   }
   const cat = (k) => D.cats.find(c => c.key === k);
-  function arrowsFor(pos) {
-    const out = [], add = (k, u) => { if (!st.cats[k] || !u) return; const c = cat(k); out.push({ f: u.slice(0, 2), t: u.slice(2, 4), c: c.color, d: c.dash, k }); };
+  const VAR = (u) => ({ f: u.slice(0, 2), t: u.slice(2, 4), c: '#9c36b5', d: '', k: 'var' });
+  function arrowsFor(pos, only) {
+    const out = [], add = (k, u) => { if (!(only ? only.includes(k) : st.cats[k]) || !u) return; const c = cat(k); out.push({ f: u.slice(0, 2), t: u.slice(2, 4), c: c.color, d: c.dash, k }); };
     const d = D.dec[pos];
     if (d) { (st.all ? d.cands : d.cands.slice(0, 5)).forEach(c => add('cand', c[0] + c[1])); (st.all ? d.ideas : d.ideas.slice(0, 4)).forEach(c => add('idea', c[0] + c[1])); add('best', d.best); add('threat', d.threat); }
     const prev = D.dec[pos - 1];  // after your move: their best reply to it
     if (prev && prev.reply && prev.reply.uci) add('reply', prev.reply.uci);
     return out;
   }
-  const pctx = (x) => Math.round(x * 100) + '%';
-  const T = (s) => !D.third ? s : s.replace(/\\byou'd\\b/g, "he'd").replace(/\\bYour\\b/g, 'His').replace(/\\byour\\b/g, 'his')
-    .replace(/\\bYou\\b/g, 'He').replace(/\\byou\\b/g, 'he');
-  // Replay My Thinking: the recorded events of one decision, one at a time, in the order they were recorded. Only
-  // what is in the recording is drawn, at an even pace (not the real timing), and nothing is filled in between.
+
+  // ---- Replay: the recorded events of one decision, one at a time, in the order they were recorded. Only what is in
+  // the recording is drawn, at an even pace (not the real timing), and nothing is filled in between.
   function rpStop() { if (st.rp && st.rp.timer) clearTimeout(st.rp.timer); st.rp = null; }
   function rpShow(i) { if (!st.rp) return; const O = D.dec[st.rp.pos].rec.order; st.rp.i = Math.max(0, Math.min(O.length - 1, i));
     if (st.rp.timer) clearTimeout(st.rp.timer); st.rp.timer = null;
     if (st.rp.auto && st.rp.i < O.length - 1) st.rp.timer = setTimeout(() => rpShow(st.rp.i + 1), 1300); else st.rp.auto = false;
     render(); }
   function rpStart() { st.v = null; st.sel = null; st.rp = { pos: st.pos, i: 0, auto: !matchMedia('(prefers-reduced-motion: reduce)').matches, timer: null }; rpShow(0);
-    if (matchMedia('(max-width:860px)').matches) document.querySelector('.boardcol').scrollIntoView({ block: 'start', behavior: 'smooth' }); }
-  const rpWhat = (o) => o.k === 'said' ? T('you said') + ' “' + o.text + '”' : o.k === 'played' ? T('you played ') + o.san
-    : (o.k === 'idea' ? T('their ') : '') + o.san + (o.how === 'hover' ? ' (piece held over it)' : o.how === 'said' ? ' (said)' : ' (arrow)');
+    if (phone()) $('.boardcol').scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+  const rpWhat = (o) => o.k === 'said' ? T('you said') + ' \\u201c' + o.text + '\\u201d' : o.k === 'played' ? T('you played ') + o.san
+    : (o.k === 'idea' ? 'their ' : '') + o.san + (o.how === 'hover' ? ' (piece held over it)' : o.how === 'said' ? ' (said)' : ' (arrow)');
+
+  // ---- which decisions the stepper walks: a set opened from Game Insights, else the move filter, else the key moments
+  const FILTERS = [['all', 'All moves', () => true], ['strong', 'Strong decisions', d => d.badge === 'found'], ['costly', 'Costly moves', d => d.costly],
+    ['rejected', 'Rejected candidates', d => d.cls.key === 'rejected'], ['opp', 'Opponent resources', d => d.badge === 'threat' || !!d.tl.q3],
+    ['thin', 'Insufficient evidence', d => d.badge === 'unknown' || d.cls.key === 'limited']];
+  const fset = (k) => { const f = FILTERS.find(x => x[0] === k); return decs.filter(p => f[2](D.dec[p])); };
+  const keyset = () => st.focus ? st.focus.list : st.filter !== 'all' ? fset(st.filter) : D.moments.map(m => m.pos).sort((a, b) => a - b);
+  const keyname = () => st.focus ? st.focus.label : st.filter !== 'all' ? FILTERS.find(x => x[0] === st.filter)[1] : 'Key moments';
+  function keystep(k) { const L = keyset(); if (!L.length) return;
+    const nxt = k > 0 ? (L.find(p => p > st.pos) ?? L[0]) : ([...L].reverse().find(p => p < st.pos) ?? L[L.length - 1]); go(nxt); }
+
   function render() {
     let fen, last, arrows, circles = [];
     if (st.rp && (st.rp.pos !== st.pos || st.v || st.sel || !D.dec[st.pos])) rpStop();
-    const vb = document.querySelector('.varbar .vback'); vb.textContent = st.rp ? 'End replay' : '↩ Back to the game';
+    const vbar = $('.varbar'), ak = document.getElementById('arrowkey');
+    $('.vback', vbar).textContent = st.rp ? 'End replay' : '\\u21a9 Back to the game';
     if (st.rp) {
       const d = D.dec[st.pos], O = d.rec.order, cc = cat('cand'), ci = cat('idea'); fen = D.fens[st.pos]; last = st.pos ? D.ucis[st.pos - 1] : null; arrows = [];
       O.slice(0, st.rp.i + 1).forEach(o => { const u = o.k === 'played' ? d.played : o.uci; if (!u) return; const c = o.k === 'idea' ? ci : cc;
-        arrows.push(o.k === 'played' ? { f: u.slice(0, 2), t: u.slice(2, 4), c: '#9c36b5', d: '', k: 'var' } : { f: u.slice(0, 2), t: u.slice(2, 4), c: c.color, d: c.dash, k: c.key }); });
-      document.querySelector('.varbar').hidden = false;
-      document.querySelector('.varbar .vt').innerHTML = `<b>Replay of what was recorded</b> · ${st.rp.i + 1} of ${O.length}: ${esc(rpWhat(O[st.rp.i]))}`;
+        arrows.push(o.k === 'played' ? VAR(u) : { f: u.slice(0, 2), t: u.slice(2, 4), c: c.color, d: c.dash, k: c.key }); });
+      $('.vt', vbar).innerHTML = `<b>Replay</b> ${st.rp.i + 1} of ${O.length}: ${esc(rpWhat(O[st.rp.i]))}`;
     } else if (st.v) {
       const step = st.v.line[st.v.i]; fen = step ? step.fen : D.fens[st.v.pos]; last = step ? step.uci : null;
       arrows = []; const nxt = st.v.line[st.v.i + 1];
-      if (nxt) arrows.push({ f: nxt.uci.slice(0, 2), t: nxt.uci.slice(2, 4), c: '#9c36b5', d: '', k: 'var' });
-      document.querySelector('.varbar').hidden = false;
-      document.querySelector('.varbar .vt').innerHTML = '<b>Variation, not played:</b> ' + st.v.line.slice(0, st.v.i + 1).map(s => esc(s.san)).join(' ');
+      if (nxt) arrows.push(VAR(nxt.uci));
+      $('.vt', vbar).innerHTML = '<b>Variation, not played:</b> ' + st.v.line.slice(0, st.v.i + 1).map(s => esc(s.san)).join(' ');
     } else {
       fen = D.fens[st.pos]; last = st.pos ? D.ucis[st.pos - 1] : null; arrows = arrowsFor(st.pos);
-      if (st.sel) arrows.push({ f: st.sel.slice(0, 2), t: st.sel.slice(2, 4), c: '#9c36b5', d: '', k: 'var' });
+      if (st.sel) arrows.push(VAR(st.sel));
       const d = D.dec[st.pos]; if (d && st.cats.idea) circles = d.circles;
-      document.querySelector('.varbar').hidden = true;
     }
+    vbar.hidden = !(st.rp || st.v);
     draw(fen, arrows, last, circles);
-    // What each arrow on the board is, in words, always in view (the full list is under "Customize overlays"). The
-    // engine's best move and the opponent's threat are two answers to different questions about the same position,
-    // not a move and its reply: said outright, because drawn together they read like a sequence.
-    const KEYS = { cand: T('your candidates'), idea: T('their ideas you noted'), best: "the engine's best move in this position",
-      reply: 'their best reply to the move played', threat: 'what they threaten if nothing is done about it', 'var': st.v ? 'the next move of the variation' : st.rp ? T('the move you played') : 'the move you selected' };
-    const seen = [...new Set(arrows.map(a => a.k))], ak = document.getElementById('arrowkey');
-    ak.hidden = !seen.length;
+    // What each arrow on the board is, in words. The engine's best move and the opponent's threat are two answers to
+    // different questions about the same position, not a move and its reply: said outright when both are drawn.
+    const KEYS = { cand: T('your candidates'), idea: T('their ideas you noted'), best: "engine's best move", reply: 'their best reply to the move played',
+      threat: 'their threat if nothing is done', 'var': st.v ? 'next move of the variation' : st.rp ? 'the move played' : 'the move selected' };
+    const seen = [...new Set(arrows.map(a => a.k))];
+    ak.hidden = !vbar.hidden;
     ak.innerHTML = seen.map(k => { const a = arrows.find(x => x.k === k);
       return `<span><svg viewBox="0 0 28 10" aria-hidden="true"><line x1="1" y1="5" x2="27" y2="5" stroke="${a.c}" stroke-width="3" stroke-dasharray="${a.d || ''}"/></svg>${esc(KEYS[k] || k)}</span>`; }).join('')
-      + (seen.includes('best') && seen.includes('threat') ? '<small class="aknote">These two are not a sequence. The best move comes first, and the threat is what would happen without it.</small>' : '');
-    const w = D.wp[st.pos] ?? .5, bar = document.querySelector('.evalbar i');
-    bar.style.height = ((D.white ? w : 1 - w) * 100) + '%';
-    document.querySelector('.evalbar span').textContent = T('You ') + pctx(w);
-    document.querySelector('.nav .mv').textContent = st.pos ? D.sans[st.pos - 1] : 'Start';
+      + (seen.includes('best') && seen.includes('threat') ? '<span class="aknote">best move and threat are not a sequence</span>' : '');
+    const w = D.wp[st.pos] ?? .5;
+    $('.evalbar i').style.height = ((D.white ? w : 1 - w) * 100) + '%';
+    $('.evalbar span').textContent = T('You ') + pctx(w);
+    $('.ctl .mv').textContent = st.pos ? D.sans[st.pos - 1] : 'Start';
     context();
-    document.querySelectorAll('[data-pos]').forEach(b => b.classList.toggle('on', +b.dataset.pos === st.pos));
-    document.querySelectorAll('.movelist button').forEach(b => b.classList.toggle('cur', +b.dataset.pos === st.pos));
+    $$('[data-pos]').forEach(b => b.classList.toggle('on', +b.dataset.pos === st.pos));
+    $$('.movelist button').forEach(b => b.classList.toggle('cur', +b.dataset.pos === st.pos));
+    // the line above the board: the game's one finding, or the set of decisions opened from Game Insights
+    const obs = $('.obs'), F = st.focus; obs.classList.toggle('focus', !!F);
+    if (F) { const i = F.list.indexOf(st.pos);
+      obs.innerHTML = `<button type='button' class='backi' data-view-go='${F.from || 'insights'}'>\\u2190 ${F.from ? 'Explore' : 'Insights'}</button><span class='obs-t'><b>${esc(F.label)}</b> \\u00b7 ${i >= 0 ? (i + 1) + ' of ' + F.list.length : F.list.length + ' decisions'}</span>`
+        + `<button type='button' class='clr' data-clear aria-label='Stop following these decisions'>\\u00d7</button>`; }
+    else obs.innerHTML = `<span class='obs-t'>This game: <b>${esc(D.obs)}</b></span><button type='button' class='lnk' data-view-go='insights'>See why</button>`;
+    const L = keyset(), ki = L.indexOf(st.pos);
+    $$('.keylab').forEach(k => { k.textContent = keyname() + (L.length ? ' \\u00b7 ' + (ki >= 0 ? (ki + 1) + '/' : '') + L.length : ''); k.title = keyname(); });
+    $$('[data-key]').forEach(b => b.disabled = !L.length);
     tlcursor();
-    const cur = document.querySelector('.movelist button.cur'), box = cur && cur.closest('.movelist');
-    if (box && box.scrollHeight > box.clientHeight) { const a = cur.offsetTop - box.offsetTop;
-      if (a < box.scrollTop || a + cur.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = a - box.clientHeight / 2; }
+    const cur = $('.movelist button.cur'), box = $('.c-moves');
+    if (cur && box.scrollHeight > box.clientHeight) { const a = cur.getBoundingClientRect(), b = box.getBoundingClientRect();
+      if (a.top < b.top || a.bottom > b.bottom) box.scrollTop += a.top - b.top - box.clientHeight / 2; }
   }
-  function context() {
-    const d = D.dec[st.pos], h = document.querySelector('.ctxhead');
-    const coach = document.querySelector('.c-coach'), think = document.querySelector('.c-think'), eng = document.querySelector('.c-engine');
-    if (!d) {
-      const prev = D.dec[st.pos - 1];
-      h.querySelector('.cl').textContent = st.pos ? 'After ' + D.sans[st.pos - 1] : 'The starting position';
-      h.querySelector('.cw').textContent = T('Your win chance: about ') + pctx(D.wp[st.pos] ?? .5) + ' (engine estimate).';
-      coach.innerHTML = prev ? (prev.reply && prev.reply.san ? `<p class='cl-line why'>Their best reply to ${esc(prev.label)} was <b>${esc(prev.reply.san)}</b>`
-        + T(prev.reply.recorded ? ', and it is in your recorded thinking.' : ', not in your recorded thinking.') + '</p>' : '')
-        + `<p class='cl-line'>${esc(D.sans[st.pos] || '')} ${D.sans[st.pos] ? 'was their move.' : ''}</p>`
-        : "<p class='cl-line'>" + T('Not one of your reviewed moves.') + " Use the arrows, or pick a critical moment.</p>";
-      think.innerHTML = "<p class='cl-line'>" + T('Recorded thinking is shown on the position before each of your moves.') + "</p>"; eng.innerHTML = '';
-      h.querySelector('.cb').innerHTML = ''; document.querySelector('.c-cmp').innerHTML = "<p class='cl-line'>" + T('Candidates are compared on your own moves.') + "</p>";
-      return;
-    }
-    const c = d.cls, TONE = { good: ['✓', 'found'], select: ['!', 'rejected'], bad: ['✕', 'notrec'], opp: ['⚑', 'threat'], none: ['?', 'unknown'] };
-    const tn = c.key === 'routine' ? ['·', 'routine'] : TONE[c.tone];
-    h.querySelector('.cl').textContent = T('Your move: ') + d.label;
-    h.querySelector('.cb').innerHTML = `<p class='clsline t-${c.tone}'><span class='tbadge sm ${tn[1]}' aria-hidden='true'>${tn[0]}</span><b>${esc(c.label)}</b>`
-      + (c.also.length ? `<span class='alsoc'>also: ${c.also.map(esc).join(' · ')}</span>` : '') + '</p>';
-    h.querySelector('.cw').textContent = `Win chance ${pctx(d.wp_before)} → ${pctx(d.wp_after)} (engine estimate)` + (d.time != null ? ` · ${Math.round(d.time)} s` : '');
-    // the coaching in three answers, all in view: what happened, what the recording shows, what to try
-    const q = (k, t, cl) => t ? `<div class='cq ${cl || ''}'><p class='ck'>${k}</p><p class='ct'>${esc(t)}</p></div>` : '';
-    const keep = ['found', 'found_only', 'threat_met'].includes(c.key);
-    coach.innerHTML = q('What happened', c.what) + q(T('What your recording shows'), c.evidence, 'ev') + q(keep ? 'Keep' : T('What you could try'), c.improve, keep ? 'keep' : 'try');
-    // a costly decision: practice it on the board (and come back to this move), or keep it for later
-    if (d.costly && D.gid && (!D.tries || D.tries.includes(d.ply))) {
-      const back = encodeURIComponent(D.back + '#pos-' + st.pos), ref = 'mine:' + D.gid + '-' + d.ply;
-      coach.innerHTML += `<p class='cl-line practice'><a href="/puzzles/#${D.src}/${esc(D.gid)}-${d.ply}?back=${back}">Practice this position</a>`
-        + (D.src === 'game' ? ` · <button type='button' class='savepos'>Save to training</button>` : '') + '</p>';
-      const sv = coach.querySelector('.savepos');
-      if (sv) sv.onclick = () => { sv.disabled = true; fetch('/api/training/save', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ref, on: true, from: location.pathname + '#pos-' + st.pos }) })
-        .then(r => { sv.textContent = r.ok ? 'Saved to your training' : r.status === 401 ? 'Sign in to save' : 'Not in your training set'; }).catch(() => { sv.textContent = 'Could not save'; }); };
-    }
-    // where to go from here: masters on the same kind of position, and the same kind of decision in earlier games
-    const md = c.key !== 'routine' && D.modes[c.key], H = D.hist && D.hist.cls[c.key], sp = D.hist && D.hist.speed ? D.hist.speed + ' ' : '';
-    let next = md ? `<a class='nx' href="/puzzles/#${md[0]}/1">${T("Compare with masters' thinking")}: ${esc(md[1])}</a>` : '';
-    if (md && !D.third) next += `<a class='nx' href="/training/">Practice similar positions</a>`;
-    if (H) next += `<p class='simk'>${D.hist.enough && H.games >= 3 ? 'A recurring kind of decision' : D.hist.enough ? 'Seen before, not yet a pattern' : 'The same kind of decision before (too few games yet to call it a pattern)'}`
-      + `: ${H.count} in ${H.games} of your ${D.hist.n} earlier ${sp}game${D.hist.n === 1 ? '' : 's'}</p><div class='sims'>`
-      + H.ex.map(x => `<a href="${esc(x.href)}"><b>${esc(x.label)}</b><small>vs ${esc(x.opp)}</small></a>`).join('') + '</div>';
-    else if (D.hist && ['rejected', 'not_recorded', 'resource', 'threat_seen'].includes(c.key))
-      next += `<p class='simk'>${D.hist.n ? `Specific to this game so far: none of your ${D.hist.n} earlier ${sp}game${D.hist.n === 1 ? ' has' : 's have'} a decision of this kind.` : 'Specific to this game: no earlier ' + sp + 'game of yours has been reviewed.'}</p>`;
-    if (next) coach.innerHTML += `<div class='nextup'><p class='ck'>From here</p>${next}</div>`;
-    compare(d);
-    const R = d.rec || { cands: [], ideas: [], quotes: [], order: [] }, HOWW = { arrow: 'arrow', said: 'said', hover: 'piece held over it' };
-    const quotes = R.quotes.length ? R.quotes.map(q => q.text) : d.said;
-    const chip = (x, cls) => `<button type='button' class='rchip ${cls}${st.sel === x.uci ? ' on' : ''}' data-uci='${x.uci}' aria-pressed='${st.sel === x.uci}' title='${x.how.map(h => HOWW[h]).join(' + ')}: show it on the board'>`
-      + `<b>${esc(x.san)}</b><small>${x.how.map(h => HOWW[h]).join(' + ')}</small></button>`;
-    const when = (t) => t == null ? '' : t < 0 ? 'before their move' : Math.round(t) + ' s';
-    const rp = st.rp, can = R.order.length >= 3;
-    const steps = R.order.slice(0, 14).map((o, i) => `<li class='ro-${o.k}${rp ? (i === rp.i ? ' now' : i > rp.i ? ' later' : '') : ''}'><span class='rn'>${o.k === 'played' ? '▶' : i + 1}</span>`
-      + (o.k === 'said' ? `<q>${esc(o.text.replace(/[,.\\s]+$/, ''))}</q>` : o.k === 'played' ? `<b>${T('you played')} ${esc(o.san)}</b>`
-        : `<b>${o.k === 'idea' ? T('their ') : ''}${esc(o.san)}</b>${o.how === 'hover' ? ' <i>held</i>' : o.how === 'said' ? ' <i>said</i>' : ''}`)
-      + (when(o.t) ? `<small>${when(o.t)}</small>` : '') + '</li>').join('');
-    think.innerHTML = (quotes.length ? `<p class='rlab'>${T('You said')} <i>transcript of your recording, as heard</i></p><div class='qcards'>` + quotes.map(q => `<blockquote class='qcard'>“${esc(q.replace(/[,.\\s]+$/, ''))}”</blockquote>`).join('') + '</div>'
-        : `<p class='rnone'>${T('Nothing said at this move.')}</p>`)
-      + `<p class='rlab'>${T('Candidates you recorded')}</p><div class='rchips'>${R.cands.length ? R.cands.map(x => chip(x, 'cand')).join('') : d.drawn.length ? d.drawn.map(x => `<span class='tag'>${esc(x)}</span>`).join('') : "<span class='rnone'>none recorded</span>"}</div>`
-      + `<p class='rlab'>${T('Ideas you noted for your opponent')}</p><div class='rchips'>${R.ideas.length ? R.ideas.map(x => chip(x, 'idea')).join('') : d.noted.length ? d.noted.map(x => `<span class='tag'>${esc(x)}</span>`).join('') : "<span class='rnone'>none recorded</span>"}</div>`
-      + (steps ? `<p class='rlab rphead'><span>In the order recorded</span>` + (!can ? '' : rp
-          ? `<span class='rpctl'><button type='button' data-rp='back' aria-label='Previous recorded step'${rp.i ? '' : ' disabled'}>&#9664;</button><button type='button' data-rp='fwd' aria-label='Next recorded step'${rp.i < R.order.length - 1 ? '' : ' disabled'}>&#9654;</button><button type='button' data-rp='end'>End replay</button></span>`
-          : `<span class='rpctl'><button type='button' data-rp='start'>&#9654; ${T('Replay my thinking')}</button></span>`) + `</p><ol class='rorder'>${steps}${R.order.length > 14 ? `<li class='ro-more'>+${R.order.length - 14} more</li>` : ''}</ol>` : '')
-      + (d.depth ? `<p class='dline'><b>Longest line recorded:</b> ${esc(d.depth)}</p>` : '')
-      + `<p class='rfoot'>Only what was recorded. What isn't here may still have been in ${T('your')} head.</p>`;
-    think.querySelectorAll('[data-rp]').forEach(b => b.onclick = () => { const a = b.dataset.rp;
-      if (a === 'start') rpStart(); else if (a === 'end') { rpStop(); render(); } else { st.rp.auto = false; rpShow(st.rp.i + (a === 'fwd' ? 1 : -1)); } });
-    think.querySelectorAll('.rchip').forEach(b => b.onclick = () => { st.sel = st.sel === b.dataset.uci ? null : b.dataset.uci; st.v = null; render(); });
-    let e = '';
-    const sameAsBest = d.engine[0] && d.engine[0].line[0] && d.played_line[0] && d.engine[0].line[0].uci === d.played_line[0].uci;
-    const actual = D.sans[st.pos + 1], expect = d.played_line[1];
-    if (d.played_line.length && !sameAsBest) e += `<button type='button' class='eline' data-line='played'><b>${T('After your move, the engine expects:')} ${esc(d.played_line.map(s => s.san).slice(0, 5).join(' '))}</b><small>${pctx(d.wp_after)} · a variation, not the game · step through it</small></button>`;
-    if (actual) e += `<p class='cl-line'>In the game: <b>${esc(actual)}</b>${expect && expect.san.replace(/\\s/g, '') !== actual.replace(/\\s/g, '') ? ` (the engine expected ${esc(expect.san)})` : expect ? ', the reply the engine expected' : ''}.</p>`;
-    d.engine.forEach((c, i) => { if (c.line.length) e += `<button type='button' class='eline' data-line='${i}'><b>${i ? '' : "Engine's first choice: "}${esc(c.line.map(s => s.san).slice(0, 5).join(' '))}</b><small>${c.wp != null ? pctx(c.wp) : ''} · step through it</small></button>`; });
-    if (d.threat_san) e += `<p class='cl-line threat'>${T('Their threat before your move:')} <b>${esc(d.threat_san)}</b></p>`;
-    if (d.reply && d.reply.san) e += `<p class='cl-line why'>${T('Their strongest reply to your move (engine):')} <b>${esc(d.reply.san)}</b>${d.reply.recorded ? T(' (in your recorded thinking)') : ''}</p>`;
-    eng.innerHTML = e || "<p class='cl-line'>No engine lines saved for this move.</p>";
-    eng.querySelectorAll('.eline').forEach(b => b.onclick = () => {
-      const line = b.dataset.line === 'played' ? d.played_line : d.engine[+b.dataset.line].line;
-      st.v = { pos: st.pos, line, i: 0 }; render(); });
+
+  // ---- the decision panel
+  const HOW = { arrow: 'arrow', said: 'said', hover: 'piece held over it' };
+  function pickRows(rows) {   // the played move, the best recorded one, the engine's first choice and one more; the rest on request
+    const all = rows.map((r, i) => i);
+    if (st.showAll || rows.length <= 4) return all;
+    const by = [...all].sort((a, b) => rows[b].wp - rows[a].wp), idx = new Set();
+    const add = (f) => { const i = by.find(i => !idx.has(i) && f(rows[i])); if (i != null) idx.add(i); };
+    add(r => r.played); add(r => !r.played && r.how.some(h => h !== 'hover')); add(r => r.first);
+    while (idx.size < 4) add(() => true);
+    const s = rows.findIndex(r => r.uci === st.sel); if (s >= 0) idx.add(s);
+    return all.filter(i => idx.has(i));
   }
   function compare(d) {
-    const box = document.querySelector('.c-cmp'), rows = d.cmp || [];
-    if (!rows.length) { box.innerHTML = "<p class='cl-line'>No engine comparison saved for this move.</p>"; return; }
-    const top = Math.round(d.wp_before * 100), HOW = { arrow: 'arrow', said: 'said', hover: 'piece held over it' };
-    const TIER = { strong: 'strong', reasonable: 'reasonable', costly: 'costly' };
-    box.innerHTML = `<div class='cmp'>` + rows.map((r, i) => { const gap = Math.max(0, top - Math.round(r.wp * 100));
-      const tags = (r.played ? `<span class='tg played'>${T('you played')}</span>` : '') + (r.first ? `<span class='tg'>engine's first choice</span>` : '')
+    const rows = d.cmp || [];
+    if (!rows.length) return "<p class='cl-line'>No engine comparison saved for this move.</p>";
+    const top = Math.round(d.wp_before * 100), shown = pickRows(rows);
+    let h = `<div class='cmp' role='group' aria-label='Candidate moves compared'>` + shown.map(i => { const r = rows[i], gap = Math.max(0, top - Math.round(r.wp * 100));
+      const tags = (r.played ? `<span class='tg played'>played</span>` : '') + (r.first ? `<span class='tg'>engine's first choice</span>` : '')
         + (r.how.length ? `<span class='tg rec'>recorded: ${r.how.map(x => HOW[x] || x).join(' + ')}</span>` : `<span class='tg none'>not recorded</span>`);
       return `<button type='button' class='cmpr ${r.tier}${r.played ? ' played' : ''}${st.sel === r.uci ? ' on' : ''}' data-i='${i}' aria-pressed='${st.sel === r.uci}'>`
         + `<span class='cm'><b>${esc(r.san)}</b>${tags}</span>`
         + `<span class='cbar' aria-hidden='true'><i style='width:${Math.max(1, r.wp * 100)}%'></i><u style='left:${d.wp_before * 100}%'></u></span>`
-        + `<span class='cv'>${pctx(r.wp)}</span><span class='cd'>${gap ? '−' + gap + (gap === 1 ? ' pt' : ' pts') : (r.first ? 'best' : 'equal')} · ${TIER[r.tier]}</span></button>`; }).join('') + '</div>'
-      + (d.held ? `<p class='cmpnote'>${d.held} more move${d.held === 1 ? '' : 's'} where a piece was only held over a square (each losing 15 points or more) ${d.held === 1 ? 'is' : 'are'} left out.</p>` : '')
-      + `<div class='cmpd' hidden></div><p class='cmpnote'>Strong means within 5 points of the engine's first choice: the engine can't reliably tell such moves apart. Select a move to see it on the board.</p>`;
-    const det = box.querySelector('.cmpd');
-    const show = (r) => { det.hidden = false; const rest = r.line.slice(1, 6).map(x => x.san).join(' '), actual = D.sans[st.pos + 1];
-      det.innerHTML = `<p><b>${esc(r.san)}</b>: ` + (r.played
-        ? (rest ? `after it the engine expects ${esc(rest)}.` : 'no engine line saved after it.') + (actual ? ` In the game: ${esc(actual)}.` : '')
-        : (rest ? `the engine's line continues ${esc(rest)}.` : 'scored by the engine, with no line saved.')) + '</p>'
-        + (r.line.length ? `<button type='button' class='playline'>&#9654; Play it out on the board</button>` : '');
-      const pl = det.querySelector('.playline'); if (pl) pl.onclick = () => { st.v = { pos: st.pos, line: r.line, i: 0 }; render(); }; };
-    box.querySelectorAll('.cmpr').forEach(b => b.onclick = () => { const r = rows[+b.dataset.i];
-      st.sel = st.sel === r.uci ? null : r.uci; st.v = null; render(); });
-    const on = rows.find(r => r.uci === st.sel); if (on) show(on);
+        + `<span class='cv'>${pctx(r.wp)}</span><span class='cd'>${gap ? '\\u2212' + gap + (gap === 1 ? ' pt' : ' pts') : (r.first ? 'best' : 'equal')} \\u00b7 ${r.tier}</span></button>`; }).join('') + '</div>';
+    if (rows.length > 4) h += `<p class='cmpmore'><button type='button' class='lnk' data-showall>${st.showAll ? 'Show fewer' : 'Show all ' + rows.length + ' candidates'}</button></p>`;
+    const r = rows.find(x => x.uci === st.sel);
+    if (r) { const gap = Math.max(0, top - Math.round(r.wp * 100)), pl = rows.find(x => x.played), actual = D.sans[st.pos + 1];
+      const what = r.played ? 'The move played.' + (actual ? ' The game went on from here.' : '')
+        : r.tier === 'strong' ? (pl && pl.tier === 'strong' ? 'An equally good alternative: choosing differently here was not a mistake.' : "A strong move: within 5 points of the engine's first choice.")
+        : `About ${gap} point${gap === 1 ? '' : 's'} below the engine's first choice.`;
+      h += `<div class='cmpd'><p><b>${esc(r.san)}</b> ${what}</p>` + (r.line.length ? `<button type='button' class='playline'>&#9654; Explore the line</button>`
+        + `<button type='button' class='lnk' data-line aria-expanded='${st.line}'>${st.line ? 'Hide the moves' : 'Show the moves'}</button>`
+        + `<p class='linetxt'${st.line ? '' : ' hidden'}>${esc(r.line.slice(0, 7).map(x => x.san).join(' '))}</p>` : '') + '</div>'; }
+    return h;
   }
-  // the numbers behind the game's insight: each opens what it counts, with the moves it counts
-  const chipsFor = (ps) => ps.map(p => `<button type='button' class='mchip' data-pos='${p}' data-cats='cand,idea,best,reply'><b>${esc(D.dec[p].label)}</b><small>${esc(D.dec[p].cls.label)}</small></button>`).join('');
-  document.querySelectorAll('.im').forEach(b => b.onclick = () => { const ex = document.querySelector('.ins-explain'), m = D.ins.metrics[+b.dataset.m], was = b.getAttribute('aria-expanded') === 'true';
-    document.querySelectorAll('.im').forEach(x => x.setAttribute('aria-expanded', 'false'));
-    ex.hidden = was; if (was) return; b.setAttribute('aria-expanded', 'true');
-    ex.innerHTML = `<p>${esc(m.explain)}</p>` + (m.pos.length ? `<div class='chips'>${chipsFor(m.pos)}</div>` : ''); });
-  document.querySelectorAll('button.alsob').forEach(b => { let n = -1; b.onclick = () => { const ps = D.ins.also[+b.dataset.also]; if (!ps.length) return; n = (n + 1) % ps.length; go(ps[n], 'cand,idea,best,reply'); }; });
+  function setTab(t) { st.dtab = t;
+    $$('.dtabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.dtab === t));
+    $$('.dpanel').forEach(p => p.hidden = p.dataset.panel !== t); }
+  function context() {
+    const d = D.dec[st.pos], h = $('.ctxhead'), coach = $('.c-coach'), think = $('.c-think'), eng = $('.c-engine');
+    if (!d) {
+      const prev = D.dec[st.pos - 1];
+      $('.cl', h).textContent = st.pos ? 'After ' + D.sans[st.pos - 1] : 'The starting position';
+      $('.cb', h).innerHTML = ''; $('.chl', h).textContent = '';
+      $('.cw', h).textContent = T('Your win chance: about ') + pctx(D.wp[st.pos] ?? .5) + ' (engine estimate)';
+      coach.innerHTML = (prev ? (prev.reply && prev.reply.san ? `<p class='cl-line'>Their best reply to ${esc(prev.label)} was <b>${esc(prev.reply.san)}</b>`
+        + T(prev.reply.recorded ? ', and it is in your recorded thinking.' : ', not in your recorded thinking.') + '</p>' : '')
+        + (D.sans[st.pos] ? `<p class='cl-line'><b>${esc(D.sans[st.pos])}</b> was their move.</p>` : '')
+        : "<p class='cl-line'>" + T('Not one of your reviewed moves.') + '</p>')
+        + `<p class='acts'><button type='button' class='nx' data-key='prev'>&#9664; Previous key moment</button><button type='button' class='nx' data-key='next'>Next key moment &#9654;</button></p>`;
+      think.innerHTML = "<p class='cl-line'>" + T('Recorded thinking is shown on the position before each of your moves.') + '</p>';
+      eng.innerHTML = "<p class='cl-line'>Engine lines are shown on the position before each reviewed move.</p>";
+      return;
+    }
+    const c = d.cls, TONE = { good: ['\\u2713', 'found'], select: ['!', 'rejected'], bad: ['\\u2715', 'notrec'], opp: ['\\u2691', 'threat'], none: ['?', 'unknown'] };
+    const tn = c.key === 'routine' ? ['\\u00b7', 'routine'] : TONE[c.tone];
+    const drop = Math.round(d.wp_before * 100) - Math.round(d.wp_after * 100);
+    $('.cl', h).textContent = T('Your move: ') + d.label;
+    $('.cb', h).innerHTML = `<span class='tbadge sm ${tn[1]}' aria-hidden='true'>${tn[0]}</span><b>${esc(c.label)}</b>` + (c.also.length ? `<span class='alsoc'>also: ${c.also.map(esc).join(' \\u00b7 ')}</span>` : '');
+    $('.cw', h).textContent = `Win chance ${pctx(d.wp_before)} \\u2192 ${pctx(d.wp_after)}` + (drop >= 1 ? ` (\\u2212${drop})` : '') + ' \\u00b7 engine estimate' + (d.time != null ? ` \\u00b7 ${Math.round(d.time)} s` : '');
+    $('.chl', h).textContent = c.head;
+
+    // Coaching: the comparison first, then one recorded line and one thing to try; the rest waits behind a label
+    const R = d.rec || { cands: [], ideas: [], quotes: [], order: [] };
+    const quotes = R.quotes.length ? R.quotes.map(q => q.text) : d.said, trim = (q) => q.replace(/[,.\\s]+$/, '');
+    const nrec = R.cands.length + R.ideas.length || d.drawn.length + d.noted.length;
+    const q0 = quotes[0] ? (trim(quotes[0]).length > 110 ? trim(quotes[0]).slice(0, 104).replace(/\\s+\\S*$/, '') + '\\u2026' : trim(quotes[0])) : '';
+    const voice = q0 ? `<p class='voice'><q class='prose'>${esc(q0)}</q><small>recorded voice</small>` + (quotes.length > 1 || nrec ? `<button type='button' class='lnk' data-dtab-go='think'>all recorded thinking</button>` : '') + '</p>'
+      : `<p class='voice none'>` + (nrec ? `No words at this move; ${nrec} arrow${nrec === 1 ? '' : 's'} recorded. <button type='button' class='lnk' data-dtab-go='think'>See them</button>` : 'Nothing was recorded at this move.') + '</p>';
+    const keep = ['found', 'found_only', 'threat_met'].includes(c.key);
+    let acts = '';
+    if (d.costly && D.gid && (!D.tries || D.tries.includes(d.ply))) {
+      const back = encodeURIComponent(D.back + '#pos-' + st.pos);
+      acts += `<a class='go' href="/puzzles/#${D.src}/${esc(D.gid)}-${d.ply}?back=${back}">Practice this position</a>` + (D.src === 'game' ? `<button type='button' class='savepos'>Save to training</button>` : '');
+    }
+    const md = c.key !== 'routine' && D.modes[c.key], H = D.hist && D.hist.cls[c.key], sp = D.hist && D.hist.speed ? D.hist.speed + ' ' : '';
+    if (md) acts += `<a class='nx' href="/puzzles/#${md[0]}/1">Compare with masters: ${esc(md[1])}</a>`;
+    let more = '';
+    const q = (k, t) => t ? `<div class='cq'><p class='ck'>${k}</p><p class='ct'>${esc(t)}</p></div>` : '';
+    more += q('What happened', c.what) + q(T('What your recording shows'), c.evidence) + q(keep ? 'More on keeping it' : 'More on what to try', c.rest);
+    if (H) more += `<p class='simk'>${D.hist.enough && H.games >= 3 ? 'A recurring kind of decision' : D.hist.enough ? 'Seen before, not yet a pattern' : 'The same kind of decision before (too few games yet to call it a pattern)'}`
+      + `: ${H.count} in ${H.games} of your ${D.hist.n} earlier ${sp}game${D.hist.n === 1 ? '' : 's'}</p><div class='sims'>`
+      + H.ex.map(x => `<a href="${esc(x.href)}"><b>${esc(x.label)}</b><small>vs ${esc(x.opp)}</small></a>`).join('') + '</div>';
+    else if (D.hist && ['rejected', 'not_recorded', 'resource', 'threat_seen'].includes(c.key))
+      more += `<p class='simk'>${D.hist.n ? `Specific to this game so far: none of your ${D.hist.n} earlier ${sp}game${D.hist.n === 1 ? ' has' : 's have'} a decision of this kind.` : 'Specific to this game: no earlier ' + sp + 'game of yours has been reviewed.'}</p>`;
+    more += (d.held ? `<p class='cmpnote'>${d.held} more move${d.held === 1 ? '' : 's'} where a piece was only held over a square (each losing 15 points or more) ${d.held === 1 ? 'is' : 'are'} left out of the comparison.</p>` : '')
+      + `<p class='cmpnote'>Strong means within 5 points of the engine's first choice: the engine can't reliably tell such moves apart.</p>`;
+    coach.innerHTML = compare(d) + voice
+      + (c.lead ? `<p class='reco${keep ? ' keep' : ''}'><b>${keep ? 'Keep' : 'Training focus'}</b><span class='prose'>${esc(c.lead)}</span></p>` : '')
+      + (acts ? `<p class='acts'>${acts}</p>` : '')
+      + `<details class='u-more full'${st.full ? ' open' : ''}><summary>Full explanation</summary><div>${more}</div></details>`;
+    const rows = d.cmp || [];
+    $$('.cmpr', coach).forEach(b => b.onclick = () => { const r = rows[+b.dataset.i]; st.sel = st.sel === r.uci ? null : r.uci; st.v = null; st.line = false; render(); });
+    const pl = $('.playline', coach); if (pl) pl.onclick = () => { const r = rows.find(x => x.uci === st.sel); st.v = { pos: st.pos, line: r.line, i: 0 }; render(); };
+    const ln = $('[data-line]', coach); if (ln) ln.onclick = () => { st.line = !st.line; render(); };
+    const sa = $('[data-showall]', coach); if (sa) sa.onclick = () => { st.showAll = !st.showAll; render(); };
+    $('.full', coach).ontoggle = (e) => { st.full = e.target.open; };
+    const sv = $('.savepos', coach);
+    if (sv) sv.onclick = () => { sv.disabled = true; fetch('/api/training/save', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ref: 'mine:' + D.gid + '-' + d.ply, on: true, from: location.pathname + '#pos-' + st.pos }) })
+      .then(r => { sv.textContent = r.ok ? 'Saved to your training' : r.status === 401 ? 'Sign in to save' : 'Not in your training set'; }).catch(() => { sv.textContent = 'Could not save'; }); };
+
+    // Recorded Thinking: what was recorded, in the order it was recorded
+    const when = (t) => t == null ? '' : t < 0 ? 'before their move' : Math.round(t) + ' s';
+    const rp = st.rp, O = R.order, can = O.length >= 2, cap = st.evAll ? O.length : 12;
+    const IC = { cand: '\\u2197', idea: '\\u2691', said: '\\u201c', played: '\\u25b6' };
+    const evs = O.slice(0, cap).map((o, i) => { const on = o.k === 'said' ? st.q === o.text : o.k === 'played' ? st.sel === d.played : st.sel === o.uci;
+      return `<li><button type='button' class='ev ev-${o.k}${o.how === 'hover' ? ' how-hover' : ''}${rp ? (i === rp.i ? ' now' : i > rp.i ? ' later' : '') : ''}${on && !rp ? ' on' : ''}' data-ev='${i}' `
+        + `title='${esc(o.k === 'said' ? 'Said' : o.k === 'played' ? 'The move played' : (o.k === 'idea' ? 'An idea noted for the opponent' : 'A candidate') + ' (' + (HOW[o.how] || o.how) + ')')}${when(o.t) ? ', ' + when(o.t) : ''}'>`
+        + `<span class='ic' aria-hidden='true'>${o.how === 'hover' ? '\\u25cc' : IC[o.k]}</span>`
+        + (o.k === 'said' ? `<b>${esc(trim(o.text))}</b>` : o.k === 'played' ? `<b>played ${esc(o.san)}</b>` : `<b>${o.k === 'idea' ? 'their ' : ''}${esc(o.san)}</b>${o.how === 'said' ? '<em>said</em>' : o.how === 'hover' ? '<em>held</em>' : ''}`)
+        + '</button></li>'; }).join('');
+    const tags = (xs) => xs.map(x => `<span class='tag'>${esc(x)}</span>`).join('');
+    const TT = O.filter(o => typeof o.t === 'number' && o.t >= 0), tmx = Math.max(d.time || 0, ...TT.map(o => o.t));
+    const tstrip = TT.length >= 2 && tmx > 2 ? `<div class='tstrip' role='img' aria-label='When each step was recorded, over ${Math.round(tmx)} seconds'><span class='tsl'>0 s</span><span class='tsbar'>`
+      + TT.map(o => `<i class='ts-${o.k}' style='left:${(o.t / tmx * 100).toFixed(1)}%'></i>`).join('') + `</span><span class='tsl'>${Math.round(tmx)} s</span></div>` : '';
+    if (!O.length && !quotes.length && !d.drawn.length && !d.noted.length)
+      think.innerHTML = `<p class='quiet'>Nothing was recorded at this move. That is not the same as no thinking: the review only has what was drawn or said.</p>`;
+    else think.innerHTML = (can ? `<div class='rphead'>` + (rp
+          ? `<span class='rpctl'><button type='button' data-rp='back' aria-label='Previous recorded step'${rp.i ? '' : ' disabled'}>&#9664;</button><button type='button' data-rp='fwd' aria-label='Next recorded step'${rp.i < O.length - 1 ? '' : ' disabled'}>&#9654;</button><button type='button' data-rp='end'>End replay</button></span>`
+          : `<button type='button' class='rpbig' data-rp='start'>&#9654; ${T('Replay my thinking')}</button>`) + `<small>${O.length} recorded steps, in order</small></div>` : '')
+      + tstrip + (evs ? `<ol class='rstrip'>${evs}</ol>` + (O.length > 12 ? `<p class='cmpmore'><button type='button' class='lnk' data-evall>${st.evAll ? 'Show fewer' : 'Show all ' + O.length}</button></p>` : '')
+        : (d.drawn.length ? `<p class='rlab'>${T('Candidates you recorded')}</p>${tags(d.drawn)}` : '') + (d.noted.length ? `<p class='rlab'>${T('Ideas you noted for your opponent')}</p>${tags(d.noted)}` : ''))
+      + (quotes.length ? `<p class='rlab'>Said <i>transcript, as heard</i></p><div class='qcards'>` + quotes.slice(0, 3).map(x => `<blockquote class='qcard${st.q === x ? ' on' : ''}'>\\u201c${esc(trim(x))}\\u201d</blockquote>`).join('') + '</div>'
+          + (quotes.length > 3 ? `<details class='u-more'><summary>${quotes.length - 3} more</summary><div class='qcards'>` + quotes.slice(3).map(x => `<blockquote class='qcard${st.q === x ? ' on' : ''}'>\\u201c${esc(trim(x))}\\u201d</blockquote>`).join('') + '</div></details>' : '') : '')
+      + (d.depth ? `<p class='dline'><b>Longest line recorded:</b> ${esc(d.depth)}</p>` : '')
+      + `<p class='rfoot'>Only what was recorded. What isn't here may still have been in ${T('your')} head.</p>`;
+    $$('[data-rp]', think).forEach(b => b.onclick = () => { const a = b.dataset.rp;
+      if (a === 'start') rpStart(); else if (a === 'end') { rpStop(); render(); } else { st.rp.auto = false; rpShow(st.rp.i + (a === 'fwd' ? 1 : -1)); } });
+    $$('.ev', think).forEach(b => b.onclick = () => { const i = +b.dataset.ev, o = O[i];
+      if (st.rp) { st.rp.auto = false; rpShow(i); return; }
+      st.v = null; if (o.k === 'said') { st.q = st.q === o.text ? null : o.text; st.sel = null; } else { const u = o.k === 'played' ? d.played : o.uci; st.sel = st.sel === u ? null : u; st.q = null; }
+      render(); });
+    const ea = $('[data-evall]', think); if (ea) ea.onclick = () => { st.evAll = !st.evAll; render(); };
+
+    // Engine: its lines, each one playable on the board
+    let e = '';
+    const sameAsBest = d.engine[0] && d.engine[0].line[0] && d.played_line[0] && d.engine[0].line[0].uci === d.played_line[0].uci;
+    const actual = D.sans[st.pos + 1], expect = d.played_line[1];
+    d.engine.forEach((x, i) => { if (x.line.length) e += `<button type='button' class='eline' data-line='${i}'><b>${i ? '' : "Engine's first choice: "}${esc(x.line.map(s => s.san).slice(0, 5).join(' '))}</b><small>${x.wp != null ? pctx(x.wp) : ''} \\u00b7 step through it</small></button>`; });
+    if (d.played_line.length && !sameAsBest) e += `<button type='button' class='eline' data-line='played'><b>${T('After your move, the engine expects:')} ${esc(d.played_line.map(s => s.san).slice(0, 5).join(' '))}</b><small>${pctx(d.wp_after)} \\u00b7 a variation, not the game \\u00b7 step through it</small></button>`;
+    if (actual) e += `<p class='cl-line'>In the game: <b>${esc(actual)}</b>${expect && expect.san.replace(/\\s/g, '') !== actual.replace(/\\s/g, '') ? ` (the engine expected ${esc(expect.san)})` : expect ? ', the reply the engine expected' : ''}.</p>`;
+    if (d.threat_san) e += `<p class='cl-line'>${T('Their threat before your move:')} <b>${esc(d.threat_san)}</b></p>`;
+    if (d.reply && d.reply.san) e += `<p class='cl-line'>${T('Their strongest reply to your move (engine):')} <b>${esc(d.reply.san)}</b>${d.reply.recorded ? T(' (in your recorded thinking)') : ''}</p>`;
+    eng.innerHTML = e || "<p class='cl-line'>No engine lines saved for this move.</p>";
+    $$('.eline', eng).forEach(b => b.onclick = () => { st.v = { pos: st.pos, line: b.dataset.line === 'played' ? d.played_line : d.engine[+b.dataset.line].line, i: 0 }; render(); });
+  }
+
   // ---- the Thinking Timeline: the whole game on one line, one layer at a time, with a marker where something happened
-  const TLS = document.getElementById('tl'), decs = Object.keys(D.dec).map(Number).sort((a, b) => a - b), NPOS = D.fens.length - 1;
+  const TLS = document.getElementById('tl');
   const TONE_C = { good: '#2f9e44', select: '#e8a400', bad: '#e03131', opp: '#9c36b5', none: '#868e96' };
   const EVENT = ['rejected', 'found_only', 'threat_seen', 'resource', 'not_recorded', 'unknown', 'threat_met', 'time', 'costly'];
-  const TLKEY = { wp: T('Your win chance (engine estimate), move by move. The dashed line is 50%.'), time: T('Seconds you spent on each reviewed move.'),
+  const KEYPOS = new Set(D.moments.map(m => m.pos));
+  const TLKEY = { wp: T('Your win chance (engine estimate), move by move. The dashed line is 50%.'), time: T('Seconds you spent on each reviewed move. Red: a costly move.'),
     cands: T('How many candidates you recorded at each move. Green: one of them was strong. A ring on the line: none recorded.'),
     threats: 'Their real threats. Filled: recorded and dealt with. Ring: dealt with by the move, not recorded. Diamond: not dealt with.',
     crit: 'Positions where only one move held. Green: the move played held. Red: it was costly.',
     styles: T('How each placed decision was made, in order: one lane per approach, joined to show where it changed. A square with a red edge was a costly move. A description, not a ranking: no approach is better. Moves with too little recorded are left out.'),
     cover: T('Where your thinking was recorded. Filled: a candidate or an idea of theirs. Outline: nothing recorded (not the same as no thinking).') };
-  st.layer = 'wp';
   const mark = (tone, x, y, r) => tone === 'select' ? `<path d="M${x} ${y - r}L${x + r} ${y + r * .8}L${x - r} ${y + r * .8}Z" fill="${TONE_C.select}"/>`
     : tone === 'opp' ? `<path d="M${x} ${y - r}L${x + r} ${y}L${x} ${y + r}L${x - r} ${y}Z" fill="${TONE_C.opp}"/>`
     : tone === 'bad' ? `<rect x="${x - r * .8}" y="${y - r * .8}" width="${r * 1.6}" height="${r * 1.6}" rx="1.5" fill="${TONE_C.bad}"/>`
     : tone === 'none' ? `<circle cx="${x}" cy="${y}" r="${r * .8}" fill="none" stroke="${TONE_C.none}" stroke-width="2"/>`
     : `<circle cx="${x}" cy="${y}" r="${r * .85}" fill="${TONE_C.good}"/>`;
   function timeline() {
-    const W = Math.max(260, Math.round(TLS.parentElement.clientWidth)), H = 104, L = 8, Rr = 8, top = 24, bot = 96;
+    const W = Math.round(TLS.parentElement.clientWidth); if (W < 60) return;
+    const H = 86, L = 10, Rr = 10, top = 24, bot = 80;
     TLS.setAttribute('viewBox', `0 0 ${W} ${H}`); TLS.style.height = H + 'px';
     const X = (p) => L + (W - L - Rr) * (NPOS ? p / NPOS : 0), bw = Math.max(2, Math.min(9, (W - L - Rr) / Math.max(1, NPOS) * 1.5));
     let g = `<line x1="${L}" y1="${bot}" x2="${W - Rr}" y2="${bot}" stroke="currentColor" opacity=".25"/>`;
-    const tip = (d, extra) => `<title>${esc(d.label)}: ${esc(d.cls.label)}${extra ? ' · ' + esc(extra) : ''}</title>`;
+    const tip = (d, extra) => `<title>${esc(d.label)}: ${esc(d.cls.label)}${extra ? ' \\u00b7 ' + esc(extra) : ''}</title>`;
     if (st.layer === 'wp') {
       const Y = (w) => bot - (bot - top) * w;
       g += `<line x1="${L}" y1="${Y(.5)}" x2="${W - Rr}" y2="${Y(.5)}" stroke="currentColor" opacity=".3" stroke-dasharray="3 4"/>`
@@ -1133,7 +1569,7 @@ JS = """
         g += n ? `<rect x="${X(p) - bw / 2}" y="${bot - (bot - top) * n / mx}" width="${bw}" height="${(bot - top) * n / mx}" rx="1.5" fill="${d.tl.strong ? TONE_C.good : TONE_C.none}">${tip(d, n + ' recorded' + (d.tl.strong ? ', one strong' : ', none strong'))}</rect>`
           : `<circle cx="${X(p)}" cy="${bot}" r="2.6" fill="var(--sec, #1c1c1c)" stroke="${TONE_C.none}" stroke-width="1.4">${tip(d, 'no candidate recorded')}</circle>`; }
     } else if (st.layer === 'threats') {
-      const lane = { met: top + 12, quiet: (top + bot) / 2, open: bot - 12 };
+      const lane = { met: top + 8, quiet: (top + bot) / 2, open: bot - 8 };
       for (const k in lane) g += `<line x1="${L}" y1="${lane[k]}" x2="${W - Rr}" y2="${lane[k]}" stroke="currentColor" opacity=".1"/>`;
       for (const p of decs) { const d = D.dec[p], q = d.tl.q3; if (!q) continue; const x = X(p), y = lane[q];
         g += `<g>${tip(d, q === 'met' ? 'threat recorded and dealt with' : q === 'quiet' ? 'threat dealt with, not recorded' : 'threat not dealt with')}`
@@ -1142,7 +1578,7 @@ JS = """
       for (const p of decs) { const d = D.dec[p]; if (!d.tl.crit) continue;
         g += `<g>${tip(d, d.costly ? 'only one move held; the move played was costly' : 'only one move held, and it was played')}<line x1="${X(p)}" y1="${top + 14}" x2="${X(p)}" y2="${bot}" stroke="${d.costly ? TONE_C.bad : TONE_C.good}" stroke-width="2"/>${mark(d.costly ? 'bad' : 'good', X(p), top + 10, 5.5)}</g>`; }
     } else if (st.layer === 'styles' && D.styles) {
-      const ks = Object.keys(D.styles), Y = {}; ks.forEach((k, i) => { Y[k] = top + 10 + (bot - top - 16) * i / (ks.length - 1);
+      const ks = Object.keys(D.styles), Y = {}; ks.forEach((k, i) => { Y[k] = top + 9 + (bot - top - 14) * i / (ks.length - 1);
         g += `<line x1="${L}" y1="${Y[k]}" x2="${W - Rr}" y2="${Y[k]}" stroke="currentColor" opacity=".1"/><text x="${L}" y="${Y[k] - 3}" font-size="9.5" fill="currentColor" opacity=".65">${esc(D.styles[k][0])}</text>`; });
       const placed = decs.filter(p => D.dec[p].tl.st);
       g += `<polyline fill="none" stroke="currentColor" opacity=".3" stroke-width="1" points="${placed.map(p => X(p).toFixed(1) + ',' + Y[D.dec[p].tl.st].toFixed(1)).join(' ')}"/>`;
@@ -1152,33 +1588,57 @@ JS = """
       for (const p of decs) { const d = D.dec[p], y = (top + bot) / 2 - 9;
         g += `<rect x="${X(p) - bw / 2}" y="${y}" width="${bw}" height="18" rx="2" fill="${d.tl.ev ? '#e8590c' : 'none'}" stroke="${d.tl.ev ? 'none' : TONE_C.none}" stroke-width="1.2">${tip(d, d.tl.ev ? 'thinking recorded' : 'nothing recorded')}</rect>`; }
     }
-    // what happened where: one marker per decision that is more than routine (shape and colour both say which kind)
-    for (const p of decs) { const d = D.dec[p]; if (!EVENT.includes(d.cls.key) || (d.cls.key === 'time' && !d.costly)) continue;
-      g += `<g class="tlev">${tip(d)}${mark(d.cls.tone, X(p), 11, 6)}</g>`; }
-    g += `<line id="tlcur" x1="0" y1="2" x2="0" y2="${bot}" stroke="#e8590c" stroke-width="2"/><circle id="tldot" cx="0" cy="${bot}" r="4" fill="#e8590c"/>`;
+    // what happened where: one marker per decision that is more than routine (shape and colour both say which kind);
+    // the game's key moments carry a ring as well
+    for (const p of decs) { const d = D.dec[p], ev = EVENT.includes(d.cls.key) && !(d.cls.key === 'time' && !d.costly), key = KEYPOS.has(p); if (!ev && !key) continue;
+      g += `<g class="tlev">${tip(d, key ? 'key moment' : '')}` + (key ? `<circle cx="${X(p)}" cy="11" r="9" fill="none" stroke="#e8590c" stroke-width="1.5"/>` : '') + mark(ev ? d.cls.tone : 'good', X(p), 11, key ? 5 : 5.5) + '</g>'; }
+    g += `<line id="tlcur" x1="0" y1="1" x2="0" y2="${bot}" stroke="#e8590c" stroke-width="2"/><circle id="tldot" cx="0" cy="${bot}" r="4" fill="#e8590c"/>`;
     TLS.innerHTML = g; TLS._X = X;
-    document.querySelector('.tlkey').textContent = TLKEY[st.layer] + ' Gaps are moves the review did not cover (opening theory, forced moves).';
-    document.querySelector('.tlend').textContent = 'move ' + Math.ceil(NPOS / 2);
-    document.querySelectorAll('[data-layer]').forEach(b => { b.classList.toggle('on', b.dataset.layer === st.layer); b.setAttribute('aria-pressed', b.dataset.layer === st.layer); });
+    $('.tlkey').textContent = TLKEY[st.layer] + ' Markers along the top: green circle, a strong decision; yellow triangle, a strong candidate passed over; red square, a strong move not recorded; purple diamond, an opponent resource; grey ring, too little recorded; an orange ring marks a key moment. Gaps are moves the review did not cover.';
+    $('.tlend').textContent = 'move ' + Math.ceil(NPOS / 2);
     tlcursor();
   }
   function tlcursor() { if (!TLS._X) return; const x = TLS._X(st.v ? st.v.pos : st.pos);
     for (const id of ['tlcur', 'tldot']) { const e = document.getElementById(id); if (e) { e.setAttribute(id === 'tlcur' ? 'x1' : 'cx', x); if (id === 'tlcur') e.setAttribute('x2', x); } }
-    document.querySelector('.tlnow').textContent = st.pos ? D.sans[st.pos - 1] : ''; }
+    $('.tlnow').textContent = st.pos ? D.sans[st.pos - 1] : ''; }
   TLS.addEventListener('click', (e) => { const r = TLS.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * TLS.viewBox.baseVal.width; if (!decs.length) return;
     let best = decs[0]; for (const p of decs) if (Math.abs(TLS._X(p) - x) < Math.abs(TLS._X(best) - x)) best = p; go(best); });
-  document.querySelectorAll('[data-layer]').forEach(b => b.onclick = () => { st.layer = b.dataset.layer; timeline(); });
-  let tlw = 0; new ResizeObserver(() => { const w = TLS.parentElement.clientWidth; if (Math.abs(w - tlw) > 4) { tlw = w; timeline(); } }).observe(TLS.parentElement);
-  // a bar in parts (Thinking Report): each part lists its decisions
-  document.querySelectorAll('.segb').forEach(b => b.onclick = () => { const wrap = b.closest('.segwrap'), out = wrap.querySelector('.segout'), was = b.getAttribute('aria-expanded') === 'true';
-    wrap.querySelectorAll('.segb').forEach(x => x.setAttribute('aria-expanded', 'false')); out.hidden = was; if (was) return; b.setAttribute('aria-expanded', 'true');
-    const ps = b.dataset.seg.split(',').map(Number).filter(p => D.dec[p]);
-    out.innerHTML = `<p>${esc(b.dataset.label)}: ${ps.length} decision${ps.length === 1 ? '' : 's'}.</p><div class='chips'>${chipsFor(ps)}</div>`; });
+  $('#tllayer').onchange = (e) => { st.layer = e.target.value; timeline(); };
+  $('.tlinfo').onclick = (e) => { const k = $('.tlkey'); k.hidden = !k.hidden; e.currentTarget.setAttribute('aria-expanded', !k.hidden); };
+  let tlw = 0; new ResizeObserver(() => { const w = TLS.parentElement.clientWidth; if (w > 60 && Math.abs(w - tlw) > 4) { tlw = w; timeline(); } }).observe(TLS.parentElement);
+
+  // ---- views, and the address that names them: #pos-N (Review), #insights:N, #deep-<part>:N
+  const hash = () => st.view === 'review' ? '#pos-' + st.pos : st.view === 'insights' ? '#insights:' + st.pos : '#explore-' + st.sub + ':' + st.pos;
+  function closeSheet() { document.body.classList.remove('sheet-open'); $('.sheetbg').hidden = true; }
+  function setView(v, sub, push) {
+    const changed = v !== st.view || (!!sub && sub !== st.sub); st.view = v; if (sub) st.sub = sub;
+    root.dataset.view = v;
+    $$('.view').forEach(s => s.hidden = s.dataset.v !== v);
+    $$('.vtabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.view === v));
+    $$('.subtabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.subGo === st.sub));
+    $$('.subv').forEach(s => s.hidden = s.dataset.sub !== st.sub);
+    closeSheet();
+    if (push && changed) history.pushState(null, '', hash()); else history.replaceState(null, '', hash());
+    if (v === 'review') { timeline(); render(); }
+    if (v === 'deep') xsync();
+    if (changed) window.scrollTo(0, 0);
+  }
+  function route() {
+    const h = location.hash; let m;
+    if ((m = /^#pos-(\\d+)$/.exec(h))) { st.pos = Math.min(NPOS, +m[1]); setView('review'); }
+    else if ((m = /^#insights(?::(\\d+))?$/.exec(h))) { if (m[1]) st.pos = Math.min(NPOS, +m[1]); setView('insights'); }
+    else if ((m = /^#(?:deep|explore)(?:-([a-z]+))?(?::(\\d+))?$/.exec(h))) { if (m[2]) st.pos = Math.min(NPOS, +m[2]); setView('deep', ({ eval: 'time', method: 'home' })[m[1]] || ($(`.subv[data-sub="${m[1]}"]`) ? m[1] : 'home')); }
+    else if (/^#(practice|game-takeaway|thinking-report|g-)/.test(h)) setView('insights');
+    else setView('review');
+    render();
+  }
+  addEventListener('popstate', route);
   function go(p, cats) {
-    rpStop(); st.v = null; st.sel = null; st.pos = Math.max(0, Math.min(D.fens.length - 1, p));
+    rpStop(); st.v = null; st.sel = null; st.q = null; st.line = false;
+    const np = Math.max(0, Math.min(NPOS, p)); if (np !== st.pos) { st.showAll = false; st.evAll = false; } st.pos = np;
     if (cats) { const on = cats.split(','); D.cats.forEach(c => st.cats[c.key] = on.includes(c.key));
-      document.querySelectorAll('[data-cat]').forEach(i => i.checked = st.cats[i.dataset.cat]); presets(); }
-    history.replaceState(null, '', '#pos-' + st.pos); render();
+      $$('[data-cat]').forEach(i => i.checked = st.cats[i.dataset.cat]); presets(); }
+    history.replaceState(null, '', hash()); render();
   }
   function step(k) {
     // during a replay the board's own arrows (and the keyboard's) step through what was recorded; past either end leaves it
@@ -1186,56 +1646,230 @@ JS = """
     if (st.v) { const n = st.v.i + k; if (n < 0) { st.v = null; render(); return; } st.v.i = Math.min(st.v.line.length - 1, n); render(); return; }
     go(st.pos + k);
   }
-  document.querySelector('.vback').onclick = () => { st.v = null; rpStop(); render(); };
-  document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => {
-    const g = b.dataset.go;
-    if (g === 'flip') { st.flip = !st.flip; render(); } else if (g === 'prev') step(-1); else if (g === 'next') step(1);
-    else if (g === 'first') go(0); else go(D.fens.length - 1); });
+  $('.vback').onclick = () => { st.v = null; rpStop(); render(); };
+  $$('[data-go]').forEach(b => b.onclick = () => { const g = b.dataset.go;
+    if (g === 'flip') { st.flip = !st.flip; render(); } else if (g === 'prev') step(-1); else if (g === 'next') step(1); else if (g === 'first') go(0); else go(NPOS); });
   const PRE = { recorded: ['cand', 'idea'], compare: ['cand', 'idea', 'best', 'reply'], engine: ['best', 'reply', 'threat'] };
   function presets() { const on = D.cats.filter(c => st.cats[c.key]).map(c => c.key).sort().join();
-    document.querySelectorAll('[data-preset]').forEach(b => { const hit = PRE[b.dataset.preset].slice().sort().join() === on;
-      b.classList.toggle('on', hit); b.setAttribute('aria-pressed', hit); }); }
-  document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => { D.cats.forEach(c => st.cats[c.key] = PRE[b.dataset.preset].includes(c.key));
-    document.querySelectorAll('[data-cat]').forEach(i => i.checked = st.cats[i.dataset.cat]); presets(); render(); });
+    $$('[data-preset]').forEach(b => { const hit = PRE[b.dataset.preset].slice().sort().join() === on; b.classList.toggle('on', hit); b.setAttribute('aria-pressed', hit); }); }
+  $$('[data-preset]').forEach(b => b.onclick = () => { D.cats.forEach(c => st.cats[c.key] = PRE[b.dataset.preset].includes(c.key));
+    $$('[data-cat]').forEach(i => i.checked = st.cats[i.dataset.cat]); presets(); render(); });
   presets();
-  document.querySelectorAll('.reviewnav a').forEach(a => a.addEventListener('click', () => document.querySelectorAll('.reviewnav a').forEach(x => x.classList.toggle('active', x === a))));
-  document.querySelectorAll('[data-cat]').forEach(i => i.onchange = () => { st.cats[i.dataset.cat] = i.checked; presets(); render(); });
-  document.querySelector('[data-all]').onchange = (e) => { st.all = e.target.checked; render(); };
-  document.addEventListener('click', (e) => { const b = e.target.closest('[data-pos]'); if (!b) return;
-    go(+b.dataset.pos, b.dataset.cats);
-    if (matchMedia('(max-width:860px)').matches) document.querySelector('.boardcol').scrollIntoView({ block: 'start', behavior: 'smooth' }); });
+  $$('[data-cat]').forEach(i => i.onchange = () => { st.cats[i.dataset.cat] = i.checked; presets(); render(); });
+  $('[data-all]').onchange = (e) => { st.all = e.target.checked; render(); };
+  $$('.dtabs button').forEach(b => b.onclick = () => setTab(b.dataset.dtab));
+  $$('.vtabs button').forEach(b => b.onclick = () => setView(b.dataset.view, null, true));
+
+  // ---- a part of a chart (Game Insights) lists the decisions it counts; one of them opens the Review on that set
+  const chipsFor = (ps) => ps.map(p => `<button type='button' class='mchip' data-pos='${p}' data-cats='cand,idea,best,reply'><b>${esc(D.dec[p].label)}</b><small>${esc(D.dec[p].cls.label)}</small></button>`).join('');
+  function drill(b) {
+    const card = b.closest('.gcard, .gi-lead, .mod'); if (!card) return;
+    const was = b.getAttribute('aria-expanded') === 'true'; let box = $('.drill', card);
+    $$('[data-seg]', card).forEach(x => x.setAttribute('aria-expanded', 'false'));
+    if (was) { if (box) box.remove(); return; }
+    if (!box) { box = document.createElement('div'); box.className = 'drill'; card.append(box); }
+    b.setAttribute('aria-expanded', 'true');
+    const ps = b.dataset.seg.split(',').filter(Boolean).map(Number).filter(p => D.dec[p]);
+    box.dataset.label = b.dataset.label; box.dataset.list = ps.join(',');
+    box.innerHTML = `<p><b>${esc(b.dataset.label)}</b>` + (b.dataset.explain ? ' ' + esc(b.dataset.explain) : '') + (ps.length ? ` ${ps.length} decision${ps.length === 1 ? '' : 's'}: select one to open it in Review.` : ' No single decision to open.') + '</p>'
+      + (ps.length ? `<div class='dchips'>${chipsFor(ps)}</div>` : '');
+    box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    const ov = $('.ovl'); if (ov.open && !t.closest('.ovl')) ov.open = false;
+    let b;
+    if ((b = t.closest('[data-clear]'))) { st.focus = null; render(); return; }
+    if ((b = t.closest('[data-view-go]'))) { setView(b.dataset.viewGo, b.dataset.subGo, true); return; }
+    if ((b = t.closest('[data-sub-go]'))) { setView('deep', b.dataset.subGo, true); return; }
+    if ((b = t.closest('[data-dtab-go]'))) { setTab(b.dataset.dtabGo); return; }
+    if ((b = t.closest('[data-key]'))) { keystep(b.dataset.key === 'next' ? 1 : -1); return; }
+    if ((b = t.closest('[data-sheet]'))) { if (b.dataset.sheet === 'open') { document.body.classList.add('sheet-open'); $('.sheetbg').hidden = false; const c = $('.movelist button.cur'); if (c) c.scrollIntoView({ block: 'center' }); } else closeSheet(); return; }
+    if ((b = t.closest('[data-seg]')) && b.tagName === 'BUTTON') { drill(b); return; }
+    if ((b = t.closest('[data-pos]'))) {
+      const box = b.closest('.drill');
+      if (box) st.focus = { label: box.dataset.label, list: box.dataset.list.split(',').map(Number) };
+      else if (st.view !== 'review') st.focus = null;
+      const inList = !!b.closest('.moves');
+      go(+b.dataset.pos, b.dataset.cats);
+      if (st.view !== 'review') setView('review', null, true);
+      if (inList) closeSheet(); else if (phone() && !b.closest('.ws')) window.scrollTo(0, 0);
+    }
+  });
   document.addEventListener('keydown', (e) => { if (/input|textarea|select/i.test(document.activeElement.tagName)) return;
-    if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); } else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
-    else if (e.key === 'Escape' && (st.v || st.rp)) { st.v = null; rpStop(); render(); } });
+    if (e.key === 'Escape') { if (document.body.classList.contains('xp-open')) { if (xs.pushed) { xs.pushed = false; history.back(); } else xclose(); } else if (document.body.classList.contains('sheet-open')) closeSheet(); else if (st.v || st.rp) { st.v = null; rpStop(); render(); } return; }
+    if (st.view !== 'review') return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); } else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); } });
   let sx = null;  // a horizontal swipe on the board steps through the game (the buttons do the same)
   svg.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; }, { passive: true });
   svg.addEventListener('touchend', (e) => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; sx = null;
     if (Math.abs(dx) > 40) step(dx < 0 ? 1 : -1); });
-  // the move list
-  const ml = document.querySelector('.c-moves'), list = document.createElement('div'); list.className = 'movelist';
-  const crit = new Set(D.moments.filter(m => !m.costly).map(m => m.pos + 1));
+
+  // ---- the move list and its filter
+  const list = document.createElement('div'); list.className = 'movelist';
   D.sans.forEach((s, i) => { if (i % 2 === 0) { const no = document.createElement('span'); no.className = 'no'; no.textContent = (i / 2 + 1) + '.'; list.append(no); }
     const b = document.createElement('button'); b.type = 'button'; b.dataset.pos = i + 1; b.textContent = s.replace(/^\\d+\\.+/, '');
-    const d = D.dec[i]; if (d && d.costly) b.classList.add('costly'); if (crit.has(i + 1)) b.classList.add('crit');
-    if (d && d.badge && d.badge !== 'routine') { const k = D.kinds[d.badge]; const t = document.createElement('span');
-      t.className = 'tbadge sm ' + k[3]; t.textContent = k[0]; t.setAttribute('role', 'img'); t.setAttribute('aria-label', k[1]); t.title = k[1];
-      b.append(t); b.dataset.kind = d.badge; }
+    const d = D.dec[i]; if (d && d.costly) b.classList.add('costly');
+    if (d && d.badge && d.badge !== 'routine') { const k = D.kinds[d.badge], t = document.createElement('span');
+      t.className = 'tbadge sm ' + k[3]; t.textContent = k[0]; t.setAttribute('role', 'img'); t.setAttribute('aria-label', k[1]); t.title = k[1]; b.append(t); }
     list.append(b); });
-  ml.append(list);
-  // the summary strip: each badge count steps through its moves on the board
-  document.querySelectorAll('.tsb').forEach((btn) => { let n = -1; btn.addEventListener('click', (e) => { e.stopPropagation();
-    const at = Object.keys(D.dec).map(Number).filter(p => D.dec[p].badge === btn.dataset.kind).sort((a, b) => a - b);
-    if (!at.length) return; n = (n + 1) % at.length; go(at[n]);
-    document.querySelectorAll('.tsb').forEach(x => x.classList.toggle('on', x === btn));
-    document.getElementById('workspace').scrollIntoView({ behavior: 'smooth', block: 'start' }); }); });
-  // the game chart: a click opens the nearest move
-  const chart = document.querySelector('.chartbox svg.timeline');
+  $('.c-moves').append(list);
+  // a move in the list shows the position after it; a decision is the position before, so the filter marks the move itself
+  const mf = $('#mfilter');
+  mf.innerHTML = FILTERS.map(f => `<option value='${f[0]}'>${f[1]}${f[0] === 'all' ? '' : ' (' + fset(f[0]).length + ')'}</option>`).join('');
+  mf.onchange = () => { st.filter = mf.value; const hit = new Set(fset(st.filter).map(p => p + 1));
+    list.classList.toggle('filtered', st.filter !== 'all'); $$('button', list).forEach(b => b.classList.toggle('hit', st.filter !== 'all' && hit.has(+b.dataset.pos))); render(); };
+  // the full chart (Deep Analysis): a click opens the nearest move in Review
+  const chart = $('.chartbox svg.timeline');
   if (chart) chart.addEventListener('click', (e) => {
     const pts = JSON.parse(chart.nextElementSibling.textContent);
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(chart.getScreenCTM().inverse());
     let best = pts[0]; for (const q of pts) if (Math.abs(q.x - p.x) < Math.abs(best.x - p.x)) best = q;
-    const i = D.sans.findIndex(s => s.replace(/\\s/g, '') === best.label.replace(/\\s/g, '')); if (i >= 0) { go(i); document.getElementById('workspace').scrollIntoView({ behavior: 'smooth' }); } });
-  const m = /^#pos-(\\d+)$/.exec(location.hash);
-  st.pos = m ? +m[1] : D.start; render();
+    const i = D.sans.findIndex(s => s.replace(/\\s/g, '') === best.label.replace(/\\s/g, '')); if (i >= 0) { st.focus = null; go(i); setView('review', null, true); } });
+
+  // ---- Explore: every list of positions is read on one board. A row puts its position there with the evidence for it.
+  const XP = document.getElementById('xp'), XB = $('svg.xb'), XW = $('.xwrap'), xs = { rows: [], i: -1, pushed: false };
+  const NOX = ['home', 'history'];
+  const curSub = () => $(`.subv[data-sub="${st.sub}"]`);
+  const shown = (r) => !r.hidden && r.offsetParent !== null;
+  const xlistOf = (row) => { const box = row.closest('.xlist, .ststrip, .discs'); return box ? $$('[data-xpos]', box).filter(shown) : [row]; };
+  function xclose() { document.body.classList.remove('xp-open'); if (phone()) { XP.hidden = true; XW.classList.remove('with-xp'); } }
+  function xevidence(r, pos) {
+    const d = D.dec[pos]; let h = r.dataset.note ? `<p class='xnote'>${esc(T(r.dataset.note))}</p>` : '';
+    if (d) {
+      const drop = Math.round(d.wp_before * 100) - Math.round(d.wp_after * 100);
+      h += `<p class='xcls'><b>${esc(d.cls.label)}</b> <span>Win chance ${pctx(d.wp_before)} &rarr; ${pctx(d.wp_after)}${drop >= 1 ? ' (&minus;' + drop + ')' : ''}${d.time != null ? ' &middot; ' + Math.round(d.time) + ' s' : ''}</span></p>`;
+      const rows = d.cmp || [], by = [...rows].sort((a, b) => b.wp - a.wp), pick = [];
+      const add = (f) => { const x = by.find(x => !pick.includes(x) && f(x)); if (x) pick.push(x); };
+      add(x => x.played); add(x => !x.played && x.how.some(k => k !== 'hover')); add(x => x.first); if (pick.length < 3) add(() => true);
+      pick.sort((a, b) => b.wp - a.wp);
+      if (pick.length) h += `<div class='xcmp'>` + pick.map(x => `<div class='xc ${x.tier}${x.played ? ' played' : ''}'><span class='xc-m'><b>${esc(x.san)}</b>`
+        + `<small>${[x.played ? 'played' : '', x.first ? "engine's first choice" : '', x.how.length ? 'recorded' : 'not recorded'].filter(Boolean).join(' &middot; ')}</small></span>`
+        + `<span class='cbar' aria-hidden='true'><i style='width:${Math.max(1, x.wp * 100)}%'></i></span><span class='xc-v'>${pctx(x.wp)}</span></div>`).join('') + '</div>';
+      const q = d.rec && d.rec.quotes.length ? d.rec.quotes[0].text : d.said[0];
+      if (q) h += `<blockquote class='xq'><small>Recorded</small>&ldquo;${esc(q.length > 150 ? q.slice(0, 146) + '...' : q)}&rdquo;</blockquote>`;
+      else h += `<p class='xq none'>${d.drawn.length + d.noted.length ? 'No words at this move; ' + (d.drawn.length + d.noted.length) + ' arrows recorded.' : 'Nothing was recorded at this move, which is not the same as no thinking.'}</p>`;
+    }
+    h += `<p class='xacts'><button type='button' class='go' data-xopen>Open in Review</button>`
+      + (d && d.costly && D.gid ? `<a class='nx' href="/puzzles/#${D.src}/${esc(D.gid)}-${d.ply}?back=${encodeURIComponent(D.back + hash())}">Practice it</a>` : '') + '</p>';
+    return h;
+  }
+  function xshow(open) {
+    const r = xs.rows[xs.i];
+    if (!r) { XP.hidden = true; XW.classList.remove('with-xp'); document.body.classList.remove('xp-open'); return; }
+    const pos = +r.dataset.xpos, d = D.dec[pos], sub = curSub();
+    st.pos = pos; history.replaceState(null, '', hash());
+    $$('[data-xpos]', sub).forEach(x => x.classList.toggle('on', x === r || (+x.dataset.xpos === pos && (x.classList.contains('stc') || r.classList.contains('stc')))));
+    if (st.sub === 'time') tmcursor();
+    if (phone()) { if (!open && !document.body.classList.contains('xp-open')) return; document.body.classList.add('xp-open'); }
+    XP.hidden = false; XW.classList.add('with-xp');
+    $('.xp-title', XP).textContent = d ? d.label : pos ? 'After ' + D.sans[pos - 1] : 'Start';
+    $('.xp-count', XP).textContent = xs.rows.length > 1 ? (xs.i + 1) + ' of ' + xs.rows.length : '';
+    $$('[data-xstep]', XP).forEach(b => b.disabled = xs.rows.length < 2);
+    const cats = (r.dataset.cats || 'cand,best').split(','), hl = (r.dataset.hl || '').split(',').filter(Boolean);
+    draw(D.fens[pos], arrowsFor(pos, cats), pos ? D.ucis[pos - 1] : null, d && cats.includes('idea') ? d.circles : [], XB, hl);
+    $('.xp-ev', XP).innerHTML = xevidence(r, pos);
+    if (!phone() && r.isConnected) r.scrollIntoView({ block: 'nearest' });
+  }
+  function xpick(r, open) {
+    xs.rows = r.isConnected ? xlistOf(r) : TMROWS; xs.i = Math.max(0, xs.rows.indexOf(r));
+    if (open && phone() && !document.body.classList.contains('xp-open')) { history.pushState(null, '', hash()); xs.pushed = true; }
+    xshow(open);
+  }
+  function xsync() {   // on entering a destination: the board follows the first position of its list (wide screens)
+    xs.rows = []; xs.i = -1; document.body.classList.remove('xp-open'); xs.pushed = false; root.dataset.sub = st.sub;
+    if (st.sub === 'time') tmdraw();
+    if (NOX.includes(st.sub) || phone()) { XP.hidden = true; XW.classList.remove('with-xp'); return; }
+    const rows = $$('.xlist [data-xpos], .discs [data-xpos]', curSub()).filter(shown);
+    const r = rows.find(x => +x.dataset.xpos === st.pos) || rows[0];
+    if (r) xpick(r); else { XP.hidden = true; XW.classList.remove('with-xp'); }
+    if (st.sub === 'time') tmdraw();
+  }
+  function xcap(list) {   // phones: a long list shows its first twelve, the rest on request
+    const every = $$('[data-xpos]', list), rows = every.filter(r => !r.hidden), all = list.dataset.all === '1';
+    every.forEach(r => r.classList.toggle('cut', !all && rows.indexOf(r) >= 12));
+    let m = list.nextElementSibling; if (!m || !m.classList.contains('xmore')) { m = document.createElement('button'); m.type = 'button'; m.className = 'xmore'; list.after(m);
+      m.onclick = () => { list.dataset.all = '1'; xcap(list); }; }
+    m.textContent = 'Show all ' + rows.length; m.hidden = all || rows.length <= 12;
+  }
+  $$('.xlist').forEach(xcap);
+  function xfilter(box, f) {
+    $$('.fchip, .quad', box).forEach(c => { const on = (c.dataset.f || '') === f; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); });
+    $$('.xlist [data-xpos]', box).forEach(r => r.hidden = !!f && r.dataset.cat !== f);
+    $$('.stc', box).forEach(c => c.classList.toggle('dim', !!f && !c.classList.contains('s-' + f)));
+    $$('.xlist', box).forEach(xcap);
+    if (!phone()) { const r = $$('.xlist [data-xpos]', box).filter(shown)[0]; if (r) xpick(r); }
+  }
+  function qpick(k) {
+    const sub = $('.subv[data-sub="four"]'), was = sub.dataset.q === k; sub.dataset.q = was ? '' : k;
+    $$('.qcard2', sub).forEach(c => c.setAttribute('aria-pressed', !was && c.dataset.q === k));
+    $$('.qpanel', sub).forEach(p => p.hidden = was || p.dataset.q !== k);
+    $('.qgrid', sub).classList.toggle('picked', !was);
+    xs.rows = []; xs.i = -1; XP.hidden = true; XW.classList.remove('with-xp');
+    if (!was) { const p = $(`.qpanel[data-q="${k}"]`, sub); xfilter(p, ''); if (phone()) p.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+  }
+  document.addEventListener('click', (e) => {
+    const t = e.target; let b;
+    if ((b = t.closest('[data-method]'))) { document.getElementById('method').showModal(); return; }
+    if ((b = t.closest('[data-mclose]')) || t.id === 'method') { document.getElementById('method').close(); return; }
+    if ((b = t.closest('.qcard2'))) { if (!b.classList.contains('none')) qpick(b.dataset.q); return; }
+    if ((b = t.closest('.fchip'))) { xfilter(b.closest('.qpanel, .subv'), b.dataset.f || ''); return; }
+    if ((b = t.closest('.quad'))) { xfilter(b.closest('.subv'), b.classList.contains('on') ? '' : b.dataset.f); return; }
+    if ((b = t.closest('[data-xstep]'))) { const n = xs.rows.length; if (n) { xs.i = (xs.i + +b.dataset.xstep + n) % n; xshow(true); } return; }
+    if ((b = t.closest('[data-xclose]'))) { if (xs.pushed) { xs.pushed = false; history.back(); } else xclose(); return; }
+    if ((b = t.closest('[data-xopen]'))) { const ps = [...new Set(xs.rows.map(r => +r.dataset.xpos))].filter(p => D.dec[p]).sort((a, c) => a - c);
+      const name = ($('.subtabs button[aria-selected=true]') || {}).textContent || 'Explore';
+      st.focus = ps.length > 1 ? { label: name, list: ps, from: 'deep' } : null; document.body.classList.remove('xp-open'); xs.pushed = false;
+      go(st.pos, (xs.rows[xs.i] || b).dataset.cats); setView('review', null, true); return; }
+    if ((b = t.closest('[data-xsheet]'))) { const r = TMROWS.find(x => +x.dataset.xpos === st.pos); if (r) xpick(r, true); return; }
+    if ((b = t.closest('[data-xpos]'))) { xpick(b, true); return; }
+  });
+
+  // ---- Time Management: win chance, both clocks and the seconds on each move, on one move axis with one cursor
+  const TM = document.getElementById('tm'), TMD = D.tm || [];
+  const TMROWS = TMD.map(m => { const b = document.createElement('button'); b.dataset.xpos = m.p; b.dataset.cats = 'cand,best';
+    b.dataset.note = (m.t != null ? Math.round(m.t) + ' s on this move' : 'No time recorded for this move') + (m.k ? ', where only one move held.' : '.'); return b; });
+  const mmss = (s) => s == null ? '' : Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
+  function tmdraw() {
+    if (!TM || !TMD.length) return; const W = Math.floor(TM.parentElement.clientWidth); if (W < 120) return;
+    const ph = W < 520, L = 44, R = 10, h = ph ? 64 : 82, gap = 20, y0 = 6, y1 = y0 + h + gap, y2 = y1 + h + gap, H = y2 + h + 30;
+    TM.setAttribute('viewBox', `0 0 ${W} ${H}`); TM.setAttribute('width', W); TM.setAttribute('height', H);
+    const X = (p) => L + (W - L - R) * p / Math.max(1, NPOS);
+    const cmax = Math.max(1, ...TMD.map(m => Math.max(m.c || 0, m.o || 0)), ...(D.ck || []).map(m => Math.max(m[1] || 0, m[2] || 0))), tmax = Math.max(1, ...TMD.map(m => m.t || 0));
+    const lab = (y, a, b2) => `<text x="0" y="${y + 11}" class="tml">${a}</text><text x="0" y="${y + 25}" class="tml2">${b2}</text>`;
+    const base = (y) => `<line x1="${L}" x2="${W - R}" y1="${y + h}" y2="${y + h}" class="tmax"/>`;
+    let s = lab(y0, 'Win', 'chance') + base(y0) + `<line x1="${L}" x2="${W - R}" y1="${y0 + h / 2}" y2="${y0 + h / 2}" class="tmmid"/>`
+      + `<polyline class="tmwp" points="${D.wp.map((w, i) => X(i).toFixed(1) + ',' + (y0 + h * (1 - w)).toFixed(1)).join(' ')}"/>`
+      + TMD.filter(m => m.x).map(m => `<rect class="tmx" x="${(X(m.p + 1) - 3.5).toFixed(1)}" y="${(y0 + h * (1 - (D.wp[m.p + 1] ?? .5)) - 3.5).toFixed(1)}" width="7" height="7" rx="1.5"/>`).join('');
+    const CK = D.ck && D.ck.length ? D.ck : TMD.map(m => [m.p + 1, m.c, m.o]);
+    const line = (k) => CK.filter(m => m[k] != null).map(m => X(m[0]).toFixed(1) + ',' + (y1 + h * (1 - m[k] / cmax)).toFixed(1)).join(' ');
+    s += lab(y1, 'Clock', mmss(cmax)) + base(y1) + `<polyline class="tmc op" points="${line(2)}"/><polyline class="tmc me" points="${line(1)}"/>`;
+    const bw = Math.max(3, Math.min(14, (W - L - R) / Math.max(1, NPOS) * 1.3));
+    s += lab(y2, 'Seconds', 'max ' + Math.round(tmax)) + base(y2) + TMD.map(m => { const bh = Math.max(2, h * (m.t || 0) / tmax);
+      return `<rect class="tmb${m.x ? ' x' : ''}" x="${(X(m.p) - bw / 2).toFixed(1)}" y="${(y2 + h - bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="2"/>`
+        + (m.k ? `<circle class="tmk" cx="${X(m.p).toFixed(1)}" cy="${y2 + h + 7}" r="2.5"/>` : ''); }).join('');
+    const every = Math.max(1, Math.ceil(NPOS / 2 / (ph ? 6 : 12) / 5) * 5);
+    for (let n = every; n * 2 - 2 <= NPOS; n += every) s += `<text x="${X(n * 2 - 2).toFixed(1)}" y="${H - 4}" class="tmn">${n}</text>`;
+    s += `<text x="${L}" y="${H - 4}" class="tmn s">move</text><line id="tmcur" class="tmcur" y1="${y0}" y2="${y2 + h}" x1="0" x2="0"/>`;
+    TM.innerHTML = s; TM._X = X; tmcursor();
+  }
+  function tmcursor() {
+    const c = document.getElementById('tmcur'); if (!c || !TM._X) return;
+    const m = TMD.find(x => x.p === st.pos), rd = document.getElementById('tmread');
+    c.style.display = m ? '' : 'none'; if (!m) { rd.innerHTML = 'Select a point on the chart to read that move.'; return; }
+    const x = TM._X(st.pos); c.setAttribute('x1', x); c.setAttribute('x2', x); const d = D.dec[m.p];
+    rd.innerHTML = `<b>${esc(d.label)}</b> ${m.t != null ? Math.round(m.t) + ' s' : ''}` + (m.c != null ? ` &middot; clock ${mmss(m.c)}` + (m.o != null ? ` (theirs ${mmss(m.o)})` : '') : '')
+      + ` &middot; win chance ${pctx(d.wp_before)} &rarr; ${pctx(d.wp_after)}` + (m.k ? ' &middot; only one move held' : '') + (m.x ? ' &middot; costly' : '')
+      + (phone() ? ` <button type='button' class='lnk' data-xsheet>See the position</button>` : '');
+  }
+  if (TM) {
+    const near = (e) => { const b = TM.getBoundingClientRect(), x = e.clientX - b.left; let best = 0;
+      TMD.forEach((m, i) => { if (Math.abs(TM._X(m.p) - x) < Math.abs(TM._X(TMD[best].p) - x)) best = i; }); return best; };
+    TM.addEventListener('click', (e) => { if (TM._X) xpick(TMROWS[near(e)]); });
+    TM.addEventListener('keydown', (e) => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); e.stopPropagation();
+      const i = TMD.findIndex(m => m.p === st.pos), n = Math.max(0, Math.min(TMD.length - 1, (i < 0 ? 0 : i) + (e.key === 'ArrowRight' ? 1 : -1))); xpick(TMROWS[n]); });
+    let tw = 0; new ResizeObserver(() => { const w = TM.parentElement.clientWidth; if (w > 120 && Math.abs(w - tw) > 4) { tw = w; tmdraw(); } }).observe(TM.parentElement);
+  }
+  st.pos = D.start; setTab('coach'); route();
 })();
 """

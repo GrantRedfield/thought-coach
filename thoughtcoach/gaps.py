@@ -113,7 +113,8 @@ FORCING = re.compile(r"[x+#]")  # a capture, check or mate in the move's SAN
 
 def move_order(window: dict | None, drawn_list: list[dict], played_uci: str) -> dict | None:
     """The order you drew things in, for one move (arrows only: speech timing is too loose to order by).
-    first: the move you drew first; ideas: how many different legal moves you drew; threat_first: their idea drawn
+    first: the move you drew first; ideas: how many different legal moves you drew; theirs: how many different legal
+    moves of theirs you drew; threat_first: their idea drawn
     before your first candidate (None unless you drew both); first_forcing: your first candidate was a check or
     capture; forcing_drawn: any forcing candidate; returned: you drew your first idea, moved on to another, and came
     back to it; first_played: you played your first idea; best_rank: where the first good move (within the engine's
@@ -133,7 +134,8 @@ def move_order(window: dict | None, drawn_list: list[dict], played_uci: str) -> 
     good = [i for i, k in enumerate(distinct) if (by_uci.get(k) or {}).get("engine_candidate")]
     san = lambda k: (by_uci.get(k) or {}).get("move_san") or k  # noqa: E731
     forcing = [k for k in distinct if FORCING.search(san(k))]
-    return {"first": san(first), "ideas": len(distinct),
+    theirs = len({(s["from"], s["to"]) for s in ideas if s.get("legal")})
+    return {"first": san(first), "ideas": len(distinct), "theirs": theirs,
             "threat_first": (ideas[0]["drawn_s"] <= cand[0]["drawn_s"]) if ideas else None,
             "first_forcing": first in forcing, "forcing_drawn": bool(forcing),
             "returned": returned, "first_played": first == played_uci,

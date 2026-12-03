@@ -206,3 +206,15 @@ def test_a_stuck_piece_you_soon_freed_is_not_called_a_miss():
     assert "no squares" in beats[0]["body"] and "Question 3, least active piece" in beats[0]["eyebrow"]
     moves[2]["wp_loss"] = 0.2  # moving it at a cost is not bringing it to life
     assert [x["kind"] for x in story.worst_piece(story.Ctx(rep, {"moves": []}, None, None))] == ["worst"]
+
+
+def test_moments_after_a_lost_game_was_already_lost_are_left_out():
+    from types import SimpleNamespace
+    mv = lambda ply, wp: {"ply": ply, "wp_before": wp}  # noqa: E731
+    c = SimpleNamespace(report={"game": {"result": "1-0", "my_color": "black"}}, moves=[mv(20, .5), mv(30, .24), mv(40, .45), mv(46, .25), mv(50, .12), mv(54, .3)])
+    assert story.lost_from(c) == 46                      # the dip at ply 30 recovered; from 46 it never came back
+    beats = [{"ply": 40, "kind": "turning", "score": 1}, {"ply": 46, "kind": "insight", "score": 1}, {"ply": 50, "kind": "clock", "score": 1}]
+    assert [b["ply"] for b in story.live_beats(c, beats)] == [40, 50]   # how it was lost (the clock) stays; the rest from 46 on goes
+    assert story.live_beats(c, beats[1:2]) == beats[1:2]                 # nothing else to tell: the story keeps what it has
+    c.report["game"]["result"] = "0-1"                                   # a win is never treated this way
+    assert story.lost_from(c) is None and story.live_beats(c, beats) == beats

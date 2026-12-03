@@ -81,9 +81,10 @@ def test_one_board_and_every_position_in_the_page():
     assert len(data["fens"]) == 7 and data["sans"][2] == "2.Nf3"
     d = data["dec"]["2"]  # the position before 2. Nf3
     assert d["best"] == "b1c3" and d["reply"]["san"] == "Nc6" and d["played_line"][0]["san"] == "2.Nf3"
-    assert any(k == "lesson" for k, _ in d["coach"])
-    assert 'data-pos="2"' in page or "data-pos='2'" in page  # the decisions that mattered open their position
-    assert "Thinking Report" in page and "Game Story" in page and "10+0 rapid" in page
+    assert d["cls"]["head"] and "coach" not in d   # one headline per decision; the old line-by-line coaching is gone
+    assert "data-xpos='" in page  # the decisions that mattered open their position
+    assert ">Insights</button>" in page and ">Explore</button>" in page and "Story</a>" in page and "10+0 rapid" in page
+    assert page.count("data-v=\"") == 3 and page.count("data-v=\"review\"") == 1   # three views, one page
 
 
 def test_no_recorded_thinking_means_no_claim_about_it():
@@ -98,7 +99,7 @@ def test_someone_elses_game_is_in_the_third_person():
         "He drew Nf3, and the move he chose didn't answer it. His moves held; he was right."
     report, analysis, game = _report()
     page = review.render(report, analysis, None, game=game, player="IM Some Player")
-    assert "Watch Game Story" in page and "Review the patterns in his decisions" in page and "Your focus" not in page
+    assert "Story</a>" in page and ">Insights</button>" in page and "Your focus" not in page and "Back to your home page" not in page
     assert '"third":true' in page
 
 
@@ -118,9 +119,9 @@ def test_a_game_with_little_recorded_thinking_says_so_at_the_top():
 def test_other_games_appear_only_on_your_own_review_and_only_when_given():
     report, analysis, game = _report()
     alone = review.render(report, analysis, None, game=game)
-    assert "id='r-history'" not in alone and "Across your games" not in alone          # no earlier games handed over: nothing said about them
+    assert "id='g-history'" not in alone and "Across your games" not in alone          # no earlier games handed over: nothing said about them
     first = review.render(report, analysis, None, game=game, earlier=[])
-    assert "id='r-history'" in first and "This describes this game only" in first      # a first game is never called a pattern
-    assert "Recommended practice" in first and "id='r-styles'" in first
+    assert "id='g-history'" in first and "This describes this game only" in first      # a first game is never called a pattern
+    assert "What to train next" in first and "id='g-styles'" in first
     shared = review.render(report, analysis, None, game=game, player="IM Some Player", earlier=[])
-    assert "id='r-history'" not in shared and "href='/training/'>Your training" not in shared and "href='/training/'>Your training" in first               # someone else's page: not the reader's history or training
+    assert "id='g-history'" not in shared and "href='/training/'>Your training" not in shared and "href='/training/'>Your training" in first               # someone else's page: not the reader's history or training

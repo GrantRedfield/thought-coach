@@ -36,7 +36,7 @@ def fill(text: str, s: dict) -> tuple[str, list[str]]:
         return m.group(1) + fmt(s[key]) + m.group(5)
 
     text = re.sub(r'(<(\w+)[^>]*\bdata-stat="([a-z_]+)"[^>]*>)(.*?)(</\2>)', one, text, flags=re.S)
-    rows = "".join(f"<tr><td>{r['label']}</td><td class=\"n\">{r['rate']}%</td><td class=\"n\">{r['low']}–{r['high']}%</td></tr>"
+    rows = "".join(f"<tr><td>{r['label']}</td><td class=\"n\">{r['rate']}%</td></tr>"  # no lowest/highest player: too few players to show one
                    for r in s.get("measures", []))
     text = re.sub(r"(<!--stat:measures-->).*?(<!--/stat:measures-->)", lambda m: m.group(1) + rows + m.group(2), text, flags=re.S)
     text = re.sub(r"\d[\d,]* rapid and classical games by strong players", f"{s['games']:,} rapid and classical games by strong players", text)

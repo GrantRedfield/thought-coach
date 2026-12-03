@@ -60,7 +60,7 @@ def test_style_shown_only_once_established_and_compared_with_your_usual():
     from thoughtcoach import style
 
     def game(wide, n=12, first=0):
-        ms = [{"ply": i, "clock_before": 300, "order": {"ideas": 3 if i < wide else 1, "threat_first": i < first}} for i in range(n)]
+        ms = [{"ply": i, "clock_before": 300, "order": {"ideas": 4 if i < wide else 1, "threat_first": i < first}} for i in range(n)]
         return {"report": {"game": {"time_control": "600+0"}, "thresholds": {"time_trouble": 30}, "moves": ms}}
     few = style.profile([game(8)] * 2)
     assert few["breadth"]["label"] is None  # 2 games: not established, nothing shown
@@ -82,7 +82,7 @@ def test_style_map_places_your_usual_and_this_game_in_their_corners():
     from thoughtcoach import style, story
 
     def game(wide, n=12, first=0):
-        ms = [{"ply": i, "clock_before": 300, "order": {"ideas": 3 if i < wide else 1, "threat_first": i < first}} for i in range(n)]
+        ms = [{"ply": i, "clock_before": 300, "order": {"ideas": 4 if i < wide else 1, "threat_first": i < first}} for i in range(n)]
         return {"report": {"game": {"time_control": "600+0"}, "thresholds": {"time_trouble": 30}, "moves": ms}}
     prof = style.profile([game(8, first=2)] * 8)  # wide, and their idea rarely first: a Creator
     sm = style.place(prof, game(8, first=10)["report"])  # this game: as wide, their idea first almost always
@@ -90,13 +90,13 @@ def test_style_map_places_your_usual_and_this_game_in_their_corners():
     html = story._style_map(sm)
     assert "This game: <b" in html and "Surveyor" in html and "more often than usual" in html
     assert html.count("class='q'") == 4 and html.count("class='si' data-s=") == 4  # every style explains itself
-    assert "Their idea<br>first" in html and "More moves considered" in html  # both axes, in plain words
+    assert "Their idea<br>first" in html and "More arrows drawn" in html  # both axes, in plain words
     assert style.place(None, game(8)["report"]) is None
 
 
 def _style_game(wide, n=12, first=0, costly=()):
     ms = [{"ply": i, "clock_before": 300, "mistake": i in costly,
-           "order": {"ideas": 3 if i < wide else 1, "threat_first": i < first}} for i in range(n)]
+           "order": {"ideas": 4 if i < wide else 1, "threat_first": i < first}} for i in range(n)]
     return {"report": {"game": {"time_control": "600+0"}, "thresholds": {"time_trouble": 30}, "moves": ms}}
 
 
@@ -169,3 +169,12 @@ def test_fingerprint_shows_a_strip_per_established_measure_and_explains_its_word
     assert progress_tab.fingerprint([_style_game(8)] * 2) == ""  # too few games: nothing
     silent = progress_tab.fingerprint([_style_game(8, first=2)] * 8)
     assert silent.count("class='fpr'") == 2 and "How you talk it through" not in silent  # no voice: the talk strip stays out
+
+
+def test_wide_counts_arrows_for_both_sides():
+    from thoughtcoach import style
+    # a new review records how many of their moves were drawn; an old one is read from the list of their ideas
+    assert style.arrows({"order": {"ideas": 1, "theirs": 3}}) == 4 and style.wide({"order": {"ideas": 1, "theirs": 3}})
+    old = {"order": {"ideas": 2}, "drawn_opponent_ideas": ["Ne2", "Rc1 (arrow+said)", "e2-e1", "Qd4 (said)"]}
+    assert style.arrows(old) == 4          # two of mine, two legal arrows of theirs; the illegal one and the said-only one don't count
+    assert not style.wide({"order": {"ideas": 3}, "drawn_opponent_ideas": []})   # three of my own moves alone is no longer wide

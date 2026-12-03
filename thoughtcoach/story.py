@@ -759,6 +759,37 @@ def decisive(c: Ctx) -> bool:
     return bool(costly) and max(costly) >= DECISIVE_LOSS and max(costly) >= DECISIVE_SHARE * sum(costly)
 
 
+LOST_AT, LOST_STAYS = 0.27, 0.33   # win chance at or under LOST_AT, and never above LOST_STAYS again: the game was decided
+LOST_KEEP = ("decided", "strike", "clock")   # moments that say how the game was lost stay, wherever they fall
+
+
+def lost_from(c: Ctx) -> int | None:
+    """The ply from which a lost game was already lost: your win chance before that move was at most LOST_AT and
+    never rose above LOST_STAYS again. None when the game wasn't lost, or was never that far gone. What you played
+    from there didn't change the result, so the story doesn't make a moment of it."""
+    g = c.report["game"]
+    res = g.get("result")
+    if res not in ("1-0", "0-1") or (res == "1-0") == (g.get("my_color") == "white"):
+        return None
+    start = None
+    for m in sorted(c.moves, key=lambda m: m["ply"]):
+        if m["wp_before"] > LOST_STAYS:
+            start = None
+        elif start is None and m["wp_before"] <= LOST_AT:
+            start = m["ply"]
+    return start
+
+
+def live_beats(c: Ctx, beats: list[dict]) -> list[dict]:
+    """The beats without those from after a lost game was already lost (lost_from). If that would leave nothing to
+    tell, they all stay: a game lost from early on still gets its story."""
+    at = lost_from(c)
+    if at is None:
+        return beats
+    kept = [b for b in beats if b["ply"] < at or b["kind"] in LOST_KEEP]
+    return kept if any(b["kind"] != "masters" and b["score"] >= MIN_SCORE for b in kept) else beats
+
+
 def pick(beats: list[dict], n: int = MAX_BEATS) -> list[dict]:
     """The best beats: one per move and one per kind (insights count by their own heads), each
     carrying at least RELATIVE of the top moment's weight."""
@@ -1050,7 +1081,7 @@ def build(report: dict, analysis: dict, thinking: dict | None, game: chess.pgn.G
     c.history = history
     c.ahead_note = (history or {}).get("ahead")
     one = decisive(c)
-    every = [b for src in SOURCES for b in src(c)]
+    every = live_beats(c, [b for src in SOURCES for b in src(c)])
     beats = pick(every, DECISIVE_BEATS if one else MAX_BEATS)
     # Your voice gets a say: when it told something on its own and no such moment made the cut,
     # the strongest one is added.
@@ -1110,7 +1141,7 @@ def build(report: dict, analysis: dict, thinking: dict | None, game: chess.pgn.G
             "style_more": {k: (history or {}).get(k) for k in ("style_talk", "style_trail", "style_works", "style_this_talk")}}
 
 
-X_MAX = 0.8  # the map's wide axis runs 0-80% (no one draws 3+ candidates on every decision)
+X_MAX = 0.8  # the map's wide axis runs 0-80% (no one draws 4+ arrows on every decision)
 STYLE_COLOR = {"sv": "#38d9a9", "cr": "#ff922b", "gu": "#4dabf7", "hu": "#f783ac"}
 
 
@@ -1181,7 +1212,7 @@ def _style_map(sm: dict, more: dict | None = None) -> str:
     if "breadth" in g:
         b, d = g["breadth"], g["breadth"]["rate"] - u["breadth"]["mean"]
         how = "as wide as usual" if abs(d) < 0.15 else "wider than usual" if d > 0 else "narrower than usual"
-        parts.append(f"You looked {how}: 3+ candidates on {b['k']} of {b['n']} decisions "
+        parts.append(f"You looked {how}: 4+ arrows on {b['k']} of {b['n']} decisions "
                      f"(usually {round(u['breadth']['mean'] * 100)}%).")
     if "their_first" in g:
         t, d = g["their_first"], g["their_first"]["rate"] - u["their_first"]["mean"]
@@ -1199,15 +1230,15 @@ def _style_map(sm: dict, more: dict | None = None) -> str:
 <div class='smapw'>
   <div class='sgrid'>
     <div class='yax' aria-hidden='true'><b>Their idea<br>first</b><i class='ln'></i><b>Your move<br>first</b></div>
-    <div class='smap' role='group' aria-label='Thinking style map. Up: you look at their idea first. Right: you consider more moves.'>
+    <div class='smap' role='group' aria-label='Thinking style map. Up: you look at their idea first. Right: you draw more arrows, your moves and theirs.'>
       {''.join(quads)}
       <i class='mline v' style='left:{cx:.1f}%'></i><i class='mline h' style='top:{cy:.1f}%'></i>
       {band}{past}{line}{dots}
     </div>
     <div></div>
-    <div class='xax' aria-hidden='true'><span class='xend'>◀ Fewer moves considered</span><span class='xend'>More moves considered ▶</span></div>
+    <div class='xax' aria-hidden='true'><span class='xend'>◀ Fewer arrows drawn</span><span class='xend'>More arrows drawn ▶</span></div>
   </div>
-  <p class='axcap'><b>Across:</b> how often you drew 3 or more candidate moves. <b>Up:</b> how often you drew your opponent's idea before any move of your own.</p>
+  <p class='axcap'><b>Across:</b> how often you drew 4 or more arrows, your moves and theirs. <b>Up:</b> how often you drew your opponent's idea before any move of your own.</p>
   <p class='mkey'><span><i class='k usual'></i>Your usual</span><span><i class='k game'></i>This game</span>{past_key}</p>
 </div>
 <div class='sinfo' aria-live='polite'>{summary}{''.join(infos)}</div>
@@ -1276,7 +1307,7 @@ def _works_slide(w: dict) -> str:
         lean = by_key[w["lean"]][0] if w.get("lean") else None
         lead = (f"Across {w['n']} decisions, each style goes wrong about as often as the others"
                 + (f" ({lean} is slightly ahead, not clearly enough to call)" if lean else "") + ". More games will tell.")
-    why = ui.disclose("How is this measured?", "<p>Every decision you drew arrows for (outside time trouble) goes in the corner you played it in: wide (3 or more candidates) or not, and their idea first or yours. The bar is the share of those decisions that were costly (a clear drop in win chance). A style is named only when it's clearly better than the rest together (80%+ sure). It shows what went with fewer mistakes in your games, not that one causes the other: some positions call for a wide look, others don't.</p>")
+    why = ui.disclose("How is this measured?", "<p>Every decision you drew arrows for (outside time trouble) goes in the corner you played it in: wide (4 or more arrows, your moves and theirs) or not, and their idea first or yours. The bar is the share of those decisions that were costly (a clear drop in win chance). A style is named only when it's clearly better than the rest together (80%+ sure). It shows what went with fewer mistakes in your games, not that one causes the other: some positions call for a wide look, others don't.</p>")
     return f"""<p class='eyebrow'>Your thinking style · beta</p><h2 class='shead'>{head}</h2>
 <p class='lead'>{_e(lead)}</p><div class='works'>{''.join(rows)}</div><p class='wcap'>Share of your decisions that went wrong, by the way you thought</p>{why}"""
 
@@ -1606,7 +1637,7 @@ counts there even when no chess idea could be picked out of the words. The openi
                         f"<p class='sh'>{_e(x['how'])}</p>{bar}"
                         f"<p class='sd'>This game: {x['k']} of {x['n']} {_e(x['what'])} ({round(x['rate'] * 100)}%). "
                         f"Your usual: {round(x['usual'] * 100)}%, from {x['games']} games.</p></div>")
-        measured = ui.disclose("How is this measured?", "<p>From the order and number of your arrows, outside time trouble. Across: of your decisions, the share where you drew 3 or more different candidate moves. Up: of the moves where you drew your opponent's idea at all, the share where it came before any move of your own. The centre, where the dashed lines cross, is the masters' average, and the grey box is where most masters sit, so the four styles are named against them. Each side of the centre has its own scale, so the map shows which style and which side of the masters, not exact distances. Your usual is shown only once your games put you clearly to one side on enough moves. It describes your recorded thinking, not your personality, and no style is better: strong players sit in all four.</p>")
+        measured = ui.disclose("How is this measured?", "<p>From the order and number of your arrows, outside time trouble. Across: of your decisions, the share where you drew 4 or more different arrows, your moves and theirs together. Up: of the moves where you drew your opponent's idea at all, the share where it came before any move of your own. The centre, where the dashed lines cross, is the masters' average, and the grey box is where most masters sit, so the four styles are named against them. Each side of the centre has its own scale, so the map shows which style and which side of the masters, not exact distances. Your usual is shown only once your games put you clearly to one side on enough moves. It describes your recorded thinking, not your personality, and no style is better: strong players sit in all four.</p>")
         if story.get("style_map"):
             slides.append(("style", f"""<p class='eyebrow'>Your thinking style · beta</p>{_style_map(story['style_map'], story.get('style_more'))}
 {_talk_strip(story.get('style_more'))}{measured}"""))

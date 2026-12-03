@@ -1,7 +1,7 @@
 """Thinking style (beta): where your recorded thinking sits on the two axes that held up in the research, and how
 one game compared with your usual.
 
-  breadth      decisions where you drew 3+ different legal candidates   (Explorer <-> Focused)
+  breadth      decisions where you drew 4+ different legal arrows, your moves and theirs together (Explorer <-> Focused)
   their_first  their idea drawn before your first candidate             (Their move first <-> Your move first)
 
 Measured from the order of your arrows (gaps.move_order), on moves outside time trouble. Both were very stable
@@ -14,14 +14,15 @@ not personality, and no end of an axis is better.
 from __future__ import annotations
 
 import math
+import re
 
-# reference centres from the masters' games (pooled), used as a sceptical prior worth PRIOR_N moves
-CENTRE = {"breadth": 0.28, "their_first": 0.55}
+# reference centres from the masters' games (the average of the players, each counted once), used as a sceptical prior worth PRIOR_N moves
+CENTRE = {"breadth": 0.38, "their_first": 0.52}  # six players, each counted once, 4+ arrows rule (recounted 3 December 2026)
 PRIOR_N = 20
 MIN_MOVES, MIN_GAMES = 60, 5  # before a style can be established on an axis
 MIN_GAME = 6  # moves in one game before it's compared with your usual
 AXES = {
-    "breadth": ("How wide you look", "Explorer", "Focused", "decisions with 3+ candidates drawn"),
+    "breadth": ("How wide you look", "Explorer", "Focused", "decisions with 4+ arrows drawn, your moves and theirs"),
     "their_first": ("Where you start", "Their move first", "Your move first", "times their idea came before your own moves"),
 }
 
@@ -31,15 +32,15 @@ AXES = {
 # is better, and the "watch for" lines are chess sense, not research findings.
 STYLES = {
     (True, True): ("Surveyor", "sv", "Wide · starts with their idea",
-                   "You check what your opponent wants first, then draw several candidates of your own before choosing.",
+                   "You check what your opponent wants first, then lay out several moves, theirs and yours, before choosing.",
                    "Few threats slip past, and you rarely settle for the first idea that looks good.",
                    "Time. Covering both sides on most moves costs minutes, and long games can end in time trouble."),
     (True, False): ("Creator", "cr", "Wide · starts with your own moves",
-                    "Your first arrows are your own ideas, and you lay out several before settling.",
+                    "Your first arrows are your own ideas, and you lay out several moves, yours and theirs, before settling.",
                     "Lots of options, so you're likelier to find the unusual or strongest plan.",
                     "Checking their reply late, or only for the move you've already fallen for."),
     (False, True): ("Guardian", "gu", "Narrow · starts with their idea",
-                    "You check their threat first, then go with one or two moves.",
+                    "You check their threat first, then decide with only a few arrows on the board.",
                     "Safe and efficient: you don't spend time on options you don't need.",
                     "Settling for safe when a stronger move was there: answering the threat can become the whole plan."),
     (False, False): ("Hunter", "hu", "Narrow · starts with your own moves",
@@ -72,15 +73,15 @@ def place(prof: dict | None, report: dict) -> dict | None:
 
 # Tempo: the share of your decisions made in under QUICK_S seconds. Among seven strong players (6,300 decisions with
 # recorded candidates, December 2026) it is a steady habit: one half of a player's games predicts the other at r = 0.90,
-# and 0.73 with ten games a side. It goes against breadth across players (r = -0.70: those who decide fast record fewer
-# candidates), so it is a strip beside your style, not a third axis of the map. It measures speed and says nothing more.
+# and 0.73 with ten games a side. It goes against breadth across players (r = -0.70 with the old 3+ own candidates count,
+# -0.92 with the 4+ arrows count on six players: those who decide fast draw less), so it is a strip beside your style, not a third axis of the map. It measures speed and says nothing more.
 QUICK_S = 10
 TEMPO_CENTRE = 0.34            # the masters' average, each counted once
-TEMPO_RANGE = (0.27, 0.42)     # where the middle five of seven sit
+TEMPO_RANGE = (0.22, 0.42)     # lowest to highest of the six (recounted 3 December 2026)
 TEMPO = ("Quick", "Deliberate")
 # The two ends of the depth strip (depth.py): "Calculating" when you take your candidates further than strong players
 # typically do (their reply, your next move), "Intuitive" when you mostly judge a candidate by its first move. A strip
-# on the fingerprint, never part of the style's name: across players it goes with breadth (r = 0.92), so in the name it
+# on the fingerprint, never part of the style's name: across players it goes with breadth (r = 0.92 old count; 0.97 with 4+ arrows), so in the name it
 # would repeat what the style already says.
 DEPTH_WORDS = ("Calculating", "Intuitive")
 
@@ -105,13 +106,33 @@ def modifier(prof: dict | None) -> str | None:
     return ((prof or {}).get("follow") or {}).get("label")
 
 
+WIDE = 4  # a decision is "wide" with this many different legal arrows or more, your moves and theirs together
+_FROM_TO = re.compile(r"^[a-h][1-8]-[a-h][1-8]$")
+
+
+def arrows(m: dict) -> int:
+    """How many different legal arrows one decision has: your candidate moves plus their moves. Reviews made before
+    "theirs" was recorded are read from the move's list of their ideas (an arrow, not only said, and a legal move)."""
+    o = m.get("order") or {}
+    theirs = o.get("theirs")
+    if theirs is None:
+        theirs = sum(1 for x in m.get("drawn_opponent_ideas") or []
+                     if not x.endswith("(said)") and not _FROM_TO.match(x.split(" (")[0]))
+    return (o.get("ideas") or 0) + theirs
+
+
+def wide(m: dict) -> bool:
+    return arrows(m) >= WIDE
+
+
 def counts(report: dict) -> dict[str, tuple[int, int]]:
     """(k, n) per axis for one game."""
     tt = (report.get("thresholds") or {}).get("time_trouble", 30)
-    os_ = [m["order"] for m in report.get("moves", []) if m.get("order") and not m.get("skipped")
-           and not (m.get("clock_before") is not None and m["clock_before"] < tt)]
+    ms = [m for m in report.get("moves", []) if m.get("order") and not m.get("skipped")
+          and not (m.get("clock_before") is not None and m["clock_before"] < tt)]
+    os_ = [m["order"] for m in ms]
     t = [o for o in os_ if o.get("threat_first") is not None]
-    return {"breadth": (sum(o["ideas"] >= 3 for o in os_), len(os_)),
+    return {"breadth": (sum(wide(m) for m in ms), len(ms)),
             "their_first": (sum(bool(o["threat_first"]) for o in t), len(t))}
 
 
@@ -267,7 +288,7 @@ TALK_PLAYERS = 0.78
 MIN_SENTENCES = 60
 MIN_GAME_TALK = 10  # lines + verdicts in one game before it's put on the strip
 # Where masters sit: the spread of the masters with 40+ decisions on each axis (pooled, never shown one by one).
-MASTER_RANGE = {"breadth": (0.12, 0.44), "their_first": (0.48, 0.67)}
+MASTER_RANGE = {"breadth": (0.25, 0.48), "their_first": (0.48, 0.58)}  # lowest to highest of the six (3 December 2026)
 
 _PIECE = r"(?:king|queen|rook|bishop|knight|pawn|[kqrbn])"
 _MOVE = _re.compile(rf"\b(?:{_PIECE}\s*(?:takes\s*|x\s*)?)?[a-h]\s?[1-8]\b|\bcastle[sd]?\b|\b(?:takes|captures)\b", _re.I)
@@ -370,7 +391,7 @@ CORNER_OF = {(True, True): "sv", (True, False): "cr", (False, True): "gu", (Fals
 
 def what_works(games: list[dict]) -> dict | None:
     """Which way of thinking has gone best for you: every decision (outside time trouble, with arrows) put in the
-    corner it was played in: wide (3+ candidates) or not, their idea first or yours. Then how often each kind went
+    corner it was played in: wide (4+ arrows, your moves and theirs) or not, their idea first or yours. Then how often each kind went
     wrong (a costly move). A corner is named as working best only when it's clearly (80%+) better than the rest
     together; otherwise this says there's no clear winner yet."""
     from . import bayes
@@ -385,7 +406,7 @@ def what_works(games: list[dict]) -> dict | None:
                 continue
             if m.get("clock_before") is not None and m["clock_before"] < tt:
                 continue
-            key = CORNER_OF[(o["ideas"] >= 3, bool(o["threat_first"]))]
+            key = CORNER_OF[(wide(m), bool(o["threat_first"]))]
             tally[key][0] += bool(m.get("mistake"))
             tally[key][1] += 1
     total_k, total_n = sum(v[0] for v in tally.values()), sum(v[1] for v in tally.values())

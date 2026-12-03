@@ -79,7 +79,7 @@ def identity(prof: dict, talk: dict | None, decs: list[dict]) -> str:
     settled = all(prof[ax].get("label") for ax in style.AXES)
     games = max(prof[ax]["games"] for ax in style.AXES)
     b, t = prof["breadth"], prof["their_first"]
-    facts = [f"3 or more candidates on <b>{b['mean']:.0%}</b> of decisions",
+    facts = [f"4 or more arrows on <b>{b['mean']:.0%}</b> of decisions",
              f"their idea first on <b>{t['mean']:.0%}</b>"]
     if prof.get("follow", {}).get("n"):
         facts.append(f"<b>{prof['follow']['mean']:.0%}</b> of candidates taken a move further")
@@ -94,7 +94,7 @@ def identity(prof: dict, talk: dict | None, decs: list[dict]) -> str:
             f"<ul class='tp-facts'>{''.join(f'<li>{f}</li>' for f in facts)}</ul>"
             f"<p class='tp-ev'>{_e(state)} · {games} rapid or classical game{'s' * (games != 1)} · {b['n']} recorded decisions</p>"
             "<p class='tp-note'>This describes how you have been deciding, from your arrows. It is not a fixed type, "
-            "and no style is better than another. <a href='#your-name' class='nm-link'>Where this name comes from</a></p>" + card_button(prof, st, facts, games)
+            "and no style is better than another. <a href='#profile/name' class='nm-link'>Where this name comes from</a></p>" + card_button(prof, st, facts, games)
             + f"</div><div class='tp-prev tp-hmap'>{_quadmap(prof, st)}<p class='tp-mapcap'>The white dot is you. Up: their idea "
             "first. Right: more candidates.</p></div></section>")
 
@@ -122,7 +122,7 @@ def naming(prof: dict) -> str:
 
     word = lambda text, color="var(--fg)": f"<b class='nm-w' style='--wc:{color}'>{text}</b>"  # noqa: E731
     rows = (
-        row(1, "Many moves, or few?", "decisions where you recorded 3 or more candidate moves", "Few", "Many",
+        row(1, "Many moves, or few?", "decisions where you drew 4 or more arrows, your moves and theirs", "Few", "Many",
             b["mean"], style.CENTRE["breadth"], 0.8, word("Many" if wide else "Few"))
         + row(2, "Your move first, or your opponent's?", "decisions where you recorded their idea before any move of your own",
               "Your own", "Your opponent's", t["mean"], style.CENTRE["their_first"], 1.0, word("Their idea first" if theirs else "Your move first"))
@@ -183,7 +183,7 @@ def preview(prof: dict) -> str:
     (mx0, my1), (mx1, my0) = progress._xy(mr["breadth"][0], mr["their_first"][0]), progress._xy(mr["breadth"][1], mr["their_first"][1])
     box = f"<i class='box' style='left:{mx0:.1f}%;top:{my0:.1f}%;width:{mx1 - mx0:.1f}%;height:{my1 - my0:.1f}%'>Masters</i>"
     b, t = prof["breadth"], prof["their_first"]
-    facts = (f"<ul class='tpf'><li><b>{b['mean']:.0%}</b> of decisions with 3 or more candidates</li>"
+    facts = (f"<ul class='tpf'><li><b>{b['mean']:.0%}</b> of decisions with 4 or more arrows</li>"
              f"<li><b>{t['mean']:.0%}</b> with their idea first</li></ul>")
     return (f"<a class='card tp-prev' href='#profile' data-open-tab='profile' style='--qc:{COLOR[st[1]]}'>"
             f"<div><p class='k'>Your thinking style</p><h3>The {_e(full_name(prof, st))}</h3><p class='b'>{who(st[3])}</p>{facts}"
@@ -258,7 +258,7 @@ def works(dec: dict, usual: str | None) -> str:
         head = f"Your usual style, <b style='color:{COLOR[best]}'>{deep.NAME[best]}</b>, is also the one whose decisions have led to a sound move most often."
     else:
         head = "No way of deciding has clearly gone better than the others for you yet."
-    how = ("<p>Each recorded decision outside time trouble is put in the corner it was made in: three or more ideas drawn "
+    how = ("<p>Each recorded decision outside time trouble is put in the corner it was made in: four or more arrows drawn (your moves and theirs) "
            "or not, their idea drawn first or yours. That uses only what you recorded, never how the move turned out. A "
            "decision is “sound” when the move you played lost less than 5% of your win chance against the engine's best move. It is "
            "about that one move: not your accuracy over the game, and not whether you won.</p>"
@@ -333,7 +333,7 @@ def outcomes(br: dict) -> str:
         return ""
     head = "".join(f"<th><a href='#games' data-open-tab='games' data-game-res='{r}'>{ {'won': 'Games you won', 'draw': 'Games you drew', 'lost': 'Games you lost'}[r] }</a>"
                    f"<small>{br[r]['games']} game{'s' * (br[r]['games'] != 1)} · {br[r]['n']} decisions</small></th>" for r in have)
-    lines = [("wide", "Three or more ideas drawn"), ("their", "Their idea drawn first"),
+    lines = [("wide", "Four or more arrows drawn"), ("their", "Their idea drawn first"),
              ("rejected", "A good candidate recorded, then dropped"), ("costly", "Decisions that went wrong")]
     body = "".join(f"<tr><th>{label}</th>{''.join(f'<td>{_pc(br[r][key])}</td>' for r in have)}</tr>" for key, label in lines)
     weak = min(br[r]["games"] for r in have) < deep.MIN_GAMES
@@ -356,17 +356,17 @@ def situations(ctx: list[dict], clock: dict) -> str:
         else:
             best = "<span class='none'>Not enough yet</span>"
         rows.append(f"<tr><th>{_e(c['label'])}<small>{c['n']} decisions · {c['games']} games</small></th><td data-l='Went wrong'>{_pc(c['rate'])}</td>"
-                    f"<td data-l='3+ ideas'>{_pc(c['wide'])}</td><td data-l='Their idea first'>{_pc(c['their'])}</td><td class='best' data-l='What has worked'>{best}</td></tr>")
+                    f"<td data-l='4+ arrows'>{_pc(c['wide'])}</td><td data-l='Their idea first'>{_pc(c['their'])}</td><td class='best' data-l='What has worked'>{best}</td></tr>")
     p = clock["pressed"]
     if p["n"]:
         rows.append(f"<tr><th>Under 30 seconds<small>{p['n']} decisions · {p['games']} games</small></th><td data-l='Went wrong'>{_pc(p['rate'])}</td>"
-                    f"<td data-l='3+ ideas'>{_pc(p['wide'])}</td><td data-l='Their idea first'>{_pc(p['their'])}</td><td class='best' data-l='What has worked'><span class='none'>Not compared</span></td></tr>")
+                    f"<td data-l='4+ arrows'>{_pc(p['wide'])}</td><td data-l='Their idea first'>{_pc(p['their'])}</td><td class='best' data-l='What has worked'><span class='none'>Not compared</span></td></tr>")
     if not rows:
         return ""
     return ("<section class='tp-sec'><h2>How your thinking changes with the situation</h2>"
             "<p class='tp-sub'>The middle columns show how you adapt: how often you look wide, and how often you start with "
             "their idea. The last column names an approach only when your own decisions support it.</p>"
-            "<div class='tp-scroll'><table class='tp-t stack'><thead><tr><th>Situation</th><th>Went wrong</th><th>3+ ideas</th>"
+            "<div class='tp-scroll'><table class='tp-t stack'><thead><tr><th>Situation</th><th>Went wrong</th><th>4+ arrows</th>"
             "<th>Their idea first</th><th>What has worked for you</th></tr></thead>"
             f"<tbody>{''.join(rows)}</tbody></table></div>"
             "<p class='tp-fine'>Harder situations go wrong more for everyone: a high number in “when only one move holds” is "
@@ -407,7 +407,7 @@ def panel(slow: list[dict], srows: list[dict]) -> str:
     # which style works, then where; results by decision and by game sit side by side; the style-against-style table last
     deepdive = (works(dec, usual) + situations(deep.by_context(decs), deep.under_clock(decs))
                 + "<div class='tp-two'>" + outcomes(deep.by_result(decs)) + results(bg) + "</div>" + compare(dec, bg))
-    masters = ("<section class='tp-sec'><h2>You and the masters</h2><p class='tp-sub'>The grey box on the map and the bands on the "
+    masters = ("<section class='tp-sec tp-cols'><h2>You and the masters</h2><p class='tp-sub'>The grey box on the map and the bands on the "
                "strips are where most masters sit, pooled across many games. They are a reference, not a target: masters "
                "differ from each other, this set doesn't cover every strong way of thinking, and sharing a style with them "
                "says nothing about strength.</p><p class='tp-sub'><b>Sitting where the masters sit isn't the goal.</b> A master can keep "
@@ -420,17 +420,15 @@ def panel(slow: list[dict], srows: list[dict]) -> str:
 
     # Four views, one question each. The map over time is in Evolution only: the profile's own map is the one large map here.
     trail = progress.style_trail(slow, srows)
-    go = lambda key, t, b_: f"<a href='#profile/{key}'><b>{t}</b><span>{b_}</span><i>Open &rsaquo;</i></a>"  # noqa: E731
-    more = ("<div class='sv-next' style='margin-top:18px'>"
-            + go("effectiveness", "When does my thinking work best?", "Your decisions and results by style and by situation, with how far each can be trusted.")
-            + go("mental", "The mental game", "Recovery, commitment and attention: observations and your own reflections, never a score.")
-            + "<a href='#form/skills'><b>How has it changed?</b><span>Your four questions and the depth of your lines, game by game, on Progress.</span><i>Open &rsaquo;</i></a></div>")
+    fp = progress.fingerprint(slow)
     views = [("overview", "Overview",
-              # the name, then the picture of it (your games on the map, your fingerprint), then where the name comes from.
-              # With the big map right below, the top card drops its small copy of the same map.
-              (identity(prof, talk, decs).replace("class='tp-id tp-hero'", "class='tp-id tp-hero nomap'", 1) if trail else identity(prof, talk, decs))
-              + "<div class='tp-two'>" + trail + progress.fingerprint(slow) + "</div>"
-              + naming(prof) + explorer(decs, dec, bg, usual) + masters + more),
+              # One screen: the name, then the picture of it (your games on the map, your fingerprint). With the big map
+              # right below, the top card drops its small copy of the same map. On a desktop window the three are sized to
+              # the window (tp-fit), so nothing here needs scrolling; the explanations have a view of their own.
+              f"<div class='tp-ov{' tp-fit' if trail and fp else ''}'>"
+              + (identity(prof, talk, decs).replace("class='tp-id tp-hero'", "class='tp-id tp-hero nomap'", 1) if trail else identity(prof, talk, decs))
+              + "<div class='tp-two'>" + trail + fp + "</div></div>"),
+             ("name", "Your style explained", naming(prof) + explorer(decs, dec, bg, usual) + masters),
              ("effectiveness", "Effectiveness",
               q("When do I think best?", "your decisions and games, with how far each finding can be trusted") + deepdive
               + q("How can I think better?", "one thing to try, and where to practice it") + coach(deep.synthesis(prof, dec))),
@@ -504,6 +502,56 @@ b.w-me { color:#ffc078 !important; background:#ffc0781f; } b.w-them { color:#e59
   .tp-two .fprows { gap:2px; padding-top:16px; } .tp-two .fpt { margin:0; } .tp-two .fpp { margin:0 0 3px; } .tp-two .fpw { font-size:14.5px; line-height:1.2; }
   .tp-two .fpb { height:12px; margin-bottom:18px; } .tp-two .fpb .fpd { width:16px; height:16px; margin-left:-8px; } .tp-two .fpd span { top:18px; font-size:12px; }
   .tp-two .fpb .fpi { top:4px; }
+}
+/* The Overview on a desktop window is one screen: the name card, then the map and the fingerprint sharing the height
+   that is left. Nothing scrolls. (Short or narrow windows, and phones, keep the ordinary flowing page.) */
+.tp-ov { display:block; } .tp-cols .tp-sub { max-width:none; }
+@media (min-width:1000px) { .tp-cols { display:grid; grid-template-columns:1fr 1fr; column-gap:clamp(24px, 3vw, 48px); } .tp-cols h2 { grid-column:1 / -1; } .tp-cols .tp-sub { margin:0; } }
+@media (min-width:1400px) and (min-height:720px), (min-width:1100px) and (min-height:780px) {
+  .tp-fit { display:flex; flex-direction:column; gap:12px; height:calc(100vh - var(--tp-top, 122px)); margin-bottom:-44px; }
+  .tp-fit .tp-hero.nomap { flex:none; margin:0; padding:12px 22px !important; }
+  .tp-fit .tp-hero.nomap > div { grid-template-columns:minmax(300px, 36%) minmax(0, 1fr) auto; }
+  .tp-fit .tp-hero.nomap .tp-facts { display:none; } .tp-fit .tp-hero.nomap .tp-name { font-size:clamp(28px, 2.4vw, 38px); }
+  .tp-fit .tp-hero.nomap .tp-lead { font-size:16.5px; } .tp-fit .tp-hero.nomap .tp-ev { grid-row:1 / span 2; align-self:end; font-size:14px; }
+  .tp-fit .tp-hero.nomap .tp-note { grid-row:3; margin:2px 0 0; font-size:13.5px; align-self:start; }
+  .tp-fit .tp-hero.nomap .tp-share { grid-column:3; grid-row:1 / span 3; align-self:center; margin:0; }
+  .tp-fit .tp-two { flex:1 1 0; min-height:0; margin:0 !important; gap:14px; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); grid-template-rows:minmax(0, 1fr); }
+  .tp-fit .tp-two > section { display:flex; flex-direction:column; min-height:0; overflow:hidden; padding:12px 18px 12px; }
+  .tp-fit .pmapw h2, .tp-fit .pfp h2 { flex:none; margin:0 0 6px; font-size:clamp(18px, 1.4vw, 23px); }
+  .tp-fit .pmap { flex:1 1 0; min-height:120px; max-height:none; aspect-ratio:auto; width:100%; }
+  .tp-fit .pmaxis { flex:none; margin:4px 0 0; font-size:12px !important; } .tp-fit .pmkey { flex:none; margin:3px 0 0; font-size:12.5px !important; }
+  .tp-fit .pms { flex:none; margin:5px 0 0; max-width:none; font-size:13.5px !important; line-height:1.35; } .tp-fit .pms.muted { font-size:12.5px !important; margin-top:3px; }
+  .tp-fit .pms .ax { display:none; } .tp-fit .pmapw .u-ev { flex:none; margin:5px 0 0; font-size:12px; }
+  .tp-fit .pfp { position:relative; } .tp-fit .pfp .peyebrow { flex:none; margin:0 0 2px; font-size:11.5px; }
+  .tp-fit .fprows { flex:1 1 0; min-height:0; gap:0; padding-top:16px; margin-bottom:62px; grid-auto-rows:minmax(0, 1fr); }
+  .tp-fit .fpc { bottom:6px; } .tp-fit .fpc span { background:var(--card); padding:0 4px; }
+  /* one line a strip: its two ends, and what it measures between them */
+  .tp-fit .fpr { display:grid; grid-template-columns:minmax(0, 1fr); align-content:center; }
+  .tp-fit .fpt, .tp-fit .fpp { grid-column:1; grid-row:1; } .tp-fit .fpp { margin:0 0 4px; align-items:end; }
+  .tp-fit .fpt { justify-self:center; align-self:end; z-index:1; margin:0 0 5px; padding:0 8px; background:var(--card); font-size:12.5px !important; white-space:nowrap; }
+  .tp-fit .fpw { font-size:15px !important; line-height:1.2; min-height:0; }
+  .tp-fit .fpb { height:10px; margin-bottom:17px; } .tp-fit .fpb .fpd { width:14px; height:14px; margin-left:-7px; } .tp-fit .fpb .fpi { top:3px; }
+  .tp-fit .fpd span { top:15px; font-size:11.5px !important; }
+  /* what a word means: a note pinned to the foot of the card, which grows over the strips (never past the card) while
+     you read it; for the two lowest strips it moves to the top so it doesn't cover the word you are pointing at */
+  .tp-fit .fpinfo { position:absolute; left:18px; right:18px; bottom:12px; margin:0; min-height:0; padding:8px 12px; background:#2a2a28; box-shadow:0 -10px 30px #0009; pointer-events:none; z-index:3; }
+  .tp-fit .fpinfo p { font-size:13px !important; line-height:1.38; } .tp-fit .fpinfo small { font-size:12px !important; margin-top:2px; } .tp-fit .fpinfo b { font-size:14px; display:inline; margin-right:6px; }
+  .tp-fit .pfp:has(.fpr:nth-last-child(-n+2) .fpw.on) .fpinfo { bottom:auto; top:64px; box-shadow:0 10px 30px #0009; }
+}
+@media (min-width:1700px) and (min-height:720px) { .tp-fit { --tp-top:126px; } }
+/* a short window: the name card loses its small label and the map its key (the dots are labelled on the map itself) */
+@media (min-width:1400px) and (min-height:720px) and (max-height:839px), (min-width:1100px) and (min-height:780px) and (max-height:839px) { .tp-fit .tp-hero.nomap .tp-eyebrow, .tp-fit .pmkey { display:none; }
+  .tp-fit .tp-hero.nomap .tp-name { grid-row:1; } .tp-fit .tp-hero.nomap .tp-lead { grid-row:2; } .tp-fit .tp-hero.nomap .tp-ev { grid-row:1; } .tp-fit .tp-hero.nomap .tp-note { grid-row:2; }
+  .tp-fit .tp-hero.nomap .tp-share { grid-row:1 / span 2; }
+  /* the strips are close together here, so each figure sits beside its dot, not under it */
+  .tp-fit .fpb { margin-bottom:8px; } .tp-fit .fpd span { top:50%; left:calc(100% + 6px); transform:translateY(-50%); padding:0 5px; border-radius:6px; background:var(--card); }
+  .tp-fit .fpd.r span { left:auto; right:calc(100% + 6px); } }
+@media (min-width:1100px) and (max-width:1320px) and (min-height:780px) { .tp-fit .fprows { margin-bottom:82px; } .tp-fit .tp-hero.nomap > div { grid-template-columns:minmax(260px, 40%) minmax(0, 1fr) auto; } }
+@media (min-width:1100px) and (min-height:900px) {
+  .tp-fit .tp-hero.nomap { padding:16px 24px !important; } .tp-fit .pms { font-size:14.5px !important; } .tp-fit .pmaxis, .tp-fit .pmkey { font-size:13px !important; }
+  .tp-fit .fpw { font-size:17px !important; } .tp-fit .fpt { font-size:13.5px !important; } .tp-fit .fpd span { font-size:12.5px !important; top:17px; }
+  .tp-fit .fpb { height:12px; } .tp-fit .fpb .fpd { width:16px; height:16px; margin-left:-8px; } .tp-fit .fpb .fpi { top:4px; }
+  .tp-fit .fpinfo p { font-size:14px !important; } .tp-fit .fprows { margin-bottom:70px; }
 }
 .tp-hmap .tpmap { aspect-ratio:4 / 3 !important; box-shadow:0 18px 50px #0008; } .tp-hmap .tpmap .q { padding:12px 14px !important; }
 .tp-hmap .tpmap .q span { font-size:clamp(11px, 1vw, 15px) !important; } .tp-hmap .tpmap .dot { width:22px !important; }

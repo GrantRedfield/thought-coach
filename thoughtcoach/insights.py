@@ -49,8 +49,9 @@ CALLED_IT_MOVES = 8  # a weakness you named counts if it is hit within this many
 JOIN_MS = 3000  # a clause said this soon after a reaction is part of it ("Oh man, what a shot")
 
 
-def _phrase(text: str) -> tuple[str, str] | None:
-    """(feeling, phrase) for the strongest reaction phrase in text, if any."""
+def _phrase(text: str, me: str | None = None) -> tuple[str, str] | None:
+    """(feeling, phrase) for the strongest reaction phrase in text, if any. `me`: the player's colour ("white"/"black"),
+    so "white is winning" said by Black is read as about the opponent, not as the player feeling good."""
     low = " " + re.sub(r"[^a-z' ]+", " ", text.lower()) + " "
     about_a_move = bool(MOVE_TALK.search(text.lower()))
     for feeling in ("clock", "regret", "shock", "confident", "unsure"):
@@ -60,7 +61,7 @@ def _phrase(text: str) -> tuple[str, str] | None:
                 continue
             if phrase in ("losing", "winning", "lost a pawn", "blunder", "blundered") and feeling in ("shock", "confident"):
                 from .tone import about_them
-                if about_them(low[:at]):  # "he is losing", "he blundered": the opponent's, not yours
+                if about_them(low[:at], me):  # "he is losing", "he blundered": the opponent's, not yours
                     continue
             if set(low[:at].split()[-4:]) & NEGATIONS:  # "I don't think g3 is great": not a feeling
                 continue
@@ -420,7 +421,7 @@ def reactions(g: Game, recording: dict | None, transcript: dict | None, utteranc
     clock_said = False
     clauses = utterances(transcript)
     for k, utt in enumerate(clauses):
-        hit = _phrase(utt["text"])
+        hit = _phrase(utt["text"], "white" if g.me else "black")
         if not hit:
             continue
         feeling, phrase = hit

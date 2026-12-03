@@ -102,7 +102,7 @@ def event(method, path, body=None, key=None, cookies=None, query=None):
             "queryStringParameters": query}
 
 
-RECORDING = {"format": "thoughtcoach-arrows/2", "game_id": "AbCd1234", "events": []}
+RECORDING = {"format": "thoughtcoach-arrows/2", "game_id": "AbCd1234", "events": [{"type": "shape_add"}] * 6}  # enough arrows to be reviewed
 
 
 def test_session_cookie_round_trip_and_tampering(api):
@@ -175,11 +175,11 @@ def test_daily_limit(api, monkeypatch):
     monkeypatch.setattr(api, "MAX_PER_DAY", 1)
     key = "owner-secret-key-0123456789"
     assert api.handler(event("POST", "/api/recordings", RECORDING, key=key), None)["statusCode"] == 202
-    richer = {**RECORDING, "events": [{"type": "shape_add"}]}
+    richer = {**RECORDING, "events": [{"type": "shape_add"}] * 7}
     assert api.handler(event("POST", "/api/recordings", richer, key=key), None)["statusCode"] == 202  # the owner: no limit
     monkeypatch.setattr(api, "OWNER", "someone-else")  # a player who isn't running the site
     mine = api.get_or_create_user("lucidchess", "LucidChess")["key"]
-    richest = {**RECORDING, "events": [{"type": "shape_add"}] * 2}
+    richest = {**RECORDING, "events": [{"type": "shape_add"}] * 8}
     assert api.handler(event("POST", "/api/recordings", richer, key=mine), None)["statusCode"] == 202
     assert api.handler(event("POST", "/api/recordings", richest, key=mine), None)["statusCode"] == 429
 
@@ -859,3 +859,26 @@ def test_the_waiting_page_questions_are_saved_with_the_reflection(api):
     got = json.loads(api.handler(event("GET", "/api/reflections", cookies=c), None)["body"])["items"]["AbCd1234"]
     assert got["guess"] == {"what": ["time"], "note": ""} and got["moment"]["why"] == ["clock"] and got["feelings"] == ["rushed"]
     assert post({"game": "AbCd1234", "moment": {"ply": 97, "why": ["made up"]}, "guess": {"what": []}}) == 400   # nothing real to save
+
+
+def test_a_game_with_too_little_recorded_thinking_is_refused_at_upload(api):
+    """No voice and fewer arrows than the moves a review needs: refused before anything is queued or counted, with what
+    to do instead (lichess's analysis) and what to do next game (arrows and voice)."""
+    key = "owner-secret-key-0123456789"
+    for n in (0, 1, 5):
+        r = api.handler(event("POST", "/api/recordings", {**RECORDING, "events": [{"type": "shape_add"}] * n}, key=key), None)
+        body = json.loads(r["body"])
+        assert r["statusCode"] == 422 and body["declined"], n
+        assert "Stockfish" in body["error"] and "lichess" in body["error"] and "arrow" in body["error"] and "voice" in body["error"]
+    assert "No arrows were drawn" in json.loads(api.handler(event("POST", "/api/recordings", {**RECORDING, "events": []}, key=key), None)["body"])["error"]
+    assert "Only 1 arrow or circle was drawn" in json.loads(api.handler(event("POST", "/api/recordings", {**RECORDING, "events": [{"type": "shape_add"}]}, key=key), None)["body"])["error"]
+    assert api.fake_other.sent == [] and ("data", "recordings/lucidchess/AbCd1234.json") not in api.fake_s3.objects
+    # with voice the review decides, once it has read what was said
+    assert api.handler(event("POST", "/api/recordings", {**RECORDING, "events": [], "audio": ["x"]}, key=key), None)["statusCode"] == 202
+    # and a game sent before keeps its review: a richer recording of it is taken
+    assert api.too_little({**RECORDING, "events": [{"type": "shape_add"}] * 6}) is None
+
+
+def test_the_upload_and_the_review_agree_on_how_much_is_too_little(api):
+    from thoughtcoach import progress, style
+    assert api.MIN_RECORDED == progress.MIN_RECORDED == style.MIN_GAME

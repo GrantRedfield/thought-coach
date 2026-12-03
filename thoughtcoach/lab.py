@@ -610,7 +610,7 @@ def styles(report: dict) -> dict:
         o = m.get("order")
         if not o or m.get("skipped") or o.get("threat_first") is None:
             continue
-        wide, their = o.get("ideas", 0) >= 3, bool(o["threat_first"])
+        wide, their = style.wide(m), bool(o["threat_first"])
         k = style.CORNER_OF[(wide, their)]
         per[m["ply"]] = k
         seq.append(k)
@@ -648,7 +648,7 @@ def styles(report: dict) -> dict:
     hi, lo = clock["high"], clock["low"]
     mins = f"{low / 60:.0f} min" if low >= 120 else f"{low:.0f} s"
     if hi["n"] >= 3 and lo["n"] >= 3:
-        out["lines"].append(f"With more than {mins} on your clock: three or more candidates on {ratio(hi['wide'], hi['n'])}, their idea first on {ratio(hi['their'], hi['n'])}. "
+        out["lines"].append(f"With more than {mins} on your clock: four or more arrows on {ratio(hi['wide'], hi['n'])}, their idea first on {ratio(hi['their'], hi['n'])}. "
                             f"With less: {ratio(lo['wide'], lo['n'])} and {ratio(lo['their'], lo['n'])}.")
     elif hi["n"] + lo["n"]:
         few = "No placed decision" if not lo["n"] else f"Only {lo['n']} placed decision{'s' * (lo['n'] != 1)}"
@@ -688,3 +688,85 @@ def training(ins: dict, report: dict, classes: dict[int, dict]) -> dict:
     plies = [p for p in ins.get("plies") or [] if p in costly] or [p for p in costly if CLASS_MODE.get(classes.get(p, {}).get("key")) == mode]
     plies = sorted(dict.fromkeys(plies), key=lambda p: -costly[p])[:3]
     return {"title": title, "why": why, "mode": mode, "mode_name": MODE_NAME.get(mode), "plies": plies}
+
+
+# ---------------------------------------------------------------- the short form the review leads with
+
+# One sentence per class, true of every decision in it: the page's headline for the decision. The longer answers
+# (what happened, what the recording shows) open on request; nothing here says more than the class itself does.
+HEADLINE = {
+    "found_only": "Only one move held here, and you recorded it and played it.",
+    "found": "You recorded a strong move and played a move that held.",
+    "threat_met": "You recorded their threat, and your move dealt with it.",
+    "threat_handled": "Your move dealt with their threat. The threat itself isn't in the recording.",
+    "limited": "Only one move held and you played it, with little recorded behind it.",
+    "rejected": "You found a strong move but chose a weaker one.",
+    "threat_seen": "You recorded their threat, and the move you played didn't deal with it.",
+    "resource": "A costly move: their strongest reply isn't in your recorded thinking.",
+    "not_recorded": "A costly move: the strong move isn't among your recorded candidates.",
+    "costly": "A costly move, with nothing in the recording that explains it.",
+    "time": "Played in time trouble: not counted against your thinking.",
+    "unknown": "A costly move with nothing recorded, so the review can't read your thinking here.",
+    "routine": "A routine move that held.",
+}
+
+
+def brief(text: str, limit: int = 42) -> tuple[str, str]:
+    """(the part shown by default, the rest): whole sentences up to `limit` words, always at least the first."""
+    import re
+
+    parts = [p for p in re.split(r"(?<=[.!?])\s+(?=[A-Z(])", (text or "").strip()) if p]
+    lead, n = [], 0
+    for p in parts:
+        w = len(p.split())
+        if lead and n + w > limit:
+            break
+        lead.append(p)
+        n += w
+    return " ".join(lead), " ".join(parts[len(lead):])
+
+
+def clock_split(report: dict) -> dict:
+    """Costly moves with time on the clock and with little: {"low_s", "hi": (costly, n, plies), "lo": (costly, n, plies)}.
+    The same line the game's insight draws (LOW_CLOCK of the starting time, never under a minute)."""
+    base = _base_seconds(report["game"].get("time_control"))
+    low = max(60.0, LOW_CLOCK * base) if base else float((report.get("thresholds") or {}).get("time_trouble", 30))
+    hi, lo = [], []
+    for m in report.get("moves", []):
+        if m.get("skipped") or m.get("clock_before") is None:
+            continue
+        (lo if m["clock_before"] < low else hi).append(m)
+    cost = lambda ms: [m["ply"] for m in ms if m.get("mistake")]  # noqa: E731
+    return {"low_s": low, "hi": (len(cost(hi)), len(hi), cost(hi)), "lo": (len(cost(lo)), len(lo), cost(lo))}
+
+
+# ---------------------------------------------------------------- one definition per count, used by every view
+THREAT_STATES = (("rec_met", "Recorded, and your move dealt with it"), ("rec_open", "Recorded, but your move didn't deal with it"),
+                 ("quiet", "Dealt with by your move, not recorded"), ("open", "Not recorded, and not dealt with"))
+CAND_STATES = (("strong_played", "Strong move recorded, strong move played"), ("strong_passed", "Strong move recorded, weaker move played"),
+               ("no_strong", "Candidates recorded, none of them strong"), ("none", "No candidate recorded"))
+
+
+def threat_state(m: dict) -> str | None:
+    """Where one of your moves stands against a real threat: None when there was none. Two separate facts: whether the
+    threat is in the recording (arrows or words), and whether the move you played dealt with it (the engine's
+    reading: it stopped the threat, or it did not cost you)."""
+    q = (m.get("q3") or {}).get("status")
+    if q == "spotted":
+        return "rec_open" if m.get("mistake") else "rec_met"
+    if q == "handled":
+        return "quiet"
+    if q == "not_drawn":
+        return "open" if m.get("mistake") else "quiet"
+    return None
+
+
+def cand_state(m: dict) -> str:
+    """Finding a strong move and choosing one, kept apart. Strong: within the margin of the engine's first choice. A move
+    that is itself one of the strong recorded candidates counts as strong played, even at the edge of the margin."""
+    if not any(d.get("legal") for d in m.get("drawn_candidates") or []):
+        return "none"
+    found = (m.get("q4") or {}).get("found") or []
+    if not found:
+        return "no_strong"
+    return "strong_played" if m.get("move_san") in found or not m.get("mistake") else "strong_passed"

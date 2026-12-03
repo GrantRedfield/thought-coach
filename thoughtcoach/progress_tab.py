@@ -156,7 +156,7 @@ def _depth_beside(per: list[tuple[int, int]]) -> str:
     you, (lo, hi) = k / n, depth.MASTER_RANGE
     where = ("inside the range most strong players sit in" if lo <= you <= hi else
              "past the deep end of strong players' usual range" if you > hi else "short of strong players' usual range")
-    strip = (f"<div class='dstrip' role='img' aria-label='You {you:.0%}; strong players average {depth.CENTRE:.0%}, most between {lo:.0%} and {hi:.0%}'>"
+    strip = (f"<div class='dstrip' role='img' aria-label='You {you:.0%}; strong players average {depth.CENTRE:.0%}, between {lo:.0%} and {hi:.0%}'>"
              f"<i class='band' style='left:{lo:.0%};width:{hi - lo:.0%}'></i><i class='avg' style='left:{depth.CENTRE:.0%}'></i>"
              f"<i class='you' style='left:{min(max(you, 0.02), 0.98):.1%}'></i></div>"
              "<p class='dends'><span>Surface: one move at a time</span><span>Deep: lines taken further</span></p>")
@@ -235,7 +235,7 @@ def _shift(games: list[dict], ids: list[str]) -> list[str]:
     if len(on_map) <= RECENT:
         return []
     out = []
-    words = {"breadth": ("looking wider", "looking narrower", "3+ candidates recorded on"),
+    words = {"breadth": ("looking wider", "looking narrower", "4+ arrows drawn on"),
              "their_first": ("starting with their idea more often", "starting with your own moves more often",
                              "their idea recorded first on")}
     for ax, (up, down, what) in words.items():
@@ -303,7 +303,7 @@ def style_trail(games: list[dict], rows: list[dict] | None = None) -> str:
             f"<p class='pmkey'><span><i class='k latest'></i>latest game</span><span><i class='k'></i>earlier games, oldest faintest</span>"
             f"{usual_key}</p>"
             f"<p class='pms'>{head} {' '.join(_e(s) for s in shift if s)}</p>"
-            f"<p class='pms muted'>Up is their idea first, down is your own moves first. Moving on this map is a change, "
+            f"<p class='pms muted'><span class='ax'>Up is their idea first, down is your own moves first. </span>Moving on this map is a change, "
             f"not an improvement: no corner is better.</p>"
             f"{ui.evidence(n, f'recorded decisions in {len(trail)} games')}</section>")
 
@@ -320,10 +320,10 @@ FINGERPRINT = [
      "Intuitive", "Calculating",
      "You mostly judge a candidate by its first move: the line isn't taken further in your recorded thinking. Fast and natural; the reply that refutes it can go unseen.",
      "You take your candidates further: their reply, then your next move. Players who record more candidates tend to do this more, so it goes with how wide you look."),
-    ("breadth", "How wide you look", "the share of your decisions with 3 or more candidate moves drawn",
+    ("breadth", "How wide you look", "the share of your decisions with 4 or more arrows drawn, your moves and theirs together",
      "Focused", "Explorer",
-     "On most decisions you draw one or two candidate moves and choose. It saves time; the cost can be a better move you never drew.",
-     "You often draw three or more candidate moves before choosing. More options get seen; it costs clock time."),
+     "On most decisions you draw up to three arrows, your moves and theirs, and choose. It saves time; the cost can be a better move you never drew.",
+     "You often draw four or more arrows, your moves and theirs, before choosing. More options get seen; it costs clock time."),
     ("their_first", "What you look at first", "how often you drew your opponent's idea before any move of your own",
      "Your move first", "Their idea first",
      "Your first arrows are usually your own ideas. Their reply gets checked afterwards, or not at all.",
@@ -396,7 +396,7 @@ def fingerprint(games: list[dict]) -> str:
             f"<button type='button' class='fpw' data-k='{key}-hi'>{_e(hi_w)}</button></div>"
             f"<div class='fpb' role='img' aria-label='{_e(title)}: you {mine_pct}%, masters average {c_pct}%'>{band_html}"
             f"<i class='fpi' style='left:{i0:.1f}%;width:{max(1.0, i1 - i0):.1f}%'></i>"
-            f"<i class='fpd' style='left:{x(p['mean']):.1f}%'><span>You {mine_pct}%</span></i></div></div>")
+            f"<i class='fpd{' r' if x(p['mean']) > 80 else ''}' style='left:{x(p['mean']):.1f}%'><span>You {mine_pct}%</span></i></div></div>")
         for side, word, text in (("lo", lo_w, lo_t), ("hi", hi_w, hi_t)):
             you = " · you" if {"Calculator": "Lines", "Judge": "Verdicts"}.get(p.get("label"), p.get("label")) == word else ""  # the talk strip's own words
             info.append(f"<p class='fpx' data-k='{key}-{side}' hidden><b>{_e(word)}{you}</b>{_e(text)} "

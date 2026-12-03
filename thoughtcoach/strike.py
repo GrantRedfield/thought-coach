@@ -11,10 +11,12 @@ Read from the moves actually played (no extra engine work; the win chances come 
   row, or MAX_PLIES. Their threats come from the review (the threat in your next position, if it
   is new); yours take one short search after each of your moves (`threats`, from an engine).
 
-  The first strike is the first forcing sequence that starts from a balanced game (your win
-  chance between BALANCED and 1 - BALANCED before it, and before the move just before it) and
-  matters: the win chance moves at least SWING over it, or someone comes out at least MATERIAL
-  pawns ahead. Even trades are not strikes.
+  The first strike is the first forcing sequence that starts from a level game (your win chance
+  between LEVEL and 1 - LEVEL before the move just before it) and matters: the win chance moves
+  at least SWING over it, measured from before that move. Tactics while the game is not level
+  are passed over (it may come back to level and be struck then). Even trades are not strikes, however
+  much material changes hands; nor is a run of checks that only wins back what the side's own
+  last move gave away; nor is a tactic in a game that had already tilted (75% is not level).
 
   The side that plays its first move struck first. If the move just before it (by the other
   side) lost DOOR or more, that move opened the door: the strike was punishing it. The outcome
@@ -35,13 +37,14 @@ import chess.pgn
 
 from .fmt import pct, whole
 
-EXPLAIN = ("A strike is the first tactic once the game is out of the opening book: a capture, check or real "
-           "threat that starts a run of forcing moves and changes the game, moving the win chance by 15% or more "
-           "or winning 2+ pawns of material. Even trades don't count.")
+EXPLAIN = ("A strike is the first tactic that changed a level game: a capture, check or real threat that starts a "
+           "run of forcing moves and moves the win chance by 15 points or more. Earlier tactics that changed less, "
+           "and even trades, don't count; a game that tilted move by move has no strike.")
 
-BALANCED = 0.20
+BALANCED = 0.20  # outside this the game is decided
+LEVEL = 0.35     # a strike starts from a level game: your win chance 35-65% before it
 SWING = 0.15
-MATERIAL = 2
+RULES = 2        # saved with each strike: reviews found under older rules are looked at again (worker.pages_one)
 DOOR = 0.08
 OUTCOME = 0.10
 MAX_PLIES = 10
@@ -185,8 +188,9 @@ def find(game: chess.pgn.Game, analysis: dict, me: chess.Color, threat: dict | N
         if before is None or ref is None:
             i = end + 1
             continue
-        if not (BALANCED <= ref <= 1 - BALANCED):
-            return _no_strike(wp, boards, moves, me)  # decided before any tactics started
+        if not (LEVEL <= ref <= 1 - LEVEL):
+            i = end + 1  # tactics in a game that wasn't level then: not a strike. It may come back to level later.
+            continue
         striker = boards[i - 1].turn
         after = wp_at(end) if end < n else end_of_game
         if after is None:
@@ -194,14 +198,14 @@ def find(game: chess.pgn.Game, analysis: dict, me: chess.Color, threat: dict | N
         sign = 1 if striker == me else -1
         change = (after - ref) * sign  # from the striker's side
         material = _balance(boards[end], striker) - _balance(boards[i - 1], striker)
-        if points(after, before) >= bar or points(after, ref) >= bar or abs(material) >= MATERIAL:
+        if points(after, ref) >= bar:
             if not (BALANCED <= before <= 1 - BALANCED):
                 # The move just before already decided it (a blunder): this only cashes it in.
                 mine = striker != me
                 door = _label(i - 1, boards[i - 2].san(moves[i - 2]))
                 loss = abs(wp[i - 2] - wp[i - 1]) if (i - 2) in wp else None
                 size = "" if loss is None else f" (your win chance {pct(wp[i - 2])} → {pct(wp[i - 1])})"
-                return {"side": None, "ply": i - 1, "decided_by": door, "decided_side": "you" if mine else "them",
+                return {"side": None, "ply": i - 1, "decided_by": door, "decided_side": "you" if mine else "them", "rules": RULES,
                         "text": f"None: the game was decided by {'your' if mine else 'their'} {door}{size}, "
                                 f"cashed in with {_label(i, boards[i - 1].san(moves[i - 1]))}."}
             door = None
@@ -218,6 +222,7 @@ def find(game: chess.pgn.Game, analysis: dict, me: chess.Color, threat: dict | N
                    "material": material, "game_ended": end >= n,
                    "threat": threat[i][1] if i in threat and not boards[i - 1].is_capture(moves[i - 1]) else None}
             out["earlier"] = earlier
+            out["rules"] = RULES
             out["text"] = describe(out)
             return out
         if earlier is None and points(after, ref) >= round(EARLIER * 100):
@@ -225,7 +230,7 @@ def find(game: chess.pgn.Game, analysis: dict, me: chess.Color, threat: dict | N
             earlier = {"ply": i, "move": _label(i, boards[i - 1].san(moves[i - 1])), "side": "you" if striker == me else "them",
                        "wp_from": round(ref, 3), "wp_to": round(after, 3)}
         i = end + 1
-    return _no_strike(wp, boards, moves, me)
+    return _no_strike(wp, boards, moves, me, earlier)
 
 
 def first_break(game: chess.pgn.Game, analysis: dict, me: chess.Color) -> dict | None:
@@ -289,16 +294,23 @@ def describe_break(br: dict) -> str:
     return f"{head}; {after}{how} {wp}."
 
 
-def _no_strike(wp: dict, boards: list, moves: list, me: chess.Color) -> dict:
-    """No first strike: say when the game left balance without one, if it did."""
+def _no_strike(wp: dict, boards: list, moves: list, me: chess.Color, earlier: dict | None = None) -> dict:
+    """No first strike: say when the game stopped being level without one, if it did."""
+    bar = round(SWING * 100)
+    small = ""
+    if earlier:
+        small = (f" The tactics that started with {'your' if earlier['side'] == 'you' else 'their'} {earlier['move']} "
+                 f"changed less than that ({pct(earlier['wp_from'])} → {pct(earlier['wp_to'])}).")
     for ply in sorted(wp):
-        if ply and not BALANCED <= wp[ply] <= 1 - BALANCED:
+        if ply and not LEVEL <= wp[ply] <= 1 - LEVEL:
             mover = boards[ply - 1].turn
             move = _label(ply, boards[ply - 1].san(moves[ply - 1]))
             whose = "your" if mover == me else "their"
-            return {"side": None, "ply": ply, "text": f"None: the balance broke without tactics, "
-                    f"by quiet moves (after {whose} {move} your win chance was {pct(wp[ply])})."}
-    return {"side": None, "ply": None, "text": "None: the game never broke open into tactics."}
+            return {"side": None, "ply": ply, "rules": RULES,
+                    "text": f"None: no single tactic changed a level game by {bar} points or more. The game first left level "
+                            f"without one (after {whose} {move} your win chance was {pct(wp[ply])}).{small}"}
+    return {"side": None, "ply": None, "rules": RULES,
+            "text": f"None: the game stayed level, and no tactic changed it by {bar} points or more.{small}"}
 
 
 def describe(s: dict) -> str:

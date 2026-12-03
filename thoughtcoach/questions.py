@@ -199,12 +199,15 @@ def threats(games: list[dict]) -> dict:
     seen.sort(key=lambda x: -x["size"])
     missed.sort(key=lambda x: -x["size"])
     total = sum(counts.values())
-    # What counts is whether it was stopped: most threats are answered without a word (a piece is
-    # attacked, you move it). The split still shows how many you named.
-    return {"found": counts["spotted"] + counts["handled"], "total": total, "found_label": "stopped",
-            "meter": [(counts["spotted"], "var(--s1)"), (counts["handled"], "var(--s1-light)"), (counts["not_drawn"], "var(--s2)")],
-            "split": [("Spotted", counts["spotted"], total), ("Stopped by your move", counts["handled"], total),
-                      ("Missed", counts["not_drawn"], total)],
+    # What counts is whether your move dealt with it (lab.threat_state, the same reading as every game page): most
+    # threats are answered without a word. A threat you drew and then didn't deal with is not counted as stopped.
+    from .lab import threat_state
+    st = [threat_state(m) for _, m in _rows(games)]
+    met, quiet = st.count("rec_met"), st.count("quiet")
+    return {"found": met + quiet, "total": total, "found_label": "stopped",
+            "meter": [(met, "var(--s1)"), (quiet, "var(--s1-light)"), (total - met - quiet, "var(--s2)")],
+            "split": [("Recorded", counts["spotted"], total), ("Stopped by your move", met + quiet, total),
+                      ("Not stopped", total - met - quiet, total)],
             "seen_all": seen, "missed_all": missed}
 
 

@@ -20,7 +20,7 @@
     <a class="link" href="/start">Setup</a></nav>
   <h1>Privacy and fair play</h1>
   <p class="lead">Thought Coach is a free, open-source tool that reviews how you think in your own lichess games.
-    This page says what it collects, why, how to delete it, and how it stays fair. Last updated 1 December 2026.</p>
+    This page says what it collects, why, how to delete it, and how it stays fair. Last updated 3 December 2026.</p>
 
   <h2 id="fair-play">Fair play: nothing during the game</h2>
   <ul>
@@ -86,13 +86,15 @@
 
   <h2>How it is used</h2>
   <p>To make your reviews: the game is analysed with the Stockfish chess engine, and the voice is turned into
-    text and tagged by speech models running on our own servers. Two more uses are described below: anonymous
-    <a href="#puzzles">puzzles from players' games</a>, and, for titled players, the pooled
-    <a href="#titled">master benchmarks</a>. Your data is not sold, not used for advertising, not used to train AI models,
-    and not shared with anyone else, except the services that run the site:</p>
+    text and tagged by speech models running on our own servers. Three more uses are described below: anonymous
+    <a href="#puzzles">puzzles from players' games</a>, pooled <a href="#research">research on how players think</a>,
+    and, for titled players, the pooled <a href="#titled">master benchmarks</a>. From 3 December 2026 Thought Coach may also <a href="#who">read your reviews</a>, unless you switch that off. Your data is not sold, not used for advertising, not used by Thought Coach to train AI models,
+    and not shared with anyone else, except the services that run and maintain the site:</p>
   <ul>
     <li><b>lichess.org</b>: for signing in, and to check that a game is over and that you played in it (public game data).</li>
     <li><b>Amazon Web Services</b> (United States): hosting, storage, and the servers that run the engine and the speech-to-text models.</li>
+    <li><b>Anthropic</b> (United States): the AI assistant (Claude) used to build, check and study Thought Coach. When it
+      reads reviews, as described under <a href="#who">Who can see your reviews</a>, that text is sent to Anthropic to be processed.</li>
     <li><b>Google</b>, only if you install from the Chrome Web Store: the store handles the install, as for any extension.</li>
   </ul>
 
@@ -116,20 +118,46 @@
     <li><b>Which games:</b> any game you review, unless you switch this off on the <a href="/start">setup page</a>.</li>
     <li><b>How anonymous:</b> we never attach your name, but a lichess game is public, so someone could look up an exact
       position in public game databases and find the game it came from. If that matters to you, switch it off.</li>
-    <li><b>Pooled research:</b> the same switch covers research on how players think (for example the thinking styles):
-      your arrows and words may be counted, with other players', into pooled figures such as "how often players look at
-      the opponent's idea first". Only the pooled figures are kept or shown, never yours alone. Switched off, your games
-      are left out the next time those figures are rebuilt.</li>
+    <li><b>Pooled research:</b> the same switch covers <a href="#research">research on how players think</a>, described next.</li>
     <li><b>Your choice:</b> switch it off on the <a href="/start">setup page</a> at any time. Your positions then leave the
       puzzles the next time the set is rebuilt, as they do if you delete your data.</li>
   </ul>
   <p>Puzzles from the games of named masters (such as the current set) are shown only with that player's permission.</p>
 
-  <h2>Who can see your reviews</h2>
-  <p>Your reviews are <b>private</b>: your games page, every review and story, and the live status of a review are shown only
+  <h2 id="research">Research on how players think</h2>
+  <p>Thought Coach studies how chess players think across many games: for example how often players look at the
+    opponent's idea first, how many candidates they compare at different ratings, and how players talk through a
+    position (which words and kinds of phrases come up, and where).</p>
+  <ul>
+    <li><b>What is used:</b> from your reviewed games, your arrows and circles, your timing, and the text transcript of
+      what you said, together with the engine's analysis of the game. It is counted and compared by our own programs, and may be read by Thought Coach (see <a href="#who">Who can see your reviews</a>), on
+      our own servers.</li>
+    <li><b>What is never used:</b> your voice audio (it is deleted once transcribed), your own notes about a game,
+      your training and your puzzle attempts.</li>
+    <li><b>What is published:</b> only combined figures and patterns across many players. No figure is published for a
+      group of fewer than 10 players. You are never named, and no game, transcript or sentence of yours is shown. A word
+      or short phrase is shown only if at least 10 different players used it, so it can't be traced to one person.</li>
+    <li><b>What it is not:</b> it is not sold, not used by Thought Coach to train AI models, and not shared with anyone outside
+      Thought Coach other than the services listed under "How it is used".</li>
+    <li><b>Your choice:</b> it is on by default, under the same switch as puzzles ("Let my games be used for puzzles
+      and pooled research") on the <a href="/start">setup page</a>. Switched off, your games are left out the next time
+      the figures are rebuilt, as they are if you delete your data.</li>
+  </ul>
+
+  <h2 id="who">Who can see your reviews</h2>
+  <p>Your reviews are <b>not shown to other players</b>: your games page, every review and story, and the live status of a review are shown only
     to you when you're signed in. The server checks who is asking before it sends a page; knowing or guessing your
     username or a game's address isn't enough.</p>
   <ul>
+    <li><b>Thought Coach itself (from 3 December 2026).</b> The person who runs Thought Coach, and AI assistants working
+      for him, may read your recordings, reviews and transcripts: to check that reviews are right, to fix problems, and
+      to study how players think. What an assistant reads is processed by its provider (Anthropic, listed above).
+      <b>Never read this way:</b> your own notes about a game, your reset routine, your training and your puzzle attempts,
+      which stay shown only to you; and your voice audio, which is deleted once transcribed. Nothing read this way is
+      published as yours: the rules for puzzles and research above still apply.
+      <b>Your choice:</b> it is on by default, under the sharing switch on the <a href="/start">setup page</a> ("Let my games
+      be used for puzzles and pooled research"). Switched off, your reviews are not opened by a person or an assistant.
+      This applies to reviews already stored as well as new ones.</li>
     <li><b>Share links.</b> From your games page or a review, <b>Share</b> makes a link to one game or to all your reviews.
       Anyone with that link can open what it covers. You can revoke a link at any time, and it stops working straight away,
       even for people who already opened it.</li>

@@ -32,80 +32,60 @@
    "key": "q3",
    "label": "Real threats left unstopped",
    "rate": 5,
-   "low": 2,
-   "high": 11,
    "players": 7
   },
   {
    "key": "q3_quiet",
    "label": "Quiet threats named early",
    "rate": 13,
-   "low": 6,
-   "high": 16,
    "players": 7
   },
   {
    "key": "q1",
    "label": "Weaknesses pointed at",
    "rate": 59,
-   "low": 29,
-   "high": 82,
    "players": 7
   },
   {
    "key": "candidates",
    "label": "Best move among their candidates",
    "rate": 59,
-   "low": 50,
-   "high": 65,
    "players": 7
   },
   {
    "key": "q2",
    "label": "Least active piece brought into play",
    "rate": 29,
-   "low": 19,
-   "high": 42,
    "players": 7
   },
   {
    "key": "trust",
    "label": "Good moves recorded, then dropped",
    "rate": 4,
-   "low": 2,
-   "high": 7,
    "players": 7
   },
   {
    "key": "sharp",
    "label": "Critical positions that went wrong",
    "rate": 14,
-   "low": 8,
-   "high": 24,
    "players": 6
   },
   {
    "key": "time",
    "label": "Moves in time trouble",
    "rate": 6,
-   "low": 0,
-   "high": 16,
    "players": 7
   },
   {
    "key": "input",
    "label": "Moves with an arrow or words",
    "rate": 72,
-   "low": 46,
-   "high": 87,
    "players": 7
   },
   {
    "key": "acc",
    "label": "Accuracy (lichess formula)",
    "rate": 91,
-   "low": 88,
-   "high": 93,
    "players": 6
   }
  ],
@@ -114,5 +94,5 @@
  "threats_pct": 5,
  "critical_costly_pct": 14,
  "all_costly_pct": 6,
- "version": "2026-11-30-42577d9"
+ "version": "2026-11-30-c2af2ef"
 }

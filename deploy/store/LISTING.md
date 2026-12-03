@@ -35,7 +35,7 @@ How to start: sign in with lichess at thoughtcoach.org/start, install the extens
 
 Fair play: strictly post-game. During a game the extension only records what you do; it shows nothing on the page, gives no evaluations, moves or hints, and never touches your moves. A game is reviewed only after lichess says it is over, and only if you played in it.
 
-Privacy: your reviews are private unless you share one. Signing in only tells us your lichess username. Voice audio is deleted once it has been transcribed. No ads and no third-party tracking or analytics; the site keeps simple counts of its own (pages opened, and for signed-in accounts which kinds of page are used, which you can switch off). You can delete your data at any time. Details: thoughtcoach.org/privacy
+Privacy: your reviews are not shown to other players unless you share one. Thought Coach may read them to check and study reviews, which you can switch off. Signing in only tells us your lichess username. Voice audio is deleted once it has been transcribed. No ads and no third-party tracking or analytics; the site keeps simple counts of its own (pages opened, and for signed-in accounts which kinds of page are used, which you can switch off). You can delete your data at any time. Details: thoughtcoach.org/privacy
 
 Currently free and open source. Works with lichess.org in Chrome, Edge and Brave on a computer.
 

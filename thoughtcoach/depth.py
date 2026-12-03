@@ -27,9 +27,9 @@ import chess
 CAP = 160  # lines kept while reading one decision (the newest), so a long think stays quick to read
 DEEP = 3   # a line this long or longer is "deep"
 # Follow-through among strong players (candidates taken further / candidates, pooled over a player's decisions, the way
-# counts() does it), each player counted once: their average, and where the middle five of seven sit.
-CENTRE = 0.50
-MASTER_RANGE = (0.39, 0.61)
+# counts() does it), each player counted once: their average, and the lowest and highest of the six (recounted 3 December 2026).
+CENTRE = 0.52
+MASTER_RANGE = (0.39, 0.64)
 
 
 def lines_of(shapes: list[dict], fen: str) -> tuple[dict[str, list[str]], int]:

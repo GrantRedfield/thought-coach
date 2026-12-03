@@ -38,7 +38,7 @@ def test_an_even_trade_is_not_a_strike():
     g = game('[Result "1/2-1/2"]\n\n1. e4 d5 2. exd5 Qxd5 3. Nc3 Qa5 1/2-1/2')
     analysis = {"moves": [rec(1, 0.5, 0.5), rec(3, 0.5, 0.5), rec(5, 0.5, 0.52)]}
     s = find(g, analysis, chess.WHITE)
-    assert s["side"] is None and "never broke open" in s["text"]
+    assert s["side"] is None and "stayed level" in s["text"]
 
 
 def test_the_first_break_and_the_trades_after_it():
@@ -78,3 +78,40 @@ def test_the_bar_is_applied_to_the_percentages_shown_and_earlier_tactics_get_a_w
     assert "Tactics had started earlier" not in plain
     told = strike.describe(dict(base, earlier={"ply": 36, "move": "18... Nxe4", "side": "them", "wp_from": 0.62, "wp_to": 0.52}))
     assert told.startswith(plain) and "with their 18... Nxe4 (62% → 52%)" in told
+
+
+FRIED = ('[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 d5 5. exd5 Nxd5 6. Nxf7 Kxf7 7. Qf3+ Ke6 8. Nc3 Nb4 *')
+
+
+def test_material_changing_hands_is_not_a_strike_when_the_game_stays_level():
+    """A knight for two pawns with the win chance unmoved: an uneven trade, not a strike."""
+    analysis = {"moves": [rec(9, 0.5, 0.5), rec(11, 0.5, 0.5), rec(13, 0.5, 0.5), rec(15, 0.5, 0.5)]}
+    s = find(game(FRIED), analysis, chess.WHITE)
+    assert s["side"] is None and "stayed level" in s["text"] and s["rules"] == 2
+
+
+def test_winning_back_what_your_own_move_gave_away_is_not_their_strike():
+    """Your quiet move dips (60% -> 45%), their checks follow, and you end where you began: nobody struck."""
+    g = game('[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. d3 Bb4+ 4. c3 Bxc3+ 5. bxc3 Nf6 6. Be2 d6 *')
+    analysis = {"moves": [rec(5, 0.60, 0.45), rec(7, 0.45, 0.45), rec(9, 0.45, 0.62), rec(11, 0.62, 0.62)]}
+    s = find(g, analysis, chess.WHITE)
+    assert s["side"] is None, s["text"]
+
+
+def test_tactics_in_a_game_that_is_not_level_are_not_the_first_strike():
+    analysis = {"moves": [rec(9, 0.70, 0.70), rec(11, 0.70, 0.70), rec(13, 0.70, 0.90), rec(15, 0.90, 0.90)]}
+    s = find(game(FRIED), analysis, chess.WHITE)
+    assert s["side"] is None and "first left level" in s["text"] and "70%" in s["text"]
+    # the same tactics from a level game are a strike
+    level = {"moves": [rec(9, 0.50, 0.50), rec(11, 0.50, 0.50), rec(13, 0.50, 0.90), rec(15, 0.90, 0.90)]}
+    s = find(game(FRIED), level, chess.WHITE)
+    assert s["side"] == "you" and s["outcome"] == "worked" and s["rules"] == 2
+
+
+def test_a_saved_strike_from_older_rules_is_found_again_once():
+    from thoughtcoach import worker
+    analysis = {"game": {"my_color": "white"}, "moves": [rec(9, 0.5, 0.5), rec(11, 0.5, 0.5), rec(13, 0.5, 0.5), rec(15, 0.5, 0.5)]}
+    report = {"strike": {"side": "you", "ply": 9, "text": "You struck first with 5. exd5; it came out even: your win chance 50% → 50%."}}
+    assert worker.restrike(report, analysis, game(FRIED), None) is True
+    assert report["strike"]["side"] is None and report["strike"]["rules"] == 2
+    assert worker.restrike(report, analysis, game(FRIED), None) is False  # already under today's rules: left alone

@@ -29,6 +29,25 @@ class Told(ValueError):
     other error is the program's, and the player is told only that something went wrong."""
 
 
+class Declined(Told):
+    """A game that isn't reviewed because too little thinking was recorded in it. Not a failure of the review: the
+    player is told why, and what to do next game."""
+
+
+# Moves with an arrow or words behind them before a game is reviewed at all. The same number as style.MIN_GAME: below
+# it a game is never compared with the player's usual thinking, so a review could only repeat what an engine says.
+MIN_RECORDED = 6
+ELSEWHERE = ("For this game, lichess's own computer analysis (Stockfish) will tell you as much as Thought Coach could. "
+             "Next game, draw an arrow for each move you consider, yours and theirs, and {voice} say your thinking out loud.")
+
+
+def too_little(n: int, voice_on: bool) -> str:
+    """What the player is told when a game has too few moves with recorded thinking (n of them) to be reviewed."""
+    had = ("None of your moves had" if not n else f"Only {n} of your moves had") + " an arrow or words behind " + ("it" if n == 1 else "them")
+    return (f"{had}, and a thinking review needs at least {MIN_RECORDED}. "
+            + ELSEWHERE.format(voice="keep voice on and" if voice_on else "turn voice on and"))
+
+
 def report(stage: str, **data) -> None:
     if HOOK is not None:
         try:

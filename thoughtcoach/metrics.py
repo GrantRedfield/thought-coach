@@ -38,7 +38,7 @@ DEFINITIONS = [
     ("Opening, middlegame, late game", f"To move {OPENING_END}, moves {OPENING_END + 1} to {MIDDLE_END}, and after move "
                                        f"{MIDDLE_END}: the same boundaries on every page."),
     ("Recording coverage", "The share of your moves with at least one arrow or spoken sentence."),
-    ("Thinking style", "Each decision is placed by what you recorded: three or more ideas or fewer, their idea first or "
+    ("Thinking style", "Each decision is placed by what you recorded: four or more arrows (your moves and theirs) or fewer, their idea first or "
                        "yours. Never by how the move turned out. Decisions with under "
                        f"{TIME_TROUBLE} seconds on the clock are left out."),
     ("Expected result", "The score your and your opponent's ratings predicted (the Elo curve), shown next to what you scored."),

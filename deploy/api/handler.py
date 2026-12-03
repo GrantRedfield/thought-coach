@@ -570,6 +570,24 @@ def richness(recording: dict) -> int:
     return shapes + 1000 * len(recording.get("audio") or [])
 
 
+MIN_RECORDED = 6  # moves with an arrow or words behind them before a game is reviewed (thoughtcoach/progress.py)
+
+
+def too_little(recording: dict) -> str | None:
+    """Why this recording can't be reviewed, when that is already certain at upload: no voice, and fewer arrows and
+    circles than the moves a review needs. (With voice, the review decides once it has read what was said.)"""
+    if recording.get("audio"):
+        return None
+    n = sum(1 for e in recording.get("events") or [] if e.get("type") == "shape_add")
+    if n >= MIN_RECORDED:
+        return None
+    drew = "No arrows were drawn" if not n else f"Only {n} arrow{'' if n == 1 else 's'} or circle{'' if n == 1 else 's'} {'was' if n == 1 else 'were'} drawn"
+    return (f"{drew} and no voice was recorded, and a thinking review needs at least {MIN_RECORDED} moves with an arrow or words "
+            "behind them. For this game, lichess's own computer analysis (Stockfish) will tell you as much as Thought Coach "
+            "could. Next game, draw an arrow for each move you consider, yours and theirs, and turn voice on and say your "
+            "thinking out loud.")
+
+
 def game_on_lichess(gid: str) -> dict | None:
     """{"over": bool, "players": {white id, black id}} from lichess's public export; None if unreachable."""
     req = urllib.request.Request(f"{LICHESS}/game/export/{gid}?moves=false&tags=true",
@@ -1039,6 +1057,16 @@ def accept(raw: str, user: str, expected: str | None, checked: bool) -> dict:
     if old is not None and richness(rec) < richness(old):
         return reply(202, {**(status(user, gid) or {"game_id": gid, "state": "done"}), **urls,
                            "kept": "earlier recording"})
+    thin = too_little(rec) if old is None else None  # a game sent before keeps its review
+    if thin:  # nothing is queued or counted against the day's limit; the extension keeps the recording two weeks
+        try:  # how often, for the admin page (a count, not who)
+            k = f"events/{time.strftime('%Y-%m-%d', time.gmtime())}.json"
+            c = _get_json(DATA, k) or {}
+            c["too_little"] = c.get("too_little", 0) + 1
+            _put_json(DATA, k, c)
+        except Exception:  # noqa: BLE001
+            pass
+        return reply(422, {"error": thin, "declined": True})
     if user != OWNER and not _count_today(user):  # the person running the site has no daily limit
         try:  # how often the limit is reached, for the admin page (a count, not who)
             k = f"events/{time.strftime('%Y-%m-%d', time.gmtime())}.json"
@@ -2178,7 +2206,7 @@ def admin(event: dict) -> dict:
     dead_n = sum(count(DEAD))
     up = running(GROUP) + running(BURST)
     slow = [g for g in live if not g.get("rereview") and g.get("queued_at") and now_t - g["queued_at"] > 600 and now_t - g["_t"] <= 3600]
-    failed_day = [g for g in games if g.get("state") == "error" and now_t - g["_t"] < 86400]
+    failed_day = [g for g in games if g.get("state") == "error" and not g.get("declined") and now_t - g["_t"] < 86400]
     never = [u for u in users if u.get("id") not in per and u.get("created") and now_t - u["created"] > 86400]
     no_review = [u for u in users if per.get(u.get("id"), {}).get("games") and not per[u.get("id")]["done"]]
     alerts = []
@@ -2221,7 +2249,7 @@ def admin(event: dict) -> dict:
     why = {}
     for g in games:
         if g.get("state") == "error" and now_t - g["_t"] < 30 * 86400:
-            k = (g.get("error") or "unknown").split(":")[0][:60]
+            k = "not reviewed: too little thinking recorded" if g.get("declined") else (g.get("error") or "unknown").split(":")[0][:60]
             w = why.setdefault(k, {"n": 0, "who": set(), "last": 0, "eg": (g.get("error") or "")[:160]})
             w["n"] += 1
             w["who"].add(g["user"])
@@ -2452,7 +2480,7 @@ def problems(now: float | None = None) -> dict:
             waited.append(now - st["queued_at"])
         elif st.get("state") == "running" and not st.get("rereview") and now - t > 1200:
             quiet.append(now - t)
-        elif st.get("state") == "error" and now - t < 3 * 3600:
+        elif st.get("state") == "error" and not st.get("declined") and now - t < 3 * 3600:
             failed.append((st.get("error") or "unknown").split(":")[0][:60])
     if waited:
         out["waiting"] = f"{len(waited)} game(s) have waited more than 10 minutes for a review to start (longest: {int(max(waited) // 60)} min)."
@@ -2569,7 +2597,7 @@ def handler(event: dict, context) -> dict:
             if not s:
                 return reply(404, {"error": "unknown game"})
             if not may_view(event, m.group(1), m.group(2))[0]:  # the extension only needs to know when it's done
-                s = {k: s[k] for k in ("game_id", "state", "error", "story", "dashboard", "updated") if k in s}
+                s = {k: s[k] for k in ("game_id", "state", "error", "declined", "story", "dashboard", "updated") if k in s}
             elif s.get("state") in ("queued", "running"):
                 try:
                     s["plan"] = review_plan(s, eta_model())  # expected seconds per step, for the waiting page's countdown

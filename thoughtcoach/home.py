@@ -360,7 +360,7 @@ def cards(rows: list[dict], statuses: dict[str, dict]) -> str:
             out.append(f"<a class='gcard' href='{_e(game_url(gid))}'><p class='gtop'><span class='res'>✓</span>"
                        f"<b>{_e(gid)}</b></p><p class='wait'>Reviewed: open the dashboard</p></a>")
             continue
-        label = {"queued": "Waiting to be reviewed…", "running": "Being reviewed right now…"}.get(st["state"], "Review failed")
+        label = {"queued": "Waiting to be reviewed…", "running": "Being reviewed right now…"}.get(st["state"], "Not reviewed" if st.get("declined") else "Review failed")
         err = f"<small>{_e(st.get('error') or '')}</small>" if st["state"] == "error" else ""
         out.append(f"<div class='gcard pending {st['state']}'><p class='gtop'><span class='res'>…</span>"
                    f"<a href='https://lichess.org/{_e(gid)}'>{_e(gid)}</a></p><p class='wait'>{label}</p>{err}</div>")

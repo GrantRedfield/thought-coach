@@ -8,7 +8,7 @@ def _game(gid, q4=(5, 10), q1=(1, 2), shown=(10, 10), through=0, threats=4, wide
     threats with `through` left unstopped, and `decisions` recorded decisions (`wide` with 3+ ideas, `their` with
     their idea first)."""
     moves = [{"q3": {"status": "not_drawn" if i < through else "handled", "threat_san": "Bxf7"}} for i in range(threats)]
-    moves += [{"order": {"ideas": 3 if i < wide else 1, "threat_first": i < their}} for i in range(decisions)]
+    moves += [{"order": {"ideas": 4 if i < wide else 1, "threat_first": i < their}} for i in range(decisions)]
     summary = {"q1_found": q1[0], "q1_weaknesses": q1[1], "q2_found": 0, "q2_positions": 0,
                "q4_best_considered": q4[0], "q4_positions": q4[1], "moves_with_thoughts": shown[0], "moves_reviewed": shown[1]}
     return {"id": gid, "analysis": {}, "report": {"game": {"id": gid, "time_control": "600+0"}, "summary": summary,

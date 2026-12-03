@@ -19,7 +19,7 @@ from pathlib import Path
 import chess
 import chess.pgn
 
-from .align import align
+from .align import align, recorded_moves
 from .align import render as render_windows
 from .analyse import Rules, analyse_pgn_game, game_id, live_move, opponent_clocks, player_color
 from .arrows import load_recordings
@@ -31,6 +31,7 @@ from .strike import find as find_strike, first_break, threats as strike_threats
 from .arrows import summarise as summarise_arrows
 from .engine import WP_MODELS, Engine, EngineSettings, find_stockfish
 from .gaps import Thresholds, build, engine_evaluator
+from . import style
 from .gaps import render as render_gaps
 from .progress import report as report_progress
 from .report import render
@@ -83,7 +84,7 @@ def pgn_finished(path: Path) -> bool:
     return game is not None and game.headers.get("Result", "*") != "*"
 
 
-from .progress import Told  # noqa: E402
+from .progress import MIN_RECORDED, Declined, Told, too_little  # noqa: E402
 
 
 def fetch_pgn(game_id: str, folder: Path) -> Path:
@@ -301,7 +302,8 @@ def early_findings(thinking: dict, analysis: dict) -> dict:
         if not cands or not m:
             continue
         out["decisions"] += 1
-        out["wide"] += len(cands) >= 3
+        theirs = {(s.get("from"), s.get("to")) for s in shapes if s.get("kind") == "opponent_idea" and s.get("to") and s.get("legal")}
+        out["wide"] += len(cands) + len(theirs) >= style.WIDE  # the same rule as the style map: arrows for both sides
         if m.get("best_move_san") in cands:
             out["drew_best"] += 1
             loss = m.get("wp_loss") or 0
@@ -317,7 +319,7 @@ def live_stats(report: dict) -> dict:
     return {"decisions": len(thought),
             "best_found": sum(1 for m in thought if m.get("best_move_san") in ((m.get("q4") or {}).get("found") or [])),
             "their_first": sum(1 for m in thought if (m.get("order") or {}).get("threat_first")),
-            "wide": sum(1 for m in thought if (m.get("order") or {}).get("ideas", 0) >= 3),
+            "wide": sum(1 for m in thought if style.wide(m)),
             "accurate": sum(1 for m in ms if (m.get("wp_loss") or 0) < 0.02), "moves": len(ms)}
 
 
@@ -344,6 +346,15 @@ def cmd_review(args: argparse.Namespace) -> int:
                             arrows=sum(1 for e in events if e.get("type") == "shape_add"),
                             pickups=sum(1 for e in events if e.get("type") == "pick_up"),
                             audio_chunks=len(recording.get("audio") or []))
+            # Too little recorded thinking to review (progress.MIN_RECORDED): said before the engine runs when there is
+            # no voice to wait for. A game reviewed before stays reviewed.
+            has_voice = bool(recording.get("audio")) or (out_dir / f"{gid}.transcript.json").exists()
+            voice_on = has_voice and recording.get("voice") != "off"
+            may_decline = not (out_dir / f"{gid}.gaps.json").exists()
+            if may_decline and not has_voice:
+                n_rec = recorded_moves(align(game, recording, me, None))
+                if n_rec < MIN_RECORDED:
+                    raise Declined(too_little(n_rec, voice_on))
 
             # 1. Engine analysis, reused if it exists with the same settings.
             analysis_path = out_dir / f"{gid}.json"
@@ -389,6 +400,9 @@ def cmd_review(args: argparse.Namespace) -> int:
             # 3. Thinking windows (arrows + voice).
             report_progress("thinking")
             thinking = align(game, recording, me, spoken)
+            n_rec = recorded_moves(thinking)
+            if may_decline and n_rec < MIN_RECORDED:  # the voice has been read now: still too little
+                raise Declined(too_little(n_rec, voice_on))
             report_progress("thinking", moves_with_thoughts=sum(1 for w in thinking["windows"] if w.get("shapes")))
             write(out_dir / f"{gid}.thinking.json", json.dumps(thinking, indent=2))
             write(out_dir / f"{gid}.thinking.txt", render_windows(thinking, dict(game.headers)))

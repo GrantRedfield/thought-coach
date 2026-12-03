@@ -53,7 +53,7 @@
   <header class="rhead"><div><h1>How strong players think: data and methods</h1>
   <p class="lead">Thought Coach compares your thinking habits with strong players' on the same measures. This page says
     where those benchmarks come from, how they are measured, what they show, and where they fall short. Last updated
-    <span data-stat="updated_text">30 November 2026</span> (dataset version <span data-stat="version">2026-11-30-42577d9</span>). The figures on every page come from
+    <span data-stat="updated_text">30 November 2026</span> (dataset version <span data-stat="version">2026-11-30-c2af2ef</span>). The figures on every page come from
     <a href="/research/stats.json">one published file</a>.</p></div>
 
   <div class="stats">
@@ -93,8 +93,14 @@
     <li><b>Titled Thought Coach players:</b> players with a lichess title who use Thought Coach are added to the
       benchmarks automatically, each as one more player, unless they switch it off (see <a href="/privacy#titled">privacy</a>).
       None are included yet.</li>
-    <li><b>Sources:</b> publicly posted videos. The videos, transcripts and quotes are not published here. The exceptions, the
-      <a href="/sample/">sample review</a> and the example card on the home page, are shared with that player's permission.</li>
+    <li id="sources"><b>Sources:</b> publicly posted videos. We downloaded them and processed them on our own computer to read
+      the board, the arrows and the speech. Apart from the <a href="/sample/">sample review</a>, the example card on the
+      home page and the <a href="/puzzles/">puzzles</a>, which are shared with that player's permission, we did not ask
+      for or receive the players' permission, and none of them has endorsed or taken part in Thought Coach. Only pooled
+      numbers are shown: no names, games, clips or quotes.</li>
+    <li id="creators"><b>If these are your videos:</b> if you are one of these players, or hold rights in such videos, you can ask
+      what we hold, have it corrected, limit how it is used or have it removed. Write through the
+      <a href="/feedback/">feedback page</a> and we will do it. Not hearing from you is not treated as agreement.</li>
   </ul></section>
   <section class="rsec"><h2 id="method">2. How thinking is measured</h2>
   <h3>What counts as "in your thinking"</h3>
@@ -123,8 +129,9 @@
   <h3>Breadth, depth and tempo</h3>
   <p>Three things are counted about how a decision was searched, each from the recording alone:</p>
   <ul>
-    <li><b>Breadth:</b> how many different candidate moves of your own you drew or said before moving. A decision is
-      "wide" with three or more.</li>
+    <li><b>Breadth:</b> how many different legal moves you drew as arrows before moving, your own candidates and your
+      opponent's moves together. A decision is "wide" with four or more. Until 3 December 2026 only your own candidates
+      were counted (three or more); the count was widened because it is the steadier habit (see the findings below).</li>
     <li><b>Depth:</b> how far a candidate is taken. Every recorded idea is played on a board in the order it was recorded,
       and a follow-up extends a line only if it is a <b>legal move</b> in the position the line has reached: their reply to
       your move, or the same piece carrying on once they have had a move. So "my move, their move, my move", drawn back and
@@ -177,11 +184,11 @@
     <li>Every rate on your home page shows its likely range, so a small sample looks uncertain.</li>
   </ul></section>
   <section class="rsec"><h2 id="bench">3. The benchmarks</h2>
-  <p>Each rate is computed for each player across their games, then averaged across players. The range is the lowest
-    and highest player.</p>
+  <p>Each rate is computed for each player across their games, then averaged across players. With so few players,
+    no single player's figure is shown, not even as a lowest or highest.</p>
   <div class="tw"><table>
-    <tr><th>Measure</th><th class="n">Masters</th><th class="n">Range</th></tr>
-    <!--stat:measures--><tr><td>Real threats left unstopped</td><td class="n">5%</td><td class="n">2–11%</td></tr><tr><td>Quiet threats named early</td><td class="n">13%</td><td class="n">6–16%</td></tr><tr><td>Weaknesses pointed at</td><td class="n">59%</td><td class="n">29–82%</td></tr><tr><td>Best move among their candidates</td><td class="n">59%</td><td class="n">50–65%</td></tr><tr><td>Least active piece brought into play</td><td class="n">29%</td><td class="n">19–42%</td></tr><tr><td>Good moves recorded, then dropped</td><td class="n">4%</td><td class="n">2–7%</td></tr><tr><td>Critical positions that went wrong</td><td class="n">14%</td><td class="n">8–24%</td></tr><tr><td>Moves in time trouble</td><td class="n">6%</td><td class="n">0–16%</td></tr><tr><td>Moves with an arrow or words</td><td class="n">72%</td><td class="n">46–87%</td></tr><tr><td>Accuracy (lichess formula)</td><td class="n">91%</td><td class="n">88–93%</td></tr><!--/stat:measures-->
+    <tr><th>Measure</th><th class="n">Masters</th></tr>
+    <!--stat:measures--><tr><td>Real threats left unstopped</td><td class="n">5%</td></tr><tr><td>Quiet threats named early</td><td class="n">13%</td></tr><tr><td>Weaknesses pointed at</td><td class="n">59%</td></tr><tr><td>Best move among their candidates</td><td class="n">59%</td></tr><tr><td>Least active piece brought into play</td><td class="n">29%</td></tr><tr><td>Good moves recorded, then dropped</td><td class="n">4%</td></tr><tr><td>Critical positions that went wrong</td><td class="n">14%</td></tr><tr><td>Moves in time trouble</td><td class="n">6%</td></tr><tr><td>Moves with an arrow or words</td><td class="n">72%</td></tr><tr><td>Accuracy (lichess formula)</td><td class="n">91%</td></tr><!--/stat:measures-->
   </table></div></section>
   <section class="rsec"><h2 id="find">4. Findings</h2>
   <p>Descriptive findings from this dataset. They describe these <span data-stat="players_word">seven</span> players in these games; they are not established
@@ -204,14 +211,25 @@
 
   <h3>The masters' middle is not the middle of the scale <small class="lvl">descriptive</small></h3>
   <p>On both questions that pick a thinking style, the strong players' average sits off-centre. They look at the
-    opponent's side first more often than not: on <b>55%</b> of the decisions where both were recorded, the opponent's
-    idea was drawn before any move of their own (most of them between 48% and 67%). And they usually keep the list
-    short: three or more candidate moves were recorded on only <b>28%</b> of decisions (most between 12% and 44%).</p>
+    opponent's side first more often than not: on <b>52%</b> of the decisions where both were recorded, the opponent's
+    idea was drawn before any move of their own (between 48% and 58% across players). And they usually keep the
+    board light: four or more arrows, their own moves and the opponent's together, were drawn on only <b>38%</b> of
+    decisions (between 25% and 48% across players).</p>
   <p>The style map is centred on those averages, not on 50%. So "your move first" means the opponent's idea comes first
     less often than it does for these players, not less than half the time; and "many moves" means more often than
-    their 28%, not on most moves. A player who checks the opponent's idea first on exactly half of their decisions sits
-    slightly on the "your move first" side of the map. This describes these seven players' recorded habits; it is not
-    evidence that looking at the opponent's idea first causes better moves.</p>
+    their 38%, not on most moves. A player who checks the opponent's idea first on exactly half of their decisions sits
+    slightly on the "your move first" side of the map. This describes these players' recorded habits; it is not
+    evidence that looking at the opponent's idea first causes better moves. Both figures were recomputed on 3 December 2026,
+    when the breadth count changed, for the six players with arrows recorded in enough rapid and classical games,
+    each player counted once.</p>
+  <h3>Why breadth counts both sides' moves <small class="lvl">preliminary</small></h3>
+  <p>Until 3 December 2026 a decision was "wide" with three or more of the player's own candidates. Seven ways of
+    drawing that line were compared on 3,919 decisions by six strong players, by asking how well one random half of a
+    player's games predicts the other. The old count was the least steady (0.74). Counting every legal arrow, the
+    player's moves and the opponent's together, with four or more as "wide", gave 0.83, and how many of the opponent's
+    moves a player draws was the steadiest single habit of all (0.84). So the styles now use that count. With six
+    players these differences are suggestive, not established. Under every version the styles explained about 1% of
+    which moves went wrong: no way of drawing the line makes a style predict mistakes.</p>
   <p>Nor is the masters' box a target for everyone else. A strong player can record a short list or decide quickly
     because recognised patterns do much of the checking: that is the standard account of chess expertise, and it is an
     interpretation here, since this dataset has no weaker players to compare with. For a player still building those
@@ -232,11 +250,14 @@
     <tr><td>Average line length per candidate</td><td class="n">0.96</td><td class="n">0.86</td><td class="n">0.96</td><td>Stable, not separate</td></tr>
     <tr><td>One line taken deep while the others stop</td><td class="n">0.69</td><td class="n">0.37</td><td class="n">−0.27</td><td>Separate, not stable</td></tr>
   </table></div>
+  <p>The "with breadth" column was computed with the earlier breadth count (three or more own candidates). With the
+    current count, recomputed for six players, follow-through correlates 0.97 with breadth and lines of three moves or
+    more 0.98, so the result is the same. The stability columns do not depend on the breadth count.</p>
   <p>None passed. Depth is as steady a habit as anything we measure, but players who record more candidates also take them
     further, even when breadth is held fixed inside each decision. Both follow how much a player records. So depth is shown
     beside a player's style as a tendency of its own (from "Intuitive" to "Calculating"), and is kept out of both the
     style map and the style's name, where it would repeat what breadth already says. Strong players take
-    <b>50%</b> of their candidates a move further on average; most sit between 39% and 61%.</p>
+    <b>52%</b> of their candidates a move further on average, between 39% and 64% across the six players recounted on 3 December 2026.</p>
   <p>Two more things the data showed:</p>
   <ul>
     <li><b>Depth follows the position.</b> Every player went much deeper on a long think than on a quick move: a line of
@@ -250,7 +271,7 @@
   <p>Everything a player records points either at a specific move (their own, or the opponent's) or at something
     strategic: a square, a piece's route, a badly placed piece. The strategic share is as steady as breadth (split-half
     0.95; 0.84 with ten games a side) and, unlike depth, it does not follow breadth: across the seven players it
-    correlates &minus;0.24 with breadth, +0.04 with whose idea comes first and &minus;0.18 with lines-versus-verdicts in speech, and
+    correlates &minus;0.24 with breadth (under the earlier count of own candidates; not yet re-run with the current one), +0.04 with whose idea comes first and &minus;0.18 with lines-versus-verdicts in speech, and
     about the same game to game inside each player.</p>
   <p>Two cautions. Speech names squares far more than arrows do (52% of the masters' spoken ideas are strategic, 34% of
     their arrows), so the two are counted apart and each compared with the masters' figure for the same medium;
@@ -263,9 +284,9 @@
     to show), and two restate breadth.</p>
 
   <h3>Tempo is steady too <small class="lvl">preliminary</small></h3>
-  <p>Strong players made between 24% and 44% of their recorded decisions in under ten seconds (34% on average). It is a
+  <p>Strong players made between 22% and 42% of their recorded decisions in under ten seconds (34% on average; six players, recounted 3 December 2026). It is a
     stable habit: one half of a player's games predicts the other at 0.90, and 0.73 with ten games a side. It runs
-    against breadth across players (−0.70): those who decide fast record fewer candidates. It is shown as a strip of its
+    against breadth across players (−0.70 with the earlier count of own candidates; −0.92 with the current count, on six players): those who decide fast draw less. It is shown as a strip of its
     own, in plain speed words. A fast move is not read as intuition: the recording shows how long a decision took, not
     where it came from.</p>
 

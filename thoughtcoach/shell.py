@@ -1,7 +1,7 @@
 """The signed-in app's frame: a sidebar on wide screens, a bottom bar on phones, and the shared look of its pages.
 
-Five destinations, each answering one question: Home (what next?), Progress (am I deciding better?), Thinking Profile
-(how do I think, and when does it work?), Games (what happened?), Training (what do I practice?). Everything else
+Five destinations, each answering one question: Home (what next?), Thinking Profile (how do I think, and when
+does it work?), Progress (am I deciding better?), Games (what happened?), Training (what do I practice?). Everything else
 (master moments, discoveries, learning, research, the account) is secondary and stays out of their way.
 """
 
@@ -29,7 +29,7 @@ ICON = {
     "more": _I("<circle cx='5' cy='12' r='1.6' fill='currentColor'/><circle cx='12' cy='12' r='1.6' fill='currentColor'/><circle cx='19' cy='12' r='1.6' fill='currentColor'/>"),
     "side": _I("<rect x='3' y='4' width='18' height='16' rx='2'/><path d='M9 4v16'/>"),
 }
-PRIMARY = [("home", "Home", "Home"), ("form", "Progress", "Progress"), ("profile", "Thinking Profile", "Profile"),
+PRIMARY = [("home", "Home", "Home"), ("profile", "Thinking Profile", "Profile"), ("form", "Progress", "Progress"),
            ("games", "Games", "Games"), ("training", "Training", "Training")]
 
 

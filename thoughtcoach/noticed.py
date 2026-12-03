@@ -35,7 +35,7 @@ from __future__ import annotations
 import html
 import statistics
 
-from . import bayes, ui
+from . import bayes, style, ui
 
 NOTICE = 0.90  # a difference is a finding from this chance on (the focus check says "improving" from 80%)
 SPEECH = False  # the two findings that read meaning from what you said: shown only once the word lists are checked
@@ -460,14 +460,15 @@ def best_game(games: list[dict], rows: list[dict]) -> str:
     def shape(gs):
         ms = [m for _, m, _ in _moves(gs)]
         with_order = [m["order"] for m in ms if m.get("order")]
+        n_wide = sum(style.wide(m) for m in ms if m.get("order"))
         tf = [o for o in with_order if o.get("threat_first") is not None]
         return {"shown": (sum(_recorded(m) for m in ms), len(ms)),
-                "wide": (sum((o.get("ideas") or 0) >= 3 for o in with_order), len(with_order)),
+                "wide": (n_wide, len(with_order)),
                 "their": (sum(bool(o["threat_first"]) for o in tf), len(tf))}
 
     one, usual = shape([by_id[top["id"]]]), shape([g for g in games if g["id"] != top["id"]])
     lines = []
-    for key, label in (("shown", "Moves with an arrow or words"), ("wide", "Decisions with 3+ recorded ideas"),
+    for key, label in (("shown", "Moves with an arrow or words"), ("wide", "Decisions with 4+ arrows drawn"),
                        ("their", "Decisions with their idea recorded first")):
         (k, n), (ku, nu) = one[key], usual[key]
         if n >= 6 and nu >= ui.MIN_LIMITED:

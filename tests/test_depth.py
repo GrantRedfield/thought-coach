@@ -121,7 +121,8 @@ def test_early_findings_come_from_arrows_alone():
     from thoughtcoach.__main__ import early_findings
     arrow = lambda kind, san=None: {"kind": kind, "source": "arrow", "move_san": san}  # noqa: E731
     thinking = {"windows": [
-        {"ply": 1, "move_number": 1, "move_san": "e4", "shapes": [arrow("candidate", "e4"), arrow("candidate", "d4"), arrow("candidate", "c4"), arrow("opponent_idea")]},
+        {"ply": 1, "move_number": 1, "move_san": "e4", "shapes": [arrow("candidate", "e4"), arrow("candidate", "d4"), arrow("candidate", "c4"),
+                                                                     {**arrow("opponent_idea"), "from": "e7", "to": "e5", "legal": True}]},  # 3 of mine + 1 of theirs = wide
         {"ply": 3, "move_number": 2, "move_san": "Nf3", "shapes": [arrow("candidate", "Nc3"), {"kind": "candidate", "source": "voice", "move_san": "Nf3"}]},
         {"ply": 5, "move_number": 3, "move_san": "Bc4", "shapes": []}]}
     analysis = {"moves": [{"ply": 1, "move_san": "e4", "best_move_san": "e4", "wp_loss": 0.0}, {"ply": 3, "move_san": "Nf3", "best_move_san": "Nc3", "wp_loss": 0.09},

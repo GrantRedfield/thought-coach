@@ -54,6 +54,8 @@ def _status(s3, site: str, user: str, gid: str, state: str, **extra) -> None:
             "updated": time.time(), **extra}
     if state != "error":
         body.pop("error", None)  # a review that runs (again) is no longer the earlier failure
+    if not extra.get("declined"):
+        body.pop("declined", None)
     if state == "done":
         body.update(dashboard=f"/u/{user}/games/{gid}", story=f"/u/{user}/games/{gid}/story")
     s3.put_object(Bucket=site, Key=f"status/{user}/{gid}.json", Body=json.dumps(body).encode(),
@@ -223,6 +225,9 @@ def review_one(s3, data: str, site: str, user: str, gid: str, reanalyse: bool = 
     progress.HOOK = live.update
     try:
         cmd_review(args)
+    except progress.Declined:
+        _strip_audio(s3, data, user, gid, path)  # not reviewed: the voice isn't kept either
+        raise
     finally:
         progress.HOOK = None
     _publish(s3, data, site, user, gid, out, games)
@@ -272,6 +277,26 @@ def _pgn(s3, data: str, user: str, gid: str, games: Path) -> Path:
     return path
 
 
+def restrike(report: dict, analysis: dict, game, engine, wp_model: str = "lichess") -> bool:
+    """Find the first strike again when the saved one was found under older rules (strike.RULES): the one thing a page
+    rebuild measures again, because the old rules called things strikes that weren't (an even trade, a check in a game
+    already won). True if the report was changed."""
+    import chess
+
+    from . import strike
+
+    if (report.get("strike") or {}).get("rules") == strike.RULES:
+        return False
+    me = chess.WHITE if (analysis.get("game") or {}).get("my_color") == "white" else chess.BLACK
+    new = strike.find(game, analysis, me, strike.threats(engine, game, analysis, me, wp_model))
+    new["rules"] = strike.RULES
+    brk = strike.first_break(game, analysis, me)
+    if brk and not (new.get("side") and brk["ply"] <= new["ply"] <= brk["end"]):
+        new["break"] = brk  # as in a fresh review: a break that runs straight into the strike adds nothing
+    report["strike"] = new
+    return True
+
+
 def pages_one(s3, data: str, site: str, user: str) -> int:
     """Rebuild every page of one player from their saved reviews: each game's review and story, then their home page.
     For releases that change how things are shown. Nothing is measured again: the engine analysis, the recorded thinking
@@ -305,13 +330,16 @@ def pages_one(s3, data: str, site: str, user: str) -> int:
                 if not report or not analysis:
                     continue
                 game = read_pgn(_pgn(s3, data, user, gid, games))
+                stamp = gp.stat().st_mtime   # the home page sorts by when a game was reviewed: rebuilding isn't reviewing
+                if restrike(report, analysis, game, engine, args.wp_model):  # a first strike found under older rules
+                    write(gp, json.dumps(report, indent=2))
+                    s3.upload_file(str(gp), data, f"data/{user}/{gid}.gaps.json")
 
                 def line_for(fen: str, uci: str) -> str:
                     board = chess.Board(fen)
                     info = engine.analyse(board, root_moves=[chess.Move.from_uci(uci)])[0]
                     return board.variation_san(info.get("pv", [])[:4])
 
-                stamp = gp.stat().st_mtime   # the home page sorts by when a game was reviewed: rebuilding isn't reviewing
                 write(out / f"{gid}.html", render_dashboard(report, analysis, thinking, args.critical, line_for, game=game,
                                                              earlier=earlier_games(out, games, gid)))
                 write(out / f"{gid}.story.html", write_story(report, analysis, thinking, game, out, games))
@@ -492,7 +520,7 @@ def plain_error(err: Exception) -> str:
     from .progress import Told
 
     if isinstance(err, Told) and str(err):
-        return str(err)[:300]
+        return str(err)[:500]
     name = type(err).__name__
     known = {"MemoryError": "the review ran out of memory on this game", "TimeoutError": "a step of the review took too long",
              "KeyError": "the recording is missing something the review needs", "JSONDecodeError": "the recording couldn't be read"}
@@ -583,9 +611,14 @@ def run() -> int:
         try:
             review_one(s3, data, site, user, gid, reanalyse=bool(job.get("calibrate")))  # calibrate: time the engine again
         except Exception as err:  # report on the game; the job is not retried forever
-            traceback.print_exc()
+            from .progress import Declined
+            declined = isinstance(err, Declined)  # too little recorded thinking: the player is told, nothing failed
+            if declined:
+                print(f"{gid}: not reviewed ({err})", file=sys.stderr)
+            else:
+                traceback.print_exc()
             if USER.match(user):
-                _status(s3, site, user, gid, "error", error=plain_error(err))
+                _status(s3, site, user, gid, "error", error=plain_error(err), **({"declined": True} if declined else {}))
         beat.stop()
         sqs.delete_message(QueueUrl=source, ReceiptHandle=msg["ReceiptHandle"])
         last_job = time.time()

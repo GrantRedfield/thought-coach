@@ -197,6 +197,12 @@ def resolve_voice(event: dict, me: chess.Color, drawn_board: chess.Board, decisi
     return result or {**out, "kind": "other"}
 
 
+def recorded_moves(thinking: dict) -> int:
+    """How many of the player's moves have an arrow, a circle or a spoken idea behind them. A piece picked up and put
+    back, or the pointer resting on a square, is not counted: it shows a hand moved, not what was being considered."""
+    return sum(1 for w in thinking["windows"] if any(s.get("source", "arrow") in ("arrow", "voice") for s in w.get("shapes") or []))
+
+
 def align(game: chess.pgn.Game, recording: dict, me: chess.Color, voice: list[dict] | None = None) -> dict:
     """One thinking window per move of mine, with the shapes drawn (and things said) for it.
 

@@ -118,6 +118,17 @@ async function poll() {
     try {
       const s = await (await fetch(`${server}${h.status_url || `/api/games/${h.game_id}`}`)).json();
       if (s.state === h.state) continue;
+      if (s.state === 'error' && s.declined) {
+        // too little recorded thinking to review (the server says so, once it has read the voice)
+        await note(h.game_id, { state: 'rejected', error: s.error || 'too little thinking was recorded to review this game', dashboard: h.live || null });
+        chrome.notifications.create(`done:${h.game_id}`, {
+          type: 'basic',
+          iconUrl: 'icon128.png',
+          title: "Thought Coach: this game wasn't reviewed",
+          message: 'Too little thinking was recorded. Use lichess analysis for this one. Next game, draw an arrow for each move you consider and say your thinking out loud.',
+        });
+        continue;
+      }
       const entry = await note(h.game_id, { state: s.state, error: s.error || null,
         dashboard: s.story ? server + s.story : s.dashboard ? server + s.dashboard : null });
       // not when you're already looking at it: the live page (or the story) is the frontmost tab

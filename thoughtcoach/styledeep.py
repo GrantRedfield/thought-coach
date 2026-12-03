@@ -53,8 +53,8 @@ def decisions(games: list[dict]) -> list[dict]:
                 clock = m.get("clock_before")
                 out.append({
                     "game": g["id"], "ply": m["ply"], "label": f"{m['move_number']}{'.' if m['ply'] % 2 else '...'} {m['move_san']}",
-                    "corner": style.CORNER_OF[(o["ideas"] >= 3, bool(o["threat_first"]))],
-                    "wide": o["ideas"] >= 3, "their": bool(o["threat_first"]), "costly": bool(m.get("mistake")),
+                    "corner": style.CORNER_OF[(style.wide(m), bool(o["threat_first"]))],
+                    "wide": style.wide(m), "their": bool(o["threat_first"]), "costly": bool(m.get("mistake")),
                     "loss": float(m.get("wp_loss") or 0), "wp": m.get("wp_before"), "move": m["move_number"],
                     "pressed": clock is not None and clock < tt,
                     "viable": sum(w >= max(cands) - margin for w in cands) if cands else None,
