@@ -5,6 +5,7 @@ only ask lichess who you are, then give the token back):
     GET  /api/login                       -> lichess sign-in page
     GET  /api/callback                    <- lichess; sets the session cookie, -> /start
     GET  /api/me                          who is signed in, with their upload key (same-site only)
+    GET  /api/home                        -> the signed-in player's own page (the front page sends them here)
     GET  /api/logout
     POST /api/account/delete              delete everything stored for the signed-in player
 Uploads (header X-Thought-Coach-Key = your upload key, which the extension gets from /start):
@@ -521,6 +522,15 @@ def set_benchmark(event: dict) -> dict:
     user["benchmark"] = on
     _put_json(DATA, f"users/{uid}.json", user)
     return reply(200, {"benchmark": is_master(user)}, cors=False)
+
+
+def home(event: dict) -> dict:
+    """Where the front page sends a visitor who carries a session: their own page. A session that no longer holds is
+    cleared, so the front page shows instead of sending them here again."""
+    uid = signed_in(event)
+    if uid and _get_json(DATA, f"users/{uid}.json"):
+        return redirect(f"/u/{uid}/")
+    return redirect("/", [_cookie("tc_session", "", "/", 0)])
 
 
 def logout(event: dict) -> dict:
@@ -2528,6 +2538,8 @@ def handler(event: dict, context) -> dict:
             return admin(event)
         if path == "/api/me":
             return me(event)
+        if path == "/api/home":
+            return home(event)
         if path == "/api/logout":
             return logout(event)
         if path == "/api/sharing":

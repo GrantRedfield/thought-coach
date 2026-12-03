@@ -144,6 +144,17 @@ def test_callback_creates_player_and_me_returns_key(api, monkeypatch):
     assert json.loads(api.handler(event("GET", "/api/me"), None)["body"]) == {"signed_in": False}
 
 
+def test_front_page_sends_a_signed_in_player_to_their_own_page(api):
+    api.get_or_create_user("someplayer", "SomePlayer", None)
+    mine = [f"tc_session={api.make_session('someplayer')}"]
+    r = api.handler(event("GET", "/api/home", cookies=mine), None)
+    assert r["statusCode"] == 302 and r["headers"]["Location"] == "/u/someplayer/" and not r.get("cookies")
+    # a session that no longer holds (forged, expired, account gone) is cleared, so the front page can't send them back
+    for stale in (["tc_session=lucidchess.9999999999.bad"], [f"tc_session={api.make_session('gone')}"], []):
+        r = api.handler(event("GET", "/api/home", cookies=stale), None)
+        assert r["headers"]["Location"] == "/" and r["cookies"][0].startswith("tc_session=;") and "Max-Age=0" in r["cookies"][0]
+
+
 def test_upload_needs_a_key_and_queues_for_that_player(api):
     assert api.handler(event("POST", "/api/recordings", RECORDING), None)["statusCode"] == 401
     r = api.handler(event("POST", "/api/recordings", RECORDING, key="owner-secret-key-0123456789"), None)

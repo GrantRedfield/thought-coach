@@ -53,6 +53,15 @@ BURST_TYPES = ["c7i.xlarge", "c6i.xlarge", "c6a.xlarge", "m7i.xlarge", "m6i.xlar
 # /games/<id> and /games/<id>/story are folders in the site bucket: serve their index.html.
 REWRITE = """function handler(event) {
   var r = event.request;
+  // Signed in and arriving at the front page from outside the site: on to your own page before anything is drawn
+  // (the API checks the session and sends you there; a link to "home" from inside the site still shows the front page).
+  if (r.uri === '/' && r.cookies && r.cookies.tc_session && r.cookies.tc_session.value) {
+    var ref = r.headers.referer ? r.headers.referer.value : '', host = r.headers.host ? r.headers.host.value : '';
+    if (ref.indexOf('https://' + host + '/') !== 0) {
+      return { statusCode: 302, statusDescription: 'Found',
+               headers: { location: { value: '/api/home' }, 'cache-control': { value: 'no-store' } } };
+    }
+  }
   if (r.uri.endsWith('/')) { r.uri += 'index.html'; }
   else if (r.uri.indexOf('.') === -1) { r.uri += '/index.html'; }
   return r;
