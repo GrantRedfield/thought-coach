@@ -608,10 +608,10 @@ CSS = """
 /* the two centre lines are the axes: solid, with an arrowhead at each end of the horizontal one (the vertical one ends in its two labels) */
 .pmap .pml.h::before, .pmap .pml.h::after { content:""; position:absolute; top:-5.75px; border:5px solid transparent; }
 .pmap .pml.h::before { left:3px; border-right-color:#ffffffd0; border-left-width:0; } .pmap .pml.h::after { right:3px; border-left-color:#ffffffd0; border-right-width:0; }
-.pmap .pmband { position:absolute; border-radius:10px; border:1.5px solid #ffffffb0; background:#3a3a40b8; display:grid; place-items:center; }
+.pmap .pmband { position:absolute; border-radius:10px; border:2px solid #ffd43b; background:#3a3a40b8; display:grid; place-items:center; }
 .pmap .pmband span, .pmap .pmu::after, .pmap .pmd::after { font-style:normal; } .pmap .pmband span { font-size:11px; font-weight:800; color:#fff; text-transform:uppercase; letter-spacing:.09em; white-space:nowrap; line-height:1; }
 .pmap .pmveil { position:absolute; z-index:4; border-radius:10px; background:#3a3a4066; display:grid; place-items:center; pointer-events:none; }
-.pmap .pmveil span { font-style:normal; font-size:11px; font-weight:800; color:#fff; text-transform:uppercase; letter-spacing:.09em; white-space:nowrap; line-height:1; text-shadow:0 1px 3px #000c; }
+.pmap .pmveil span { font-style:normal; font-size:12px; font-weight:900; color:#141413; background:#ffd43b; padding:3px 10px; border-radius:999px; text-transform:uppercase; letter-spacing:.09em; white-space:nowrap; line-height:1.15; box-shadow:0 0 0 2px #141413, 0 3px 10px #000a; }
 .pmap svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:2; }
 .pmap line { stroke:#fff; stroke-width:2.5; vector-effect:non-scaling-stroke; stroke-linecap:round; }
 .pmap .pmd { position:absolute; z-index:3; width:13px; height:13px; border-radius:50%; background:#fff; box-shadow:0 0 0 3px #141413; transform:translate(-50%, -50%); transition:transform .12s; }
