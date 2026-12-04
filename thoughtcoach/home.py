@@ -476,7 +476,8 @@ def focus_state(e: dict) -> tuple[str, str, str]:
         return "", "no change yet", "No real difference yet: it could go either way."
     if p > 1 - bayes.LIKELY:
         return "slip", "slipping", "Slightly the wrong way so far, but that could still be luck."
-    return "down", "not yet", f"Going the wrong way: about {10 - n} in 10 that it really got worse."
+    return "down", "not yet", ("Going the wrong way: almost certainly a real drop, not luck." if n <= 0 else
+                               f"Going the wrong way: about {10 - n} in 10 that it really got worse.")
 
 
 def _focus_card(e: dict, lead: str = "") -> str:

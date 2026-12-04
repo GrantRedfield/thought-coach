@@ -1,3 +1,5 @@
+import chess
+
 from thoughtcoach import story
 
 FEN = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
@@ -29,7 +31,8 @@ def test_story_keeps_the_standout_moments_and_picks_a_focus():
     page = story.render(s)
     # intro (with the result), the turning point offered as an exercise first, the turning point, the focus
     assert page.count("class='slide'") == 4 and s["tries"] == [5]  # move 3 is ply 5
-    assert "/puzzles/#game/" in page and "Skip to the explanation" in page
+    assert "Take 30 seconds and come up with two moves for" in page and "class='skip'>Continue<" in page
+    assert "Skip to the explanation" not in page  # the exercise card has no way out of the story
     assert "Your focus for the next game" in page and "https://lichess.org/game0001" in page
 
 
@@ -166,7 +169,7 @@ def test_a_card_titled_only_by_its_move_gets_a_coaching_headline():
     b = {"title": "14... Nc7", "body": "Your win chance went from 40% to 8%."}
     head, body = story._headline(b, {"all": ["threat", "rejected"], "rejected": ["Bd7"], "threat": "Bd4", "played": "Nc7"})
     assert head == "You found the idea, then played something else"
-    assert body.startswith("Bd7 was in your recorded thinking, and you played Nc7.")
+    assert body.startswith("Bd7, a strong move, was in your recorded thinking, and you played Nc7.")
     assert story._headline({"title": "Feeling good", "body": "x"}, {"all": ["threat"]}) == ("Feeling good", "x")
     h, _ = story._headline(b, {"all": ["unknown"], "played": "Nc7"})
     assert h == "A costly move, with nothing recorded"
@@ -218,3 +221,23 @@ def test_moments_after_a_lost_game_was_already_lost_are_left_out():
     assert story.live_beats(c, beats[1:2]) == beats[1:2]                 # nothing else to tell: the story keeps what it has
     c.report["game"]["result"] = "0-1"                                   # a win is never treated this way
     assert story.lost_from(c) is None and story.live_beats(c, beats) == beats
+
+
+def test_a_strong_move_the_player_found_is_green_and_the_engines_other_choice_is_not():
+    """Ng4 and Qg7 were equally good; he drew Ng4 and played Be6. The card must not paint only Qg7 as the answer."""
+    fen = "2b1r1k1/2p1q3/1p1p2P1/r3n2Q/p3P3/2P5/P1B3PN/3R1RK1 b - - 0 34"
+    cands = [{"move_san": s, "legal": True, "played": s == "Be6"} for s in ("Ng4", "Nf3+", "Be6")]
+
+    def turning(q4):
+        m = {**move(34, "Be6", 0.24, fen=fen, best_move_san="Qg7", drawn_candidates=cands, q4=q4), "ply": 68}
+        r = report([m], {"wrongly_rejected": {"wp_lost": 0.24}})
+        r["game"]["my_color"] = "black"
+        beat = next(b for b in story.build(r, {"moves": []}, None, None)["beats"] if b["kind"] == "turning")
+        return {(chess.square_name(a), chess.square_name(b)): col for a, b, col in beat["arrows"]}, story._key(beat)
+
+    arrows, key = turning({"wrongly_rejected": ["Ng4"]})
+    assert arrows[("e5", "g4")] == story.GREEN_DRAWN and arrows[("e7", "g7")] == story.SLATE
+    assert arrows[("c8", "e6")] == story.DARK_BLUE and arrows[("e5", "f3")] == story.BLUE
+    assert "strong move you found" in key and "engine&#x27;s first choice" in key and "engine&#x27;s best" not in key
+    arrows, key = turning({})  # nothing strong among his own moves: the engine's best is the green one, as before
+    assert arrows[("e7", "g7")] == story.GREEN and arrows[("e5", "g4")] == story.BLUE and "engine&#x27;s best" in key

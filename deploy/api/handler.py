@@ -93,14 +93,41 @@ def redirect(to: str, cookies: list[str] | None = None) -> dict:
 # ---------------------------------------------------------------- storage helpers
 
 
+# Files already fetched for the request being answered (see `warm`): the admin page reads a few hundred small files,
+# and one after another that took most of its time.
+_WARM: dict[tuple[str, str], dict | None] = {}
+
+
 def _get_json(bucket: str, key: str) -> dict | None:
+    if (bucket, key) in _WARM:
+        return _WARM[(bucket, key)]
     try:
         return json.loads(s3.get_object(Bucket=bucket, Key=key)["Body"].read())
     except s3.exceptions.NoSuchKey:
         return None
 
 
+def warm(wanted: list[tuple[str, str]]) -> None:
+    """Fetch these (bucket, key) files together, so the reads that follow are answered from memory. A file that
+    can't be fetched is simply read the ordinary way later. The caller empties _WARM when its request is done."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(bk: tuple[str, str]):
+        try:
+            return bk, _get_json(*bk), True
+        except Exception:  # noqa: BLE001
+            return bk, None, False
+
+    todo = [bk for bk in dict.fromkeys(wanted) if bk not in _WARM]
+    if todo:
+        with ThreadPoolExecutor(max_workers=32) as pool:
+            for bk, value, ok in pool.map(one, todo):
+                if ok:
+                    _WARM[bk] = value
+
+
 def _put_json(bucket: str, key: str, body: dict, **extra) -> None:
+    _WARM.pop((bucket, key), None)
     s3.put_object(Bucket=bucket, Key=key, Body=json.dumps(body).encode(), ContentType="application/json", **extra)
 
 
@@ -555,7 +582,7 @@ def delete_account(event: dict) -> dict:
         s3.delete_object(Bucket=DATA, Key=f"keys/{_key_hash(user['key'])}.json")
     for key in (f"users/{uid}.json", f"usage/{uid}.json", f"puzzles/players/{uid}.json"):
         s3.delete_object(Bucket=DATA, Key=key)
-    for prefix in (f"recordings/{uid}/", f"data/{uid}/", f"incoming/{uid}/", f"shares/{uid}/", f"puzzles/voice/{uid}/", f"activity/{uid}/"):
+    for prefix in (f"recordings/{uid}/", f"data/{uid}/", f"incoming/{uid}/", f"shares/{uid}/", f"puzzles/voice/{uid}/", f"activity/{uid}/", f"access/{uid}/"):
         _delete_prefix(DATA, prefix)
     for prefix in (f"u/{uid}/", f"status/{uid}/"):
         _delete_prefix(SITE, prefix)
@@ -1136,9 +1163,57 @@ def _page_game(kind: str, rest: str) -> str | None:
 PRIVATE_STATUS = 401
 
 
+def operator_view(event: dict, uid: str) -> bool | None:
+    """The person who runs Thought Coach opening another player's pages (privacy page, "Who can see your reviews").
+    True: allowed, that player's sharing switch is on. False: it is the owner asking, and the switch is off.
+    None: not the owner, or their own pages. The same rule as thoughtcoach.consent.readable. The owner only: admins
+    they name see the admin page, never a player's reviews."""
+    if not OWNER or uid == OWNER or signed_in(event) != OWNER:
+        return None
+    user = _get_json(DATA, f"users/{uid}.json")
+    return bool(user) and user.get("puzzles", True) is not False
+
+
+# What the owner's browser gets on top of a player's page: a bar saying whose page this is, and a guard so the page
+# asks for nothing personal. The player's notes, reset routine and training live behind these addresses and are never
+# read this way; without the guard the page would fill in the owner's own, or save the owner's notes to it.
+VIEWING = """<script>(() => { const f = window.fetch;
+  window.fetch = (u, o) => /^\\/api\\/(reflections?|routine|training|view|share|sharing|puzzle-sharing|usage)(\\/|$|\\?)/.test(String((u && u.url) || u))
+    ? Promise.resolve(new Response('{"error":"not shown to the admin"}', { status: 401, headers: { 'Content-Type': 'application/json' } })) : f(u, o);
+  addEventListener('DOMContentLoaded', () => { const b = document.createElement('div');
+    b.style.cssText = 'position:fixed;z-index:9999;left:50%;bottom:10px;transform:translateX(-50%);max-width:calc(100vw - 24px);padding:8px 16px;border-radius:999px;'
+      + 'background:#7048e8;color:#fff;font:600 13.5px system-ui,sans-serif;box-shadow:0 6px 20px #000a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+    const full = 'Admin view: __NAME__\\'s page as they see it, without their notes and training &middot; <a href="/api/admin#players" style="color:#fff">Back to admin</a>';
+    b.innerHTML = full; b.style.cursor = 'pointer';
+    // after a moment it shrinks to a small label so it covers nothing on a phone; a tap opens it again
+    const small = () => { b.textContent = 'Admin view'; b.dataset.small = '1'; b.style.opacity = '.85'; b.style.fontSize = '12px'; b.style.padding = '5px 12px'; };
+    b.addEventListener('click', e => { if (e.target.tagName === 'A') return;
+      if (b.dataset.small) { b.innerHTML = full; delete b.dataset.small; b.style.opacity = '1'; b.style.fontSize = ''; b.style.padding = '8px 16px'; setTimeout(small, 6000); } else small(); });
+    setTimeout(small, 4000);
+    document.body.appendChild(b); }); })();</script>"""
+SWITCHED_OFF = """<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Not open to the admin · Thought Coach</title>
+<link rel="stylesheet" href="/site.css"></head><body><main class="narrow"><h1>This player's pages aren't open to you</h1>
+<p class="lead">They switched off "Let my games be used for puzzles and pooled research", which is also the switch for
+Thought Coach reading their reviews. Nothing of theirs was opened.</p>
+<p><a class="btn primary" href="/api/admin#players">Back to admin</a></p></main></body></html>"""
+
+
+def log_look(uid: str, path: str) -> None:
+    """Each page of another player's the owner opens, kept with that player's data (and deleted with their account)."""
+    try:
+        day = time.strftime("%Y-%m-%d", time.gmtime())
+        key = f"access/{uid}/{day}.json"
+        log = _get_json(DATA, key) or {"looks": []}
+        log["looks"] = (log["looks"] + [{"at": time.time(), "by": OWNER, "page": path[:120]}])[-500:]
+        _put_json(DATA, key, log)
+    except Exception:  # noqa: BLE001 - the log must never break a page
+        pass
+
+
 def may_view(event: dict, uid: str, gid: str | None) -> tuple[bool, str | None]:
     """(allowed, share token that came in the address and should be remembered in a cookie)."""
-    if signed_in(event) == uid or visibility(uid) == "public":
+    if signed_in(event) == uid or visibility(uid) == "public" or operator_view(event, uid):
         return True, None
     q = event.get("queryStringParameters") or {}
     for token, from_query in ((q.get("s"), True), (cookies(event).get(f"tc_s_{uid}"), False)):
@@ -1168,11 +1243,12 @@ def serve_page(event: dict, path: str) -> dict:
         return reply(400, {"error": "bad path"})
     gid = _page_game(kind, rest)
     ok, remember = may_view(event, uid, gid)
+    viewing = operator_view(event, uid)  # the owner on another player's page
     if not ok:
         if kind == "status":
             return reply(PRIVATE_STATUS, {"error": "private"}, cors=False)
         return {"statusCode": PRIVATE_STATUS, "headers": {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store",
-                                               "X-Robots-Tag": "noindex"}, "body": PRIVATE}
+                                               "X-Robots-Tag": "noindex"}, "body": SWITCHED_OFF if viewing is False else PRIVATE}
     key = f"{kind}/{uid}{rest}"
     if key.endswith("/"):
         key += "index.html"
@@ -1184,7 +1260,16 @@ def serve_page(event: dict, path: str) -> dict:
         return {"statusCode": 404, "headers": {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store"},
                 "body": "<!doctype html><p>No such page. <a href='/'>Thought Coach</a></p>"}
     ext = "." + key.rsplit(".", 1)[-1]
-    out = {"statusCode": 200, "body": obj["Body"].read().decode("utf-8", errors="replace"),
+    body = obj["Body"].read().decode("utf-8", errors="replace")
+    if viewing is not None and kind == "u" and ext == ".html":  # (also when the player made their pages public)
+        import html as H
+
+        name = H.escape((_get_json(DATA, f"users/{uid}.json") or {}).get("name") or uid).replace("\\", "").replace("'", "")
+        guard = VIEWING.replace("__NAME__", name)
+        at = re.search(r"<head[^>]*>", body)
+        body = body[:at.end()] + guard + body[at.end():] if at else guard + body
+        log_look(uid, rest)
+    out = {"statusCode": 200, "body": body,
            "headers": {"Content-Type": TYPES.get(ext, "application/octet-stream"), "Cache-Control": "private, no-store",
                        "X-Robots-Tag": "noindex"}}
     if remember:
@@ -1759,13 +1844,19 @@ def reflection_set(event: dict) -> dict:
             # (their own, or the opponent's if they don't think they went wrong); "blind" says the engine's findings were
             # still out of sight when they did. Without "picked", the move is the one the
             # engine marked as costliest and the player was only asked about it.
-            who = "opp" if m.get("who") == "opp" else "me"
+            # "first": the question was who made the first mistake of the game, and on which move; "none" is the answer
+            # "neither side" (offered when the game was drawn), which has no move.
             picked = bool(m.get("picked"))
+            none = picked and m.get("who") == "none"
+            who = "none" if none else "opp" if m.get("who") == "opp" else "me"
             why = [w for w in (THEIR_WHY if who == "opp" else MOMENT_WHY) if w in (m.get("why") or [])]
             mnote = str(m.get("note") or "").strip()[:1000]
-            if (why or mnote or picked) and isinstance(m.get("ply"), int) and 0 < m["ply"] < 1000:
+            if none:
+                moment = {"ply": 0, "move": "", "why": [], "note": mnote, "who": "none", "picked": True, "first": True, "blind": bool(m.get("blind"))}
+            elif (why or mnote or picked) and isinstance(m.get("ply"), int) and 0 < m["ply"] < 1000:
                 moment = {"ply": m["ply"], "move": str(m.get("move") or "")[:20], "why": why, "note": mnote,
-                          **({"who": who, "picked": True, "blind": bool(m.get("blind"))} if picked else {})}
+                          **({"who": who, "picked": True, "blind": bool(m.get("blind"))} if picked else {}),
+                          **({"first": True} if picked and m.get("first") else {})}
         if isinstance(g, dict):
             what = [w for w in GAME_WHAT if w in (g.get("what") or [])]
             gnote = str(g.get("note") or "").strip()[:1000]
@@ -1804,7 +1895,9 @@ def game_line(event: dict) -> dict:
     # move" means theirs. (A review's status doesn't always say: a re-review's has no game facts at all.)
     ids = {c: str((((game.get("players") or {}).get(c) or {}).get("user") or {}).get("id") or "").lower() for c in ("white", "black")}
     color = next((c for c, i in ids.items() if i and i == uid), None)
-    return reply(200, {"moves": str(game.get("moves") or "")[:6000], "color": color}, cors=False)
+    # A drawn game (no winner, and it was played out): the page then offers "neither side" as an answer too.
+    draw = not game.get("winner") and game.get("status") not in (None, "created", "started", "aborted", "noStart", "unknownFinish")
+    return reply(200, {"moves": str(game.get("moves") or "")[:6000], "color": color, "draw": bool(draw)}, cors=False)
 
 
 def routine_set(event: dict) -> dict:
@@ -2029,6 +2122,28 @@ def set_admins(event: dict) -> dict:
 
 
 def admin(event: dict) -> dict:
+    """The admin page, with everything it reads fetched together first (it was slow: a few hundred files, one by one)."""
+    if not is_admin(signed_in(event)):
+        return reply(404, {"error": "not found"})
+    try:
+        days = [time.strftime("%Y-%m-%d", time.gmtime(time.time() - 86400 * i)) for i in range(31)]
+        want = [(DATA, f"{kind}/{d}.json") for d in days for kind in ("events", "visitors", "puzzles/stats")]
+        want += [(DATA, "admins.json"), (DATA, "puzzles/review.json"), (DATA, "timings/model.json")]
+        for prefix in ("users/", "feedback/", "activity/", "usage/", "puzzles/ratings/"):
+            want += [(DATA, o["Key"]) for o in _list(DATA, prefix, limit=20000) if o["Key"].endswith(".json")]
+        want += [(DATA, k) for k in sorted(o["Key"] for o in _list(DATA, "timings/", limit=5000)
+                                           if o["Key"].endswith(".json") and o["Key"].count("/") == 2)[-80:]]
+        want += [(SITE, o["Key"]) for o in _list(SITE, "status/", limit=20000) if o["Key"].endswith(".json")]
+        warm(want)
+    except Exception:  # noqa: BLE001 - slower, never broken
+        pass
+    try:
+        return _admin(event)
+    finally:
+        _WARM.clear()
+
+
+def _admin(event: dict) -> dict:
     """Everything at a glance, for the owner and the admins they name (anyone else gets 'not found'): players, every
     game submitted and its review, the 'doesn't make sense' reports, and the queues and servers."""
     import html as H
@@ -2064,7 +2179,7 @@ def admin(event: dict) -> dict:
         p = per.setdefault(g["user"], {"games": 0, "done": 0, "failed": 0, "last": 0})
         p["games"] += 1
         p["done"] += g.get("state") == "done"
-        p["failed"] += g.get("state") == "error"
+        p["failed"] += (g.get("state") == "error" and not g.get("declined"))
         p["last"] = max(p["last"], g["_t"])
     act = activity(30)
     week = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 86400 * 6))
@@ -2094,21 +2209,25 @@ def admin(event: dict) -> dict:
     rows_feat = "".join(f"<tr><td>{esc(k)}</td><td>{len(f['w'])}</td><td>{len(f['m'])}</td><td>{f['n']}</td></tr>"
                         for k, f in sorted(feat.items(), key=lambda x: (-len(x[1]["m"]), -x[1]["n"]))) or "<tr><td colspan='4'>Nothing counted yet.</td></tr>"
     off = sum(1 for u in users if not usage_on(u))
+    # Opening a player's pages: the owner only, and only players whose sharing switch is on (operator_view).
+    owner_here = bool(OWNER) and viewer == OWNER
+    can_open = {u.get("id") for u in users if u.get("id") == viewer or (owner_here and u.get("puzzles", True) is not False)}
     rows_u = "".join(
-        f"<tr><td><a href='/u/{esc(u.get('id'))}/'>{esc(u.get('name') or u.get('id'))}</a></td>"
+        f"<tr><td>" + (f"<a href='/u/{esc(u.get('id'))}/'>{esc(u.get('name') or u.get('id'))}</a>" if u.get("id") in can_open
+                       else f"{esc(u.get('name') or u.get('id'))}" + (" <span class='muted'>· sharing off</span>" if owner_here else "")) + "</td>"
         f"<td>{when(u.get('created'))}</td><td>{per.get(u.get('id'), {}).get('games', 0)}</td>"
         f"<td>{per.get(u.get('id'), {}).get('done', 0)}</td><td class='bad'>{per.get(u.get('id'), {}).get('failed', 0) or ''}</td>"
         f"<td>{(_get_json(DATA, f'usage/{u.get(chr(105) + chr(100))}.json') or {}).get(day, 0)}</td>"
         f"<td>{when(per.get(u.get('id'), {}).get('last'))}</td>{used(u.get('id'))}</tr>"
         for u in sorted(users, key=lambda u: -per.get(u.get("id"), {}).get("last", 0)))
     rows_g = "".join(
-        f"<tr class='{esc(g.get('state'))}'><td>{when(g['_t'])}</td><td>{esc(g['user'])}</td>"
+        f"<tr class='{esc(('declined' if g.get('state') == 'error' and g.get('declined') else g.get('state')))}'><td>{when(g['_t'])}</td><td>{esc(g['user'])}</td>"
         f"<td><a href='https://lichess.org/{esc(g['game_id'])}' target='_blank' rel='noopener'>{esc(g['game_id'])}</a></td>"
         f"<td>{esc((g.get('facts') or {}).get('opp'))}</td><td>{esc((g.get('facts') or {}).get('result'))}</td>"
-        f"<td>{esc(g.get('state'))}{(' · ' + esc(g.get('stage'))) if g.get('state') == 'running' and g.get('stage') else ''}</td>"
+        f"<td>{esc(('declined' if g.get('state') == 'error' and g.get('declined') else g.get('state')))}{(' · ' + esc(g.get('stage'))) if g.get('state') == 'running' and g.get('stage') else ''}</td>"
         f"<td>" + (f"<a href='/u/{esc(g['user'])}/games/{esc(g['game_id'])}/story'>story</a> · "
-                   f"<a href='/u/{esc(g['user'])}/games/{esc(g['game_id'])}/'>review</a>" if g.get('state') == 'done' else "") +
-        f"</td><td class='err'>{esc((g.get('error') or '')[:140]) if g.get('state') == 'error' else ''}</td></tr>"
+                   f"<a href='/u/{esc(g['user'])}/games/{esc(g['game_id'])}/'>review</a>" if g.get('state') == 'done' and g['user'] in can_open else "") +
+        f"</td><td class='{'muted' if g.get('declined') else 'err'}'>{esc((g.get('error') or '')[:140]) if g.get('state') == 'error' else ''}</td></tr>"
         for g in games[:500])
     rows_f = "".join(
         f"<tr><td>{when(r.get('at'))}</td><td>{esc(r.get('by'))}</td>"
@@ -2131,7 +2250,7 @@ def admin(event: dict) -> dict:
         return f"{len(g['Instances'])} running (wanted {g['DesiredCapacity']}, at most {g['MaxSize']})"
 
     done = sum(g.get("state") == "done" for g in games)
-    failed = sum(g.get("state") == "error" for g in games)
+    failed = sum((g.get("state") == "error" and not g.get("declined")) for g in games)
     # In the queue now: games waiting or being reviewed (a status left "running" for hours is a review that died, shown apart)
     now_t = time.time()
     span = lambda s: f"{int(s // 3600)} h {int(s % 3600 // 60)} min" if s >= 3600 else f"{int(s // 60)} min {int(s % 60)} s"  # noqa: E731
@@ -2157,7 +2276,7 @@ def admin(event: dict) -> dict:
         waits = [g["finished_at"] - g["queued_at"] for g in fin if g.get("queued_at") and not g.get("rereview") and 0 < g["finished_at"] - g["queued_at"] < 6 * 3600]
         starts = [g["started_at"] - g["queued_at"] for g in fin if g.get("queued_at") and g.get("started_at") and not g.get("rereview") and 0 < g["started_at"] - g["queued_at"] < 6 * 3600]
         took = [g["finished_at"] - g["started_at"] for g in fin if g.get("started_at") and 0 < g["finished_at"] - g["started_at"] < 6 * 3600]
-        bad = sum(g.get("state") == "error" for g in recent)
+        bad = sum((g.get("state") == "error" and not g.get("declined")) for g in recent)
         rate = f"{bad / (bad + len(fin)):.0%}" if bad + len(fin) else "-"
         avg = span(sum(waits) / len(waits)) if waits else "-"
         return (f"<td>{len(fin)}</td><td>{len(waits)}</td><td><b>{avg}</b></td><td>{mid(waits)}</td><td>{mid(waits, 0.9)}</td>"
@@ -2184,7 +2303,7 @@ def admin(event: dict) -> dict:
     for g in games:
         d = by_day.setdefault(time.strftime("%Y-%m-%d", time.gmtime(g["_t"])), {"done": 0, "failed": 0, "who": set()})
         d["done"] += g.get("state") == "done"
-        d["failed"] += g.get("state") == "error"
+        d["failed"] += (g.get("state") == "error" and not g.get("declined"))
         d["who"].add(g["user"])
     # ---- what needs attention, first
     def count(q: str) -> tuple[int, int]:
@@ -2248,14 +2367,18 @@ def admin(event: dict) -> dict:
                f"<b>{none_n}</b> had no arrows at all." if month else "No reviews in the last 30 days.")
     why = {}
     for g in games:
-        if g.get("state") == "error" and now_t - g["_t"] < 30 * 86400:
-            k = "not reviewed: too little thinking recorded" if g.get("declined") else (g.get("error") or "unknown").split(":")[0][:60]
+        if g.get("state") == "error" and not g.get("declined") and now_t - g["_t"] < 30 * 86400:
+            k = (g.get("error") or "unknown").split(":")[0][:60]
             w = why.setdefault(k, {"n": 0, "who": set(), "last": 0, "eg": (g.get("error") or "")[:160]})
             w["n"] += 1
             w["who"].add(g["user"])
             w["last"] = max(w["last"], g["_t"])
     rows_why = "".join(f"<tr><td>{esc(k)}</td><td>{w['n']}</td><td>{len(w['who'])}</td><td>{when(w['last'])}</td><td class='err'>{esc(w['eg'])}</td></tr>"
                        for k, w in sorted(why.items(), key=lambda x: -x[1]["n"])) or "<tr><td colspan='5'>No failed reviews in the last 30 days.</td></tr>"
+    # Declined is not failed: the review worked, and told the player too little thinking was recorded to review.
+    declined = [g for g in games if g.get("state") == "error" and g.get("declined")]
+    rows_declined = "".join(f"<tr><td>{when(g['_t'])}</td><td>{esc(g['user'])}</td><td>{esc(g['game_id'])}</td><td class='muted'>{esc((g.get('error') or '').split('. ')[0][:200])}</td></tr>"
+                            for g in declined if now_t - g["_t"] < 30 * 86400) or "<tr><td colspan='4'>No games declined in the last 30 days.</td></tr>"
     exts = {}
     for g in games:
         if g.get("ext") and g.get("queued_at") and now_t - g["queued_at"] < 30 * 86400:
@@ -2352,7 +2475,7 @@ table {{ width:100%; border-collapse:collapse; font-size:13.5px; }} th, td {{ te
 <a href="/api/admin">Refresh</a></p>
 {attention}
 <div class="k"><div><b>{len(users)}</b><span>players</span></div><div><b>{len(games)}</b><span>games submitted</span></div>
-<div><b>{done}</b><span>reviewed</span></div><div><b class="bad">{failed}</b><span>failed</span></div>
+<div><b>{done}</b><span>reviewed</span></div><div><b class="bad">{failed}</b><span>failed</span></div><div><b>{len(declined)}</b><span>declined</span></div>
 <div><b>{len(reports)}</b><span>reports</span></div><div><b>{len(live)}</b><span>in the queue now</span></div>
 <div><b>{day_ago}</b><span>reviewed in the last 24 h</span></div><div><b>{active_day}</b><span>players active in the last 24 h</span></div></div>
 <h2>Right now</h2><p>Fresh games: {depth(QUEUE)} · Backlog: {depth(BACKFILL)}<br>
@@ -2376,6 +2499,10 @@ Last review finished: <b>{when(last_done) or '-'}{' CST' if last_done else ''}</
 Reviews given up on after two tries (waiting in the failed-reviews queue): <b class="{'bad' if dead_n else ''}">{dead_n}</b></p>
 <h2>Why reviews failed, last 30 days</h2>
 <div class="scroll"><table><tr><th>Reason</th><th>Reviews</th><th>Players</th><th>Latest</th><th>Example</th></tr>{rows_why}</table></div>
+<h2>Declined, last 30 days</h2><p class="muted">Not failures: the review ran, and told the player the game had too little
+recorded thinking to review (fewer than 6 moves with an arrow or words, and no more than 6 arrows in all). Games refused at upload
+for the same reason are not stored and are not listed.</p>
+<div class="scroll"><table><tr><th>When</th><th>Player</th><th>Game</th><th>What the player was told</th></tr>{rows_declined}</table></div>
 <h2>Visitors and page views</h2><p>{uniq_txt}</p>
 <p class="muted">Visitors are counted per day without a cookie: a one-day scrambled code per visitor, thrown away when the day ends,
 so a week's figure is visitor-days, not different people. A visitor is anyone who opened a counted page (home, sample, setup,
@@ -2390,7 +2517,9 @@ first finished reviews from the stored accounts. A first finished review is the 
 <p>Players with a finished review: {len(done_t)} · more than one review: {repeat} · back after 7 days: {back(7)} ·
 back after 30 days: {back(30)}</p>
 <p>What players said about story cards (latest 40; claims to check, not ground truth): {esc(said_txt)}</p>
-<h2>Players</h2><div class="scroll"><table><tr><th>Player</th><th>Joined</th><th>Games</th><th>Reviewed</th><th>Failed</th>
+<h2 id="players">Players</h2><p class="muted">The owner can open a player's dashboard, reviews and stories as that player sees them
+(a name here, or "story" and "review" under Games), unless they switched sharing off. Their notes, reset routine and training are never shown,
+and each page opened is logged with the player's data.</p><div class="scroll"><table><tr><th>Player</th><th>Joined</th><th>Games</th><th>Reviewed</th><th>Failed</th>
 <th>Reviews today</th><th>Last game activity</th><th>Days on the site (7 / 30)</th><th>Pages opened (7 days)</th><th>Last seen</th>
 <th>Most opened (7 days)</th></tr>{rows_u}</table></div>
 <h2>What signed-in players use</h2><p class="muted">Counted per account from the pages they open while signed in (the kind of page

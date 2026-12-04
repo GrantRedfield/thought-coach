@@ -154,6 +154,8 @@ def called_it(g: Game, windows: list[dict], mistake: float) -> list[dict]:
                 break
             if g.moves[reply - 1].to_square != square or g.moves[m["ply"] - 1].to_square == square:
                 continue  # not that square, or just taking back on the square I moved to
+            if g.label(reply).split()[-1].startswith("O-O"):
+                continue  # castling "lands" on g1 or c1 only in name: nobody called that
             last = reply == len(g.moves)
             later = (m["ply"] - ply) // 2
             when = "Then" if later == 0 else f"{later} move{'s' * (later != 1)} later"

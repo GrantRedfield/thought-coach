@@ -250,6 +250,77 @@ def _shift(games: list[dict], ids: list[str]) -> list[str]:
     return out
 
 
+# Labels are written on the map wherever they touch nothing, and named in the key under it only when they would.
+# Sizes are shares of the map, as wide as they get on a phone (they are smaller on a wide screen).
+LABEL_H = 8.0
+LABEL_W = {"latest": 13.0, "usual": 21.0}
+TOUCH = 1.0  # two labels may come this close
+DOT_PAD = (3.5, 5.5)   # room kept around a game's dot, across and down
+RING_PAD = (6.5, 10.5)  # and around the your-usual ring
+
+
+def _crosses(r: tuple, a: tuple, b: tuple) -> bool:
+    """Does the line from a to b pass through rectangle r (Liang-Barsky)."""
+    (ax, ay), (bx, by), t0, t1 = a, b, 0.0, 1.0
+    for pp, q in ((ax - bx, ax - r[0]), (bx - ax, r[2] - ax), (ay - by, ay - r[1]), (by - ay, r[3] - ay)):
+        if pp == 0:
+            if q < 0:
+                return False
+        else:
+            t = q / pp
+            if pp < 0:
+                t0 = max(t0, t)
+            else:
+                t1 = min(t1, t)
+    return t0 <= t1
+
+
+def _clear(r: tuple, pts: list[tuple], ring: list[tuple], taken: list[tuple]) -> bool:
+    """Whether rectangle r (in % of the map) is free of games, the lines between them, the ring, the map's own
+    corner names and axis labels, and anything already placed."""
+    if r[0] < 1 or r[2] > 99 or r[1] < 12 or r[3] > 88:
+        return False  # the corner names and the two axis labels live in the top and bottom strips
+    near = lambda q, pad: r[0] - pad[0] < q[0] < r[2] + pad[0] and r[1] - pad[1] < q[1] < r[3] + pad[1]
+    if any(near(q, DOT_PAD) for q in pts) or any(near(q, RING_PAD) for q in ring):
+        return False
+    if any(_crosses(r, a, b) for a, b in zip(pts, pts[1:])):
+        return False
+    return not any(r[0] + TOUCH < t[2] and t[0] + TOUCH < r[2] and r[1] + TOUCH < t[3] and t[1] + TOUCH < r[3] for t in taken)
+
+
+def _beside(at: tuple, w: float, pad: tuple, order: str) -> list[tuple]:
+    """The places a label can go beside a point, as (side, rectangle): below, top, right, left in `order`, then the
+    four corners."""
+    x, y = at
+    dx, dy = pad[0] * 0.7, pad[1] * 0.7
+    spots = {"b": (x - w / 2, y + pad[1], x + w / 2, y + pad[1] + LABEL_H),
+             "t": (x - w / 2, y - pad[1] - LABEL_H, x + w / 2, y - pad[1]),
+             "r": (x + pad[0], y - LABEL_H / 2, x + pad[0] + w, y + LABEL_H / 2),
+             "l": (x - pad[0] - w, y - LABEL_H / 2, x - pad[0], y + LABEL_H / 2),
+             "br": (x + dx, y + dy, x + dx + w, y + dy + LABEL_H), "bl": (x - dx - w, y + dy, x - dx, y + dy + LABEL_H),
+             "tr": (x + dx, y - dy - LABEL_H, x + dx + w, y - dy), "tl": (x - dx - w, y - dy - LABEL_H, x - dx, y - dy)}
+    return [(k, spots[k]) for k in list(order) + ["br", "bl", "tr", "tl"]]
+
+
+def _place(pts: list[tuple], ring: list[tuple], box: tuple) -> dict:
+    """Where the two labels of yours go: {"latest": side, "usual": side}; one with no free place is left out, and
+    the key under the map names it instead."""
+    x0, y0, x1, y1 = box
+    out, taken = {}, [box]  # "Masters" is always written in the middle of its box, so the other labels stay off it
+    last, rest = pts[-1], pts[:-1]
+    for side, r in _beside(last, LABEL_W["latest"], DOT_PAD, "btrl"):
+        if _clear(r, rest, ring, taken):
+            out["latest"] = side
+            taken.append(r)
+            break
+    if ring:
+        for side, r in _beside(ring[0], LABEL_W["usual"], RING_PAD, "tbrl"):
+            if _clear(r, pts, [], taken):
+                out["usual"] = side
+                break
+    return out
+
+
 def style_trail(games: list[dict], rows: list[dict] | None = None) -> str:
     """Your recent games on the style map, oldest faint, latest marked, your usual as a ring. Nothing until two
     games have enough recorded decisions on both axes."""
@@ -264,8 +335,6 @@ def style_trail(games: list[dict], rows: list[dict] | None = None) -> str:
                     f"aria-label='{by_key[key]}: what this style means'>{by_key[key]}</span>" for key in ("gu", "sv", "hu", "cr"))
     mr = style.MASTER_RANGE
     (mx0, my1), (mx1, my0) = _xy(mr["breadth"][0], mr["their_first"][0]), _xy(mr["breadth"][1], mr["their_first"][1])
-    band = (f"<i class='pmband' style='left:{mx0:.1f}%;top:{my0:.1f}%;width:{mx1 - mx0:.1f}%;height:{my1 - my0:.1f}%' "
-            f"title='Where masters sit, pooled'><span>Masters</span></i>")
     pts = [_xy(t["breadth"], t["their_first"]) for t in trail]
     line = ("<svg viewBox='0 0 100 100' preserveAspectRatio='none' aria-hidden='true'>"
             + "".join(f"<line x1='{a[0]:.1f}' y1='{a[1]:.1f}' x2='{b[0]:.1f}' y2='{b[1]:.1f}' style='stroke-opacity:{0.25 + 0.65 * (i + 1) / max(1, len(pts) - 1):.2f}'/>"
@@ -275,7 +344,7 @@ def style_trail(games: list[dict], rows: list[dict] | None = None) -> str:
         r = by_row.get(t["id"]) or {}
         tip = " · ".join(str(v) for v in (r.get("date"), f"vs {r['opp']}" if r.get("opp") else None) if v) or "Game"
         latest = i == len(trail) - 1
-        dots.append(f"<a class='pmd{' latest' if latest else ''}' href='{_e(game_url(t['id']))}' title='{_e(tip)}' "
+        dots.append(f"<a class='pmd{' latest @LATEST@' if latest else ''}' href='{_e(game_url(t['id']))}' title='{_e(tip)}' "
                     f"aria-label='{_e(tip)}' style='left:{x:.1f}%;top:{y:.1f}%;opacity:{0.35 + 0.65 * (i + 1) / len(trail):.2f}'></a>")
     usual, name = "", None
     settled = all(prof[ax].get("label") for ax in style.AXES)
@@ -283,6 +352,16 @@ def style_trail(games: list[dict], rows: list[dict] | None = None) -> str:
         ux, uy = _xy(prof["breadth"]["mean"], prof["their_first"]["mean"])
         usual = f"<i class='pmu' style='left:{ux:.1f}%;top:{uy:.1f}%' title='Your usual'></i>"
         name = style.corner(prof["breadth"]["mean"], prof["their_first"]["mean"])
+    # "Masters" is written on the map only where it touches nothing: no game, no line between games, no ring
+    ring = [(ux, uy)] if usual else []
+    put = _place(pts, ring, (mx0, my0, mx1, my1))
+    dots[-1] = dots[-1].replace(" @LATEST@", f" lb-{put['latest']}" if put.get("latest") else "")
+    if usual and put.get("usual"):
+        usual = usual.replace("class='pmu'", f"class='pmu lb-{put['usual']}'")
+    band = (f"<i class='pmband' style='left:{mx0:.1f}%;top:{my0:.1f}%;width:{mx1 - mx0:.1f}%;height:{my1 - my0:.1f}%' "
+            f"title='Where masters sit, pooled'></i>")
+    # the same box again on top of everything: it dims whatever lies inside it, so the word stays readable
+    veil = f"<i class='pmveil' style='left:{mx0:.1f}%;top:{my0:.1f}%;width:{mx1 - mx0:.1f}%;height:{my1 - my0:.1f}%'><span>Masters</span></i>"
     last = trail[-1]
     now = style.corner(last["breadth"], last["their_first"])
     if name and settled:
@@ -295,12 +374,13 @@ def style_trail(games: list[dict], rows: list[dict] | None = None) -> str:
     shift = _shift(games, [t["id"] for t in trail]) or ["No clear shift between your recent games and the ones before."
                                                         if len(trail) > RECENT else ""]
     n = sum(style.counts(g["report"])["breadth"][1] for g in games if g["id"] in {t["id"] for t in trail})
-    usual_key = "<span><i class='k usual'></i>your usual</span>" if usual else ""
+    usual_key = "<span><i class='k usual'></i>your usual</span>" if usual and not put.get("usual") else ""
+    latest_key = "" if put.get("latest") else "<span><i class='k latest'></i>latest game</span>"
     return (f"<section class='pmapw'><h2>Your style map over time <small>beta</small></h2>"
             f"<div class='pmap' style='--cx:{cx:.1f}%;--cy:{cy:.1f}%' role='img' aria-label='Your last {len(trail)} games on the thinking-style map'>"
-            f"{quads}<i class='pml v' style='left:{cx:.1f}%'></i><i class='pml h' style='top:{cy:.1f}%'></i>{band}{line}{usual}{''.join(dots)}</div>"
-            f"<p class='pmaxis'><span>Focused</span><span>how wide you look</span><span>Explorer</span></p>"
-            f"<p class='pmkey'><span><i class='k latest'></i>latest game</span><span><i class='k'></i>earlier games, oldest faintest</span>"
+            f"{quads}<i class='pml v' style='left:{cx:.1f}%'></i><i class='pml h' style='top:{cy:.1f}%'></i>{band}{line}{usual}{''.join(dots)}{veil}</div>"
+            f"<p class='pmaxis'><span>&larr; Focused</span><span class='t'>how wide you look</span><span>Explorer &rarr;</span></p>"
+            f"<p class='pmkey'>{latest_key}<span><i class='k'></i>earlier games, oldest faintest</span>"
             f"{usual_key}</p>"
             f"<p class='pms'>{head} {' '.join(_e(s) for s in shift if s)}</p>"
             f"<p class='pms muted'><span class='ax'>Up is their idea first, down is your own moves first. </span>Moving on this map is a change, "
@@ -519,28 +599,41 @@ CSS = """
   background:linear-gradient(to right, color-mix(in srgb, #339af0 24%, #141413) 0 var(--cx, 50%), color-mix(in srgb, #20c997 22%, #141413) var(--cx, 50%) 100%) top / 100% var(--cy, 50%) no-repeat,
     linear-gradient(to right, color-mix(in srgb, #e64980 22%, #141413) 0 var(--cx, 50%), color-mix(in srgb, #fd7e14 26%, #141413) var(--cx, 50%) 100%) bottom / 100% calc(100% - var(--cy, 50%)) no-repeat; }
 .pmap::before, .pmap::after { position:absolute; left:var(--cx, 50%); transform:translateX(-50%); z-index:1; padding:2px 8px; border-radius:999px; background:#0009;
-  font-size:11.5px; font-weight:600; color:#f0efecd0; white-space:nowrap; pointer-events:none; }
+  font-size:11.5px; font-weight:800; color:#fff; white-space:nowrap; pointer-events:none; text-transform:uppercase; letter-spacing:.06em; background:#000c; }
 .pmap::before { content:"\\2191  their idea first"; top:8px; } .pmap::after { content:"\\2193  your move first"; bottom:8px; }
 .pmap .pmq { position:absolute; z-index:2; font-size:13px; font-weight:900; letter-spacing:.07em; text-transform:uppercase; color:color-mix(in srgb, var(--qc) 70%, #fff); padding:10px 12px; text-shadow:0 1px 2px #000a; }
 .pmap .pmq.gu { left:0; top:0; } .pmap .pmq.sv { right:0; top:0; } .pmap .pmq.hu { left:0; bottom:0; } .pmap .pmq.cr { right:0; bottom:0; }
-.pmap .pml { position:absolute; border:0 dashed #ffffff73; } .pmap .pml.v { top:0; bottom:0; border-left-width:1.5px; }
+.pmap .pml { position:absolute; border:0 solid #ffffffa6; } .pmap .pml.v { top:0; bottom:0; border-left-width:1.5px; }
 .pmap .pml.h { left:0; right:0; border-top-width:1.5px; }
+/* the two centre lines are the axes: solid, with an arrowhead at each end of the horizontal one (the vertical one ends in its two labels) */
+.pmap .pml.h::before, .pmap .pml.h::after { content:""; position:absolute; top:-5.75px; border:5px solid transparent; }
+.pmap .pml.h::before { left:3px; border-right-color:#ffffffd0; border-left-width:0; } .pmap .pml.h::after { right:3px; border-left-color:#ffffffd0; border-right-width:0; }
 .pmap .pmband { position:absolute; border-radius:10px; border:1.5px solid #ffffffb0; background:#3a3a40b8; display:grid; place-items:center; }
-.pmap .pmband span, .pmap .pmu::after, .pmap .pmd::after { font-style:normal; } .pmap .pmband span { font-size:11.5px; font-weight:800; color:#fff; text-transform:uppercase; letter-spacing:.07em; }
+.pmap .pmband span, .pmap .pmu::after, .pmap .pmd::after { font-style:normal; } .pmap .pmband span { font-size:11px; font-weight:800; color:#fff; text-transform:uppercase; letter-spacing:.09em; white-space:nowrap; line-height:1; }
+.pmap .pmveil { position:absolute; z-index:4; border-radius:10px; background:#3a3a4066; display:grid; place-items:center; pointer-events:none; }
+.pmap .pmveil span { font-style:normal; font-size:11px; font-weight:800; color:#fff; text-transform:uppercase; letter-spacing:.09em; white-space:nowrap; line-height:1; text-shadow:0 1px 3px #000c; }
 .pmap svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:2; }
 .pmap line { stroke:#fff; stroke-width:2.5; vector-effect:non-scaling-stroke; stroke-linecap:round; }
 .pmap .pmd { position:absolute; z-index:3; width:13px; height:13px; border-radius:50%; background:#fff; box-shadow:0 0 0 3px #141413; transform:translate(-50%, -50%); transition:transform .12s; }
 .pmap .pmd:hover, .pmap .pmd:focus-visible { outline:2px solid #fff; outline-offset:3px; opacity:1 !important; transform:translate(-50%, -50%) scale(1.35); }
 .pmap .pmd.latest { width:22px; height:22px; background:var(--c-action); box-shadow:0 0 0 4px #141413, 0 0 22px 6px color-mix(in srgb, var(--c-action) 70%, transparent); }
-.pmap .pmd.latest::after { content:"latest"; position:absolute; left:50%; top:calc(100% + 6px); transform:translateX(-50%); padding:1px 8px; border-radius:999px; background:var(--c-action);
+.pmap .pmd.latest::after { content:none; position:absolute; padding:1px 8px; border-radius:999px; background:var(--c-action);
   color:#fff; font-size:11.5px; font-weight:800; white-space:nowrap; }
 .pmap .pmu { position:absolute; z-index:3; width:38px; height:38px; border-radius:50%; border:3px solid #fff; background:#ffffff26; box-shadow:0 0 0 2px #141413; transform:translate(-50%, -50%); pointer-events:none; }
-.pmap .pmu::after { content:"your usual"; position:absolute; left:50%; bottom:calc(100% + 6px); transform:translateX(-50%); padding:1px 8px; border-radius:999px; background:#fff; color:#141413;
+.pmap .pmu::after { content:none; position:absolute; padding:1px 8px; border-radius:999px; background:#fff; color:#141413;
   font-size:11.5px; font-weight:800; white-space:nowrap; }
-.pmaxis { display:flex; justify-content:space-between; max-width:620px; margin:6px 0 0; font-size:12px; color:var(--muted); } .pmap { box-shadow:none; }
-.pmkey { display:flex; flex-wrap:wrap; gap:4px 16px; margin:8px 0 0; font-size:12.5px; color:var(--fg2); }
-.pmkey .k { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--fg2); opacity:.6; margin-right:6px; }
-.pmkey .k.latest { background:var(--c-action); opacity:1; } .pmkey .k.usual { background:none; border:2px solid var(--fg); opacity:1; }
+.pmap .pmd.latest[class*="lb-"]::after { content:"latest"; } .pmap .pmu[class*="lb-"]::after { content:"your usual"; }
+.pmap .lb-b::after { left:50%; top:calc(100% + 6px); transform:translateX(-50%); } .pmap .lb-t::after { left:50%; bottom:calc(100% + 6px); transform:translateX(-50%); }
+.pmap .lb-r::after { left:calc(100% + 7px); top:50%; transform:translateY(-50%); } .pmap .lb-l::after { right:calc(100% + 7px); top:50%; transform:translateY(-50%); }
+.pmap .lb-br::after { left:88%; top:88%; } .pmap .lb-bl::after { right:88%; top:88%; } .pmap .lb-tr::after { left:88%; bottom:88%; } .pmap .lb-tl::after { right:88%; bottom:88%; }
+.pmaxis { display:flex; justify-content:space-between; align-items:baseline; max-width:620px; margin:7px 0 0; font-size:13px; font-weight:700; color:var(--fg); }
+.pmaxis .t { font-size:.88em; font-weight:800; text-transform:uppercase; letter-spacing:.07em; color:var(--fg2); } .pmap { box-shadow:none; }
+.pmkey { display:flex; flex-wrap:wrap; gap:6px 8px; margin:10px 0 0; font-size:13.5px; font-weight:600; color:var(--fg); }
+.pmkey > span { display:inline-flex; align-items:center; padding:4px 11px 4px 9px; border-radius:999px; background:color-mix(in srgb, var(--fg) 9%, transparent);
+  border:1px solid color-mix(in srgb, var(--fg) 20%, transparent); white-space:nowrap; }
+.pmkey .k { display:inline-block; flex:none; width:12px; height:12px; border-radius:50%; background:#fff; opacity:.7; margin-right:7px; box-shadow:0 0 0 2px #141413; }
+.pmkey .k.band { width:16px; height:9px; border-radius:3px; background:#3a3a40; border:1.5px solid #ffffffb0; opacity:1; vertical-align:-1px; }
+.pmkey .k.latest { background:var(--c-action); opacity:1; } .pmkey .k.usual { background:#ffffff26; border:2px solid #fff; opacity:1; box-shadow:none; }
 .pms { margin:10px 0 0; font-size:14px; color:var(--fg2); max-width:620px; } .pms.muted { color:var(--muted); font-size:12.5px; margin-top:6px; }
 .pmiles ul { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
 .pmiles li { display:flex; gap:12px; align-items:flex-start; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }

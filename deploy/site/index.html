@@ -66,6 +66,11 @@
   .hero .row .btn { padding:12px 20px; }
   .hero .alt { margin:12px 0 0; font-size:14.5px; color:var(--fg2); } .hero .alt a { color:var(--accent); font-weight:600; }
   .hero .trustline { color:var(--muted); font-size:13.5px; margin:16px 0 0; letter-spacing:.02em; }
+  .hero .freebadge { display:inline-flex; align-items:center; gap:9px; margin:0 0 18px; padding:7px 14px; border-radius:999px;
+    border:1px solid color-mix(in srgb, var(--accent) 55%, var(--line)); background:color-mix(in srgb, var(--accent) 11%, transparent);
+    color:var(--fg); font-weight:700; font-size:14.5px; letter-spacing:.01em; text-decoration:none; }
+  .hero .freebadge i { width:4px; height:4px; border-radius:50%; background:var(--accent); }
+  .hero .freebadge:hover { border-color:var(--accent); }
   .pzcta { display:flex; align-items:center; gap:14px; margin:20px 0 0; padding:14px 16px; border:1px solid var(--line);
     border-radius:12px; background:var(--card); color:var(--fg); text-decoration:none; max-width:520px; }
   .pzcta:hover { border-color:var(--accent); }
@@ -227,7 +232,8 @@
     .top2 { display:flex; flex-direction:column; align-items:stretch; gap:0; margin-top:8px; }
     .top2 > .hero { display:contents; }
     .top2 > .hero > * { order:3; }
-    .top2 > .hero > .eyebrow { order:1; } .top2 > .hero > h1 { order:2; }
+    .top2 > .hero > .eyebrow, .top2 > .hero > .freebadge { order:1; } .top2 > .hero > h1 { order:2; }
+    .top2 > .hero > .freebadge { align-self:flex-start; margin-bottom:14px; }
     .top2 > section.example { order:2; margin:4px 0 22px; }
     .ins, .story, .prof { grid-template-columns:1fr; } .ins-board { max-width:420px; }
     .q4 { grid-template-columns:1fr 1fr; } .finds { grid-template-columns:1fr; }
@@ -351,6 +357,7 @@
   <!-- 1. hero, beside a real example -->
   <div class="top2">
     <section class="hero">
+      <a class="freebadge" href="https://github.com/GrantRedfield/thought-coach" data-ev="open_source">Free<i></i>Open source</a>
       <h1><span class="nw">Review how you <em>think</em>,</span> <br>not how you played.</h1>
       <p class="sub2">Draw arrows for the moves you consider while you play on lichess, and talk if you like.
         After the game, see exactly where your thinking went wrong.</p>
@@ -359,7 +366,7 @@
         <a class="btn" href="/puzzles/#daily" data-ev="daily_puzzle">Try a Master Moment</a>
       </div>
       <p class="alt">No install needed for puzzles. Or <a href="/sample/">see a sample review</a>.</p>
-      <p class="trustline">Free · Open source · Nothing shown during the game</p>
+      <p class="trustline">Nothing shown during the game</p>
       <ol class="hsteps" aria-label="How it works">
         <li><b>Play</b><span>Draw your candidate moves and their threats as arrows. Talk if you like.</span></li>
         <li><b>Review</b><span>Minutes later: the moments that mattered, and what your thinking did at each.</span></li>

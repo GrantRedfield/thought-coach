@@ -55,7 +55,9 @@ def rows(games: list[dict]) -> list[dict]:
                         "pressed": clock is not None and clock < tt, "wp": m.get("wp_before"), "move": m["move_number"],
                         "ideas": o.get("ideas"), "their": o.get("threat_first"),
                         "time": m.get("own_time_s") if m.get("own_time_s") is not None else m.get("time_spent_pgn"),
-                        "found": bool((m.get("q4") or {}).get("found")), "rejected": m.get("gap") == "wrongly_rejected"})
+                        # a good move among the candidates actually recorded (q4's "found" also counts the move played, drawn or not)
+                        "found": any(c.get("engine_candidate") and c.get("legal") for c in m.get("drawn_candidates") or []),
+                        "rejected": m.get("gap") == "wrongly_rejected"})
             since = 1 if (m.get("wp_loss") or 0) >= SLIP else since + 1
     return out
 
@@ -165,11 +167,11 @@ def _recovery_card(r: dict) -> str:
 def _commit_card(c: dict) -> str:
     if c["found"] < MIN_STEP:
         return _card("Confidence and commitment", "Playing the good move you found", "insufficient",
-                     f"<p class='mg-b'>Needs more decisions where the best move was in your recorded thinking ({c['found']} so far).</p>")
+                     f"<p class='mg-b'>Needs more decisions where a good move was in your recorded thinking ({c['found']} so far).</p>")
     ev = "early" if c["found"] < 30 or c["games"] < 6 else "promising"
     share = c["dropped"] / c["found"]
     title = "You usually play the good move you find" if share < 0.15 else "A good move found, then another played"
-    body = (f"<p class='mg-b'>The best move was among your recorded candidates on <b>{c['found']}</b> decisions "
+    body = (f"<p class='mg-b'>A good move was among your recorded candidates on <b>{c['found']}</b> decisions "
             f"({c['games']} games). You played a different one on <b>{c['dropped']}</b> of them ({share:.0%})"
             + (f", at a typical cost of {c['cost']:.0%} win chance." if c["cost"] else ".") + "</p>")
     reading = ("A concrete reason you saw and didn't record, a second idea that looked better, or doubt about the first "
@@ -303,7 +305,7 @@ JS = r"""
     box.innerHTML = `<p class="mg-b">${items.length} ${items.length === 1 ? 'game' : 'games'} noted${top ? '. Most often: ' + top : ''}.</p>${link}<ul class="mg-list">`
       + items.map(([g, it]) => `<li data-g="${esc(g)}"><div class="f">${(it.feelings || []).map(f => `<span>${esc(LABEL[f] || f)}</span>`).join('')}</div>`
         + (it.note ? `<div>${esc(it.note)}</div>` : '')
-        + (it.moment ? `<div><b>${esc(it.moment.move || 'Costliest move')}${it.moment.picked ? (it.moment.who === 'opp' ? ' (where you thought your opponent went wrong)' : ' (where you thought you went wrong)') : ''}:</b> ${esc((it.moment.why || []).map(w => (it.moment.who === 'opp' ? THEIR : WHY)[w] || w).join(', '))}${it.moment.note ? ((it.moment.why || []).length ? '. ' : '') + esc(it.moment.note) : ''}</div>` : '')
+        + (it.moment && it.moment.who === 'none' ? `<div><b>First mistake:</b> you thought neither side made one${it.moment.note ? '. ' + esc(it.moment.note) : ''}</div>` : it.moment ? `<div><b>${esc(it.moment.move || 'Costliest move')}${it.moment.picked ? (it.moment.first ? (it.moment.who === 'opp' ? " (your pick for the first mistake: your opponent's)" : ' (your pick for the first mistake: yours)') : it.moment.who === 'opp' ? ' (where you thought your opponent went wrong)' : ' (where you thought you went wrong)') : ''}:</b> ${esc((it.moment.why || []).map(w => (it.moment.who === 'opp' ? THEIR : WHY)[w] || w).join(', '))}${it.moment.note ? ((it.moment.why || []).length ? '. ' : '') + esc(it.moment.note) : ''}</div>` : '')
         + (it.guess ? `<div><b>What you thought decided it:</b> ${esc((it.guess.what || []).map(w => WHAT[w] || w).join(', '))}${it.guess.note ? ((it.guess.what || []).length ? '. ' : '') + esc(it.guess.note) : ''}</div>` : '') + `<div class="a"><span>${new Date(it.t * 1000).toLocaleDateString()}</span><a href="games/${esc(g)}/story/?reflect=1">Change</a><a href="games/${esc(g)}/story/">The story</a><button type="button" class="del">Delete</button></div></li>`).join('') + '</ul>';
     box.querySelectorAll('.del').forEach(b => b.onclick = () => { const g = b.closest('li').dataset.g;
       post('/api/reflection', { game: g, delete: true }).then(() => { delete S.items[g]; notes(); }).catch(() => {}); });

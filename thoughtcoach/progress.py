@@ -41,10 +41,18 @@ ELSEWHERE = ("For this game, lichess's own computer analysis (Stockfish) will te
              "Next game, draw an arrow for each move you consider, yours and theirs, and {voice} say your thinking out loud.")
 
 
-def too_little(n: int, voice_on: bool) -> str:
+def enough(n: int, arrows: int) -> bool:
+    """Whether a game has enough recorded thinking to review: MIN_RECORDED moves with an arrow or words behind them, or
+    more than MIN_RECORDED arrows and circles drawn in all (a short game where a lot was drawn on a few moves)."""
+    return n >= MIN_RECORDED or arrows > MIN_RECORDED
+
+
+def too_little(n: int, voice_on: bool, arrows: int | None = None) -> str:
     """What the player is told when a game has too few moves with recorded thinking (n of them) to be reviewed."""
     had = ("None of your moves had" if not n else f"Only {n} of your moves had") + " an arrow or words behind " + ("it" if n == 1 else "them")
-    return (f"{had}, and a thinking review needs at least {MIN_RECORDED}. "
+    if arrows:
+        had += f" ({arrows} arrow{'' if arrows == 1 else 's'} or circle{'' if arrows == 1 else 's'} in all)"
+    return (f"{had}, and a thinking review needs at least {MIN_RECORDED} such moves, or more than {MIN_RECORDED} arrows. "
             + ELSEWHERE.format(voice="keep voice on and" if voice_on else "turn voice on and"))
 
 

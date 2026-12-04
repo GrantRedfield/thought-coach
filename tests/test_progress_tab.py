@@ -69,7 +69,7 @@ def test_style_trail_marks_the_latest_game_and_a_real_shift():
     page = pt.style_trail(narrow + wide)
     assert page.count("class='pmd") == 10 and page.count("pmd latest") == 1  # style.trail keeps the last 10
     assert "Lately you&#x27;ve been looking wider" in page and "no corner is better" in page
-    assert ">Masters<" in page
+    assert ">Masters<" in page and "where masters sit<" not in page  # always written in the middle of its box
     assert pt.style_trail(narrow[:1]) == ""
     assert "No clear shift" in pt.style_trail(narrow + narrow[:2])
 

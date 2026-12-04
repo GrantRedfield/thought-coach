@@ -163,6 +163,10 @@
   .rfl .pick { min-height:48px; padding:8px 20px; border-radius:12px; border:1px solid var(--accent); background:color-mix(in srgb, var(--accent) 20%, transparent); color:inherit; font:inherit;
     font-weight:700; cursor:pointer; } .rfl .pick:disabled { opacity:.45; cursor:default; }
   .rfl .hint { margin:10px 0 0; font-size:13px; color:var(--muted); }
+  .rfl .who { display:flex; flex-wrap:wrap; gap:12px; margin:4px 0 14px; }
+  .rfl .who button { min-height:56px; padding:10px 22px; border-radius:12px; border:1px solid var(--line2, #505050); background:none; color:inherit; font:inherit; font-size:16px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:10px; }
+  .rfl .who button:hover { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, transparent); }
+  .rfl .who i { width:18px; height:18px; border-radius:50%; border:1px solid #888; } .rfl .who i.w { background:#f4f4f4; } .rfl .who i.b { background:#1c1c1c; }
   .rfl .vd { margin:0 0 12px; padding:10px 14px; border-radius:12px; border-left:3px solid var(--glow); background:color-mix(in srgb, var(--fg) 4%, transparent); font-size:15px; }
   .rfl .vd small { display:block; color:var(--muted); font-size:11.5px; text-transform:uppercase; letter-spacing:.06em; margin-bottom:2px; }
   @media (max-width:640px) { .rfl .mk { grid-template-columns:1fr; } .rfl .bd { max-width:340px; } }
@@ -274,6 +278,30 @@
     // The game on a board, before any engine verdict: the player marks the one move where they think they went wrong
     // (or, if they don't think they did, where their opponent did). The moves come from lichess through our own server.
     let line = null, at = 0;
+    let side = null, drawn = false;   // the side the player thinks erred first (asked before the move); whether the game was a draw
+    const sideName = (w) => `${w ? 'White' : 'Black'} (${w !== black() ? 'you' : 'your opponent'})`;
+    // The first mistake of the game by either side, from what the engine has scored so far (the player's own moves carry
+    // a loss; an opponent's move is judged by the win chance it handed over). Moves arrive in order, so the first found is the first.
+    const firstMistake = () => { const ms = Array.isArray(s.moves) ? s.moves : [], out = [];
+      ms.forEach((m, i) => { const prev = ms[i - 1];
+        if (prev && prev.ply === m.ply - 2 && prev.wp != null && m.wp != null && m.loss != null && m.wp + m.loss - prev.wp >= 0.08) out.push({ ply: m.ply - 1, cost: m.wp + m.loss - prev.wp, opp: true });
+        if ((m.loss || 0) >= 0.08) out.push({ ply: m.ply, cost: m.loss, opp: false }); });
+      return out.length ? out.reduce((a, x) => (x.ply < a.ply ? x : a)) : null; };
+    const costOf = (ply, opp) => { const ms = Array.isArray(s.moves) ? s.moves : [];
+      if (!opp) { const m = ms.find((x) => x.ply === ply); return m && m.loss != null ? m.loss : null; }
+      const prev = ms.find((m) => m.ply === ply - 1), next = ms.find((m) => m.ply === ply + 1);
+      return prev && next && prev.wp != null && next.wp != null && next.loss != null ? Math.max(0, next.wp + next.loss - prev.wp) : null; };
+    const fmLab = (f) => (line && line[f.ply] ? lab(line[f.ply]) : 'move ' + Math.ceil(f.ply / 2));
+    const firstVerdict = () => { const mo = ans.moment, f = firstMistake(), done = enginePast(), ms = Array.isArray(s.moves) ? s.moves : [];
+      const reached = done || (mo.ply && ms.length && ms[ms.length - 1].ply > mo.ply);   // has the engine got as far as the pick?
+      if (!f) return done ? (mo.who === 'none' ? 'Stockfish agrees: it found no clear mistake by either side in this game.' : 'Stockfish found no clear mistake by either side in this game. Your review shows where it was decided.') : null;
+      if (mo.who === 'none') return `Stockfish does find one: the first mistake was ${fmLab(f)} by ${sideName(line[f.ply] ? line[f.ply].white : f.opp === black())}, giving up ${pts(f.cost)} of win chance.`;
+      if (f.ply === mo.ply) return `Stockfish agrees: ${mo.move} was the first mistake of the game, giving up ${pts(f.cost)} of win chance.`;
+      if (f.ply > mo.ply && !reached) return null;
+      const c = costOf(mo.ply, mo.who === 'opp'), own = c == null ? '' : c >= 0.08 ? ` Your pick, ${mo.move}, was a mistake too (${pts(c)}), but it came later.` : ` Stockfish sees little wrong with your pick, ${mo.move} (${pts(c)}).`;
+      return `Stockfish has the first mistake as ${fmLab(f)} by ${sideName(line[f.ply] ? line[f.ply].white : f.opp === black())}, giving up ${pts(f.cost)} of win chance.${own} The board shows that move.`; };
+    // the position shown once the answer is in: the engine's first mistake when it is known, else the player's pick
+    const shownPly = () => { const mo = ans.moment, f = mo.first && firstVerdict() ? firstMistake() : null; return Math.min(line.length - 1, f ? f.ply : mo.ply); };
     let myColor = null;   // from lichess with the moves; else what the review's status says; else from the first move the engine reports
     const black = () => { const m0 = Array.isArray(s.moves) ? s.moves[0] : null;
       return (myColor || (s.facts || {}).color || (m0 && m0.ply ? (m0.ply % 2 ? 'white' : 'black') : 'white')) === 'black'; };
@@ -295,6 +323,7 @@
     const marking = () => !!line && (!ans.moment || ans.moment.picked || !(ans.moment.why.length || ans.moment.note));   // an answer given the older way stays as it is
     // What Stockfish makes of the move the player marked, once it has got there. Nothing is shown before the pick.
     const verdict = () => { const mo = ans.moment, ms = Array.isArray(s.moves) ? s.moves : [], done = enginePast();
+      if (mo.first) return firstVerdict();
       if (mo.who === 'opp') { const prev = ms.find((m) => m.ply === mo.ply - 1), next = ms.find((m) => m.ply === mo.ply + 1);
         if (prev && next && prev.wp != null && next.wp != null && next.loss != null) { const gain = next.wp + next.loss - prev.wp;
           return gain >= 0.08 ? `Stockfish agrees that was a mistake: it handed you ${pts(gain)} of win chance.`
@@ -309,10 +338,13 @@
     const vdHtml = () => { const v = verdict(); return v ? `<small>What Stockfish says</small>${escq(v)}` : "<small>What Stockfish says</small>Its view of this move appears here in a moment."; };
     const showAt = () => { const p = line[at], q1 = (c) => el.querySelector(c); if (!q1('.bdw')) return;
       q1('.bdw').innerHTML = board(p); q1('.mv').innerHTML = `<b>${escq(lab(p))}</b><span>${p.ply ? (mine(p) ? 'your move' : "your opponent's move") : ''}</span>`;
-      q1('.scr input').value = at; const b = q1('.pick'); b.disabled = !p.ply; b.textContent = !p.ply || mine(p) ? 'This is where I went wrong' : 'This is where my opponent went wrong'; };
+      const w = side === 'white', ok = !!p.ply && p.white === w;
+      q1('.scr input').value = at; const b = q1('.pick'); b.disabled = !ok; b.textContent = `This was ${w ? 'White' : 'Black'}'s first mistake`;
+      q1('.hint').textContent = ok || !p.ply ? 'Step with the arrows, the slider, or the left and right keys.' : `This is ${w ? "Black's" : "White's"} move: step to one of ${w ? "White's" : "Black's"} to mark it.`; };
     Promise.race([fetch('/api/line?g=' + gid, { credentials: 'same-origin' }).then((r) => r.json()), new Promise((res) => setTimeout(() => res({}), 2500))]).then((d2) => { const l = window.tcLine ? window.tcLine(d2.moves) : [];
       if (d2.color === 'white' || d2.color === 'black') myColor = d2.color;
-      if (l.length > 8) { line = l; at = l.length - 1; if (ans.moment && ans.moment.picked) at = Math.min(l.length - 1, ans.moment.ply); } }).catch(() => {}).then(() => { if (line) ORDER = ['moment', 'feel', 'guess']; draw(); });
+      drawn = !!d2.draw;
+      if (l.length > 8) { line = l; at = 1; if (ans.moment && ans.moment.picked) at = Math.min(l.length - 1, ans.moment.ply); } }).catch(() => {}).then(() => { if (line) ORDER = ['moment', 'feel', 'guess']; draw(); });
     const escq = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const worst = () => { const ms = (Array.isArray(s.moves) ? s.moves : []).filter((m) => (m.loss || 0) >= 0.08);
       return ms.length ? ms.reduce((a, m) => (m.loss > a.loss ? m : a)) : null; };
@@ -336,15 +368,24 @@
       if (K() === 'feel') return { h: 'How did the game feel?', sub: "Tap whatever fits; there's no right or wrong answer. Over your next games, Thought Coach sets these answers beside your moves and your clock to look for patterns: whether you play differently when you feel rushed, frustrated or tired, and which of those is costing you most. Once there are enough games to trust it, your Thinking Profile shows what is worth working on.",
         chips: chips(FEEL, ans.feelings), ph: 'What did you notice during the game?', val: ans.note, answered: ans.feelings.length || ans.note };
       if (K() === 'moment' && marking()) {
-        if (!picked()) { const p = line[at];
-          return { h: 'Where do you think the game turned?', sub: "Before the engine tells you: step through your game and mark the one move where you think you went wrong. If you don't think you did, mark where your opponent went wrong.",
+        if (!picked() && !side) {
+          const isDraw = drawn || (s.facts || {}).result === '1/2-1/2';
+          return { h: 'Who do you think made the first mistake?', sub: `Before the engine tells you. Pick a side${isDraw ? ', or neither,' : ''} and then mark the move; Stockfish's answer follows.`,
+            pre: `<div class="who">${[true, false].map((w) => `<button type="button" data-side="${w ? 'white' : 'black'}"><i class="${w ? 'w' : 'b'}"></i>${sideName(w)}</button>`).join('')}${isDraw ? '<button type="button" data-side="none">Neither</button>' : ''}</div>` }; }
+        if (!picked()) { const p = line[at], w = side === 'white';
+          return { h: `Which move was ${w ? "White's" : "Black's"} first mistake?`, sub: `Step through the game and mark the first move where you think ${w !== black() ? 'you' : 'your opponent'} went wrong.`,
             pre: `<div class="mk"><div class="bdw">${board(p)}</div><div><p class="mv"></p>
               <div class="scr"><button type="button" data-go="-1" aria-label="Previous move">&#9664;</button><input type="range" min="0" max="${line.length - 1}" value="${at}" aria-label="Move through the game"><button type="button" data-go="1" aria-label="Next move">&#9654;</button></div>
-              <button type="button" class="pick"></button><p class="hint">Step with the arrows, the slider, or the left and right keys.</p></div></div>`, after: showAt }; }
-        const mo = ans.moment, p = line[Math.min(line.length - 1, mo.ply)], opp = mo.who === 'opp', seen = !!verdict();
+              <button type="button" class="pick"></button><p class="hint"></p><button type="button" class="lk reside">Change side</button></div></div>`, after: showAt }; }
+        const mo = ans.moment, p = line[shownPly()], opp = mo.who === 'opp', seen = !!verdict();
+        if (mo.who === 'none') { const phn = 'Anything you want to remember about this game';
+          return { h: 'Neither side: here is what Stockfish says', sub: 'Your answer was that neither side made a clear mistake.',
+            pre: `<div class="mk pk"><div class="bdw">${board(p)}</div><div><p class="vd" aria-live="polite">${vdHtml()}</p><textarea maxlength="1000" aria-label="${escq(phn)}" placeholder="${escq(phn)}">${escq(mo.note || '')}</textarea>
+              ${seen ? '' : '<button type="button" class="lk repick">Change my answer</button>'}</div></div>`, answered: true }; }
         const ph = opp ? 'Anything you noticed about their play there' : 'Anything you remember thinking or feeling there';
         return { h: `${mo.move}: ${opp ? 'what went wrong for them?' : 'what was going on for you?'}`,
-          sub: opp ? 'Your pick for where your opponent went wrong. What do you think happened?' : 'Your pick for where you went wrong. What do you remember about that moment?',
+          sub: mo.first ? (opp ? "Your pick for the first mistake: your opponent's. What do you think happened?" : 'Your pick for the first mistake: yours. What do you remember about that moment?')
+            : opp ? 'Your pick for where your opponent went wrong. What do you think happened?' : 'Your pick for where you went wrong. What do you remember about that moment?',
           pre: `<div class="mk pk"><div class="bdw">${board(p)}</div><div><p class="vd" aria-live="polite">${vdHtml()}</p><div class="chips">${chips(opp ? THEIR : WHY, mo.why)}</div><textarea maxlength="1000" aria-label="${escq(ph)}" placeholder="${escq(ph)}">${escq(mo.note || '')}</textarea>
             ${seen ? '' : '<button type="button" class="lk repick">Pick a different move</button>'}</div></div>`, answered: true };
       }
@@ -377,9 +418,13 @@
       if (b.classList.contains('nx')) { if (dirty) { clearTimeout(timer); save(); } step = Math.min(3, step + 1); draw(); return; }
       if (b.classList.contains('back')) { if (dirty) { clearTimeout(timer); save(); } step = Math.max(0, step - 1); draw(); return; }
       if (b.dataset.go) { touched = true; at = Math.max(0, Math.min(line.length - 1, at + +b.dataset.go)); showAt(); return; }
-      if (b.classList.contains('pick')) { const p = line[at]; if (!p.ply) return;
-        ans.moment = { ply: p.ply, move: lab(p), who: mine(p) ? 'me' : 'opp', picked: true, blind: veiled() || !(Array.isArray(s.moves) && s.moves.some((m) => m.wp != null)), why: [], note: '' }; later(300); draw(); return; }
-      if (b.classList.contains('repick')) { at = Math.min(line.length - 1, ans.moment.ply); ans.moment = null; later(300); draw(); return; }
+      if (b.dataset.side) { touched = true;
+        if (b.dataset.side === 'none') { ans.moment = { ply: 0, move: '', who: 'none', picked: true, first: true, blind: veiled() || !(Array.isArray(s.moves) && s.moves.some((m) => m.wp != null)), why: [], note: '' }; later(300); draw(); return; }
+        side = b.dataset.side; at = Math.min(line.length - 1, side === 'white' ? 1 : 2); draw(); return; }
+      if (b.classList.contains('reside')) { side = null; draw(); return; }
+      if (b.classList.contains('pick')) { const p = line[at]; if (!p.ply || p.white !== (side === 'white')) return;
+        ans.moment = { ply: p.ply, move: lab(p), who: mine(p) ? 'me' : 'opp', picked: true, first: true, blind: veiled() || !(Array.isArray(s.moves) && s.moves.some((m) => m.wp != null)), why: [], note: '' }; later(300); draw(); return; }
+      if (b.classList.contains('repick')) { if (ans.moment.who === 'none') side = null; else { at = Math.min(line.length - 1, ans.moment.ply); side = line[at].white ? 'white' : 'black'; } ans.moment = null; later(300); draw(); return; }
       if (b.dataset.k) {
         const list = K() === 'feel' ? ans.feelings : K() === 'moment' ? ans.moment.why : ans.guess.what, k = b.dataset.k, i = list.indexOf(k);
         if (i >= 0) list.splice(i, 1); else list.push(k);
@@ -396,7 +441,7 @@
     el.addEventListener('focusout', (e) => { if (e.target.tagName === 'TEXTAREA' && dirty) { clearTimeout(timer); save(); } });
     // the question about the costliest move appears by itself once the engine has found it
     window.tcRefresh = () => { veil(); if (waiting && (worst() || enginePast())) draw();
-      if (K() === 'moment' && line && picked()) { const vd = el.querySelector('.vd'), h = vdHtml(); if (vd && vd.innerHTML !== h) { vd.innerHTML = h; if (verdict()) { const rp = el.querySelector('.repick'); if (rp) rp.remove(); } } } };
+      if (K() === 'moment' && line && picked()) { const vd = el.querySelector('.vd'), h = vdHtml(); if (vd && vd.innerHTML !== h) { vd.innerHTML = h; if (verdict()) { const bw = el.querySelector('.bdw'); if (bw) bw.innerHTML = board(line[shownPly()]); const rp = el.querySelector('.repick'); if (rp) rp.remove(); } } } };
     document.addEventListener('keydown', (e) => { if (K() !== 'moment' || !line || picked() || !el.querySelector('.bdw') || /TEXTAREA|INPUT/.test((document.activeElement || {}).tagName || '')) return;
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { at = Math.max(0, Math.min(line.length - 1, at + (e.key === 'ArrowLeft' ? -1 : 1))); showAt(); e.preventDefault(); } });
     // typing, or a change not saved yet: the story waits for you

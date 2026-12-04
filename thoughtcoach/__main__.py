@@ -84,7 +84,7 @@ def pgn_finished(path: Path) -> bool:
     return game is not None and game.headers.get("Result", "*") != "*"
 
 
-from .progress import MIN_RECORDED, Declined, Told, too_little  # noqa: E402
+from .progress import Declined, Told, enough, too_little  # noqa: E402
 
 
 def fetch_pgn(game_id: str, folder: Path) -> Path:
@@ -351,10 +351,11 @@ def cmd_review(args: argparse.Namespace) -> int:
             has_voice = bool(recording.get("audio")) or (out_dir / f"{gid}.transcript.json").exists()
             voice_on = has_voice and recording.get("voice") != "off"
             may_decline = not (out_dir / f"{gid}.gaps.json").exists()
+            n_arrows = sum(1 for e in events if e.get("type") == "shape_add")
             if may_decline and not has_voice:
                 n_rec = recorded_moves(align(game, recording, me, None))
-                if n_rec < MIN_RECORDED:
-                    raise Declined(too_little(n_rec, voice_on))
+                if not enough(n_rec, n_arrows):
+                    raise Declined(too_little(n_rec, voice_on, n_arrows))
 
             # 1. Engine analysis, reused if it exists with the same settings.
             analysis_path = out_dir / f"{gid}.json"
@@ -401,8 +402,8 @@ def cmd_review(args: argparse.Namespace) -> int:
             report_progress("thinking")
             thinking = align(game, recording, me, spoken)
             n_rec = recorded_moves(thinking)
-            if may_decline and n_rec < MIN_RECORDED:  # the voice has been read now: still too little
-                raise Declined(too_little(n_rec, voice_on))
+            if may_decline and not enough(n_rec, n_arrows):  # the voice has been read now: still too little
+                raise Declined(too_little(n_rec, voice_on, n_arrows))
             report_progress("thinking", moves_with_thoughts=sum(1 for w in thinking["windows"] if w.get("shapes")))
             write(out_dir / f"{gid}.thinking.json", json.dumps(thinking, indent=2))
             write(out_dir / f"{gid}.thinking.txt", render_windows(thinking, dict(game.headers)))
@@ -421,8 +422,20 @@ def cmd_review(args: argparse.Namespace) -> int:
             tone_mod.LLM = ({"model": args.llm_model, "url": args.ollama_url, "gpu": args.llm_gpu}
                             if not args.no_llm and ollama_available(args.ollama_url) else None)
             report["insights"] = build_insights(game, me, report, thinking, recording, transcript, utterances)
+            # Commentary (a recording made from a video, where the player is talking to viewers): what was said is
+            # explanation, often about the opponent or to the audience, not the player's own mood. The moves and ideas
+            # said are still used; nothing is read from how it sounded.
+            commentary = bool(recording.get("commentary"))
+            if commentary:
+                report["commentary"] = True
+                report["insights"] = [i for i in report["insights"] if i.get("kind") not in ("reaction", "clock", "gave_up", "inner", "hindsight")]
             report["verdict"] = verdict(report, analysis, report["insights"])
             report["tone"] = analyse_tone(game, me, report, recording, transcript, utterances)  # mood against play
+            if commentary:  # who talked on which move stays; no mood is read from it
+                for row in (report["tone"] or {}).get("moves") or []:
+                    if row.get("mood") in ("upbeat", "worried"):
+                        row["mood"] = "neutral"
+                    row.pop("gave_up", None)
             # what your voice showed, for the live page while the rest of the review runs
             report_progress("strike", voice_notes=tone_mod.live_notes(report["tone"]), stats=live_stats(report))
             report["strike"] = early_strike or find_strike(game, analysis, me, strike_threats(engine, game, analysis, me, rules.wp_model))

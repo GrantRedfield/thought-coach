@@ -45,6 +45,9 @@ DECISIVE_LOSS, DECISIVE_SHARE = 0.25, 0.6  # one move this costly, and this shar
 DECISIVE_BEATS = 2  # then the story is that moment and at most one other
 VOICE_KINDS = {"rosy", "worry_held", "gloomy", "gave_up", "inner", "tide"}  # moments your voice tells
 BLUE, DARK_BLUE, GREEN, RED, ORANGE, PURPLE = "#3c78d8", "#1f4fa8", "#15781b", "#c0392b", "#eb6834", "#7b2cbf"
+# A strong move the player drew or said is the same green as the engine's best (one shade apart, so the key can name it);
+# beside one, the engine's own first choice steps back to slate: it was no better, and the player never drew it.
+GREEN_DRAWN, SLATE = "#15781c", "#5b6f8f"
 
 ACCENT = {  # card background accents, by kind
     "try": "#15781b",
@@ -99,7 +102,15 @@ class Ctx:
                 self.boards.append(b.copy())
 
     def quote(self, ply: int) -> str | None:
-        said = [u for u in _said(self.windows.get(ply)) if len(u.split()) >= 3]
+        """What was said on this move, as the card's quote: only lines about the board. Talk that names no piece, square
+        or move (the time control, a word to viewers) is never quoted, and a line a move was picked out of comes first."""
+        moves, rest = [], []
+        for sh in (self.windows.get(ply) or {}).get("shapes", []):
+            u = (sh.get("utterance") or "").strip()
+            if len(u.split()) < 4 or u in moves or u in rest or not CHESS_TALK.search(u):
+                continue
+            (moves if sh.get("move_san") and sh.get("legal") else rest).append(u)
+        said = moves + rest
         return _short(" … ".join(said[:2]), 140) if said else None
 
     def board_before(self, ply: int) -> chess.Board | None:
@@ -129,6 +140,10 @@ def _beat(kind, ply, score, eyebrow, title, body, quote=None, board=None, arrows
 
 
 MAX_TRIES = 2  # moments offered as an exercise before their card
+# a line about the board: it names a piece, a square, or what a move does
+CHESS_TALK = re.compile(r"\b(king|queen|rook|bishop|knight|pawn|pawns|castle|castles|castling|takes?|capture|check|checkmate|mate|"
+                        r"fork|pin|pinned|skewer|sacrifice|sac|trade|exchange|diagonal|file|rank|square|centre|center|kingside|"
+                        r"queenside|attack|defend|threat|threatens?|[a-h][1-8]|[kqrbn]?x?[a-h][1-8])\b", re.I)
 MOVE_LABEL = re.compile(r"\b(\d+)\.(\.\.)?\s?([KQRBNO][^\s,;:()]*|[a-h][^\s,;:()]*)")
 MAX_ANIMATED = 4
 
@@ -197,10 +212,14 @@ def turning_point(c: Ctx) -> list[dict]:
     if made:  # the same move also created a weakness (Aagaard's question 1)
         w = made[0]
         kind = w["kind"].replace("loose ", "") + " loose" if w["kind"].startswith("loose") else w["kind"]
+        kind = "weak square" if kind == "hole" else kind  # the chess term reads oddly in a headline
         why += f" It also left your {kind} on {w['square']}."
     why += _rushed_note(c, m["ply"])
-    arrows = [_arrow(board, x, BLUE) for x in cands if x not in (m["move_san"], best)][:3]
-    arrows += [_arrow(board, m["move_san"], DARK_BLUE), _arrow(board, best, GREEN)]
+    strong = [x for x in (m.get("q4") or {}).get("wrongly_rejected", []) if x in cands and x != m["move_san"]][:2]
+    arrows = [_arrow(board, x, BLUE) for x in cands if x not in (m["move_san"], best, *strong)][:3]
+    arrows += [_arrow(board, m["move_san"], DARK_BLUE)] + [_arrow(board, x, GREEN_DRAWN) for x in strong]
+    if best not in strong:
+        arrows.append(_arrow(board, best, SLATE if strong else GREEN))
     return [_beat("turning", m["ply"], m["wp_loss"] * 3 + 0.3, f"The turning point · move {m['move_number']}",
                   f"{_label(m['ply'], m['move_san'])}", f"Your win chance went from {pct(m['wp_before'])} to "
                   f"{pct(m['wp_after'])}. {why}", c.quote(m["ply"]), board, arrows,
@@ -387,6 +406,9 @@ def threats(c: Ctx) -> list[dict]:
     return out
 
 
+MISSED_LINE_PLIES = 5  # a weakness the engine's line reaches within three of the mover's moves
+
+
 def weaknesses(c: Ctx) -> list[dict]:
     out = []
     for w in c.report["summary"].get("q1_list") or []:
@@ -395,6 +417,7 @@ def weaknesses(c: Ctx) -> list[dict]:
             continue
         sq = chess.parse_square(w["square"])
         kind = w["kind"].replace("loose ", "") + " loose" if w["kind"].startswith("loose") else w["kind"]
+        kind = "weak square" if kind == "hole" else kind  # the chess term reads oddly in a headline
         if w.get("created_by"):
             board = chess.Board(w.get("fen_after") or m["fen"])
             why, frames = "", None
@@ -404,15 +427,25 @@ def weaknesses(c: Ctx) -> list[dict]:
                              "straight for it." + (" You'd pointed at it." if w.get("you") else ""),
                              c.quote(m["ply"]), board, fill={sq: ORANGE}))
         elif w.get("you") and w["side"] == "theirs":
+            if w.get("you_move") and w["you_move"] != w["move"]:
+                continue  # pointed at on another move: later is too late, and earlier the weakness wasn't there yet
             board = chess.Board(m["fen"])
             why, frames = _weak_line(board, w, sq, BLUE)
             when = f" at move {w['you_move']}" if w.get("you_move") else ""
+            # the words quoted are the ones said on the move where it was pointed at, and about that square if any were
+            at = next((x for x in c.moves if x["move_number"] == w.get("you_move")), m)
+            about = [(sh.get("utterance") or "").strip() for sh in (c.windows.get(at["ply"]) or {}).get("shapes", [])
+                     if w["square"] in (sh.get("from"), sh.get("to")) or w["square"] in str(sh.get("said") or "").lower()]
+            said = next((u for u in about if len(u.split()) >= 3), None)
+            found_quote = _short(said, 140) if said else c.quote(at["ply"])
             out.append(_beat("weak_found", m["ply"], 0.45, f"Question 2, weaknesses · move {m['move_number']}",
-                             f"You found the {w['kind'].replace('loose ', 'loose ')}",
+                             f"You spotted the {'weak square' if w['kind'] == 'hole' else w['kind']}",
                              f"You pointed at {w['square']}{when}, and the engine's best line goes right for it: "
-                             f"their {kind} on {w['square']}.{why}", c.quote(m["ply"]), board, fill={sq: BLUE},
+                             f"their {kind} on {w['square']}.{why}", found_quote, board, fill={sq: BLUE},
                              frames=frames))
         elif not w.get("you") and 0.3 <= m["wp_before"] <= 0.7:  # a slow question: only while it's in the balance
+            if len(re.sub(r"\d+\.(\.\.)?", " ", w.get("engine_line") or "").split()) > MISSED_LINE_PLIES:
+                continue  # used only at the end of a long line: too far off to call missed
             board = chess.Board(m["fen"])
             whose = "their" if w["side"] == "theirs" else "your"
             why, frames = _weak_line(board, w, sq, ORANGE)
@@ -421,6 +454,10 @@ def weaknesses(c: Ctx) -> list[dict]:
                              f"line used it, and it doesn't appear in your arrows or words.{why}", None, board,
                              fill={sq: ORANGE}, frames=frames))
     return out
+
+
+STUCK_BELOW = 0.15  # share of its squares a piece can reach, at or under which it counts as stuck
+HOME_ROOK_UNTIL = 20  # before this move a rook on the back rank is simply not developed yet
 
 
 def worst_piece(c: Ctx) -> list[dict]:
@@ -451,6 +488,10 @@ def worst_piece(c: Ctx) -> list[dict]:
                              f"On {w['square']} {had}. {how}", None, board,
                              fill={sq: BLUE}, frames=frames))
         elif not w.get("you"):
+            if w["piece"] == "rook" and m["move_number"] < HOME_ROOK_UNTIL and chess.square_rank(sq) in (0, 7):
+                continue  # every rook on its back rank reaches little before the files open
+            if w["activity"] > STUCK_BELOW:
+                continue  # a piece with that many squares isn't stuck
             out.append(_beat("worst", m["ply"], 0.35 + (0.25 - w["activity"]),
                              f"Question 3, least active piece · move {m['move_number']}", f"Your {w['piece']} was stuck",
                              f"On {w['square']} it reached {w['activity'] * 100:.0f}% of its squares, and it wasn't "
@@ -527,10 +568,13 @@ def _weak_line(board: chess.Board, w: dict, square: int, color: str) -> tuple[st
         if targets:
             hits = (f" From {w['square']} the {PIECE_NAME[piece.piece_type]} hits "
                     + _and([f"the {PIECE_NAME[end.piece_at(s).piece_type]} on {chess.square_name(s)}" for s in targets[:3]]) + ".")
-        else:
+        elif w["kind"] == "hole":
             hits = f" The {PIECE_NAME[piece.piece_type]} settles on {w['square']} and can't be driven away by a pawn."
-    elif w["kind"] != "hole":
-        hits = f" The pawn on {w['square']} falls."
+    if w["kind"] != "hole":
+        # "falls" only when the capture can't simply be taken back
+        taken = piece is not None and not end.is_attacked_by(not piece.color, square)
+        what = "pawn" if "pawn" in w["kind"] else w["kind"].split()[-1]
+        hits = f" The {what} on {w['square']} falls." if taken else ""
     frames[-1]["cap"] += f": on {w['square']}"
     lead = "If you passed, the engine's line is" if w.get("if_passed") else "The engine's line:"
     return f" {lead} {line}.{hits}", frames
@@ -548,9 +592,17 @@ MENTAL = {"tide", "gave_up", "instinct", "inner"}  # from psych.py: their own ca
 
 def insights(c: Ctx) -> list[dict]:
     out = []
+    named = any(w.get("you") for w in c.report["summary"].get("q2_list") or [])
     for i in c.report.get("insights") or []:
         ply = i.get("ply") or 0
         m = c.by_ply.get(ply)
+        if i["kind"] == "named_worst" and named:
+            continue  # the worst-piece card shows the same thing on the board
+        far = re.search(r"\. (\d+) moves later, ", i["body"]) if i["kind"] == "called_it" else None
+        if far and int(far.group(1)) > CALLED_WITHIN:
+            continue  # a square marked that long before is more likely coincidence than foresight
+        if i["kind"] == "instinct" and c.report.get("commentary"):
+            continue  # in a commentary the first arrow is often a pointer for viewers, not a first idea
         frames = move_frames(c, mentioned_moves(c, i["body"]), predicted=i["kind"] == "read_plan") if c.played else []
         board = chess.Board(m["fen"]) if m and i["kind"] not in ("read_plan",) and not frames else None
         mental = i["kind"] in MENTAL
@@ -561,6 +613,9 @@ def insights(c: Ctx) -> list[dict]:
         out.append(_beat(i["kind"] if mental else "insight", ply, i.get("weight", 0.5) * (0.9 if mental else 0.75),
                          eyebrow, i["head"], _short(i["body"], 260), None, board, frames=frames))
     return out
+
+
+CALLED_WITHIN = 4  # moves between marking a square and the move that landed on it
 
 
 COSTLY_STEP = 0.05  # a move in a forcing run that gave away this much win chance cost something
@@ -587,7 +642,8 @@ def strike(c: Ctx) -> list[dict]:
             if san in ideas or squares in ideas:
                 text += " You saw it coming: you'd drawn it."
         if s.get("break"):
-            text += " Earlier, " + s["break"]["text"][0].lower() + s["break"]["text"][1:]
+            # the first pawn break can come before the strike or after it
+            text += (" Earlier, " if s["break"].get("ply", 0) <= s["ply"] else " Later, ") + s["break"]["text"][0].lower() + s["break"]["text"][1:]
         eyebrow, title = f"First strike · move {s['move_number']}", "You struck first" if s["side"] == "you" else "They struck first"
         quote = c.quote(s["ply"]) if s["side"] == "you" else None
         first = c.by_ply.get(s["ply"]) or {}
@@ -623,13 +679,26 @@ def clock(c: Ctx) -> list[dict]:
         return []
     first = tt_moves[0]
     return [_beat("clock", first["ply"], lost * 1.5, f"The clock · move {first['move_number']}", "The clock took over",
-                  f"From move {first['move_number']} you had under {c.tt:.0f}s. {pct(lost)} of win chance went in "
-                  f"those {len(tt_moves)} moves.", c.quote(first["ply"]), stat=f"{first['clock_before']:.0f}s")]
+                  f"From move {first['move_number']} you had under {c.tt:.0f}s. "
+                  + (f"{pct(lost)} of win chance went in those {len(tt_moves)} moves." if lost <= 1 else
+                     f"Your win chance swung back and forth: the drops over those {len(tt_moves)} moves add up to more than a whole game."), c.quote(first["ply"]), stat=f"{first['clock_before']:.0f}s")]
 
 
 def _few(x: float) -> str:
     """2.5 -> '2 or 3', 2 -> '2'."""
     return f"{int(x)} or {int(x) + 1}" if x != int(x) else f"{int(x)}"
+
+
+FIZZLE = 0.03  # win chance their move handed back, from which it wasn't the problem with yours
+
+
+def _fizzled(c: Ctx, m: dict) -> bool:
+    """Their threat was played right after your move and lost them ground: your move wasn't worse because of it."""
+    threat, nxt = (m.get("q3") or {}).get("threat_san"), c.by_ply.get(m["ply"] + 2)
+    if not threat or not nxt or not c.played or m["ply"] >= len(c.played) or m.get("wp_after") is None:
+        return False
+    reply = c.boards[m["ply"]].san(c.played[m["ply"]])
+    return reply.rstrip("+#") == threat.rstrip("+#") and (nxt.get("wp_before") or 0) - m["wp_after"] >= FIZZLE
 
 
 def reply_seen(c: Ctx, m: dict) -> str | None:
@@ -1129,9 +1198,10 @@ def build(report: dict, analysis: dict, thinking: dict | None, game: chess.pgn.G
             "badges": {str(p): b["primary"] for p, b in badges.of_report(report).items()},
             "marks": {str(m["ply"]): {"all": (badges.of_report(report).get(m["ply"]) or {}).get("all", []),
                                       "rejected": (m.get("q4") or {}).get("wrongly_rejected") or [],
-                                      "threat": (m.get("q3") or {}).get("threat_san"), "played": m["move_san"]}
+                                      "threat": (m.get("q3") or {}).get("threat_san"), "played": m["move_san"],
+                                      "threat_fizzled": _fizzled(c, m)}
                       for m in report.get("moves", []) if not m.get("skipped")},
-            "voice_off": report.get("voice") == "off", "tries": tries[:MAX_TRIES], "date": g.get("date"),
+            "voice_off": report.get("voice") == "off", "tries": tries[:MAX_TRIES], "date": g.get("date"), "time": g.get("time"),
             "try_fen": {ply: c.by_ply[ply]["fen"] for ply in tries[:MAX_TRIES]},
             "truths": [{"head": f["head"], "body": f["body"], "sure": f["sure"], "n": f["n"], "good": f["good"]}
                        for f in (history or {}).get("truths", [])], "games": (history or {}).get("games"),
@@ -1222,6 +1292,13 @@ def _style_map(sm: dict, more: dict | None = None) -> str:
     lean = "" if sm["established"] else " (leaning that way: one of the two isn't settled yet)"
     usual_line = (f"Usually you're a <b style='color:{ucol}'>{uname}</b>{lean}, from {sm['games']} games. " if gname else
                   f"From {sm['games']} games{lean}. ")
+    # A game is only placed on the map when both of its measures could be read. When one couldn't, say so, and don't
+    # promise a "this game" dot in the key.
+    if len(g) != 2:
+        short = ("you drew your opponent's idea on too few moves to say how often it came first" if "breadth" in g
+                 else "too few of its decisions had arrows to say how widely you looked" if "their_first" in g
+                 else "too few of its moves had arrows")
+        parts.append(f"This game isn't on the map: {short}.")
     summary = f"<div class='si sdef'><p>{usual_line}{' '.join(_e(x_) for x_ in parts)}</p><p class='tapme'>Tap or hover a style to see what it means.</p></div>"
 
     past_key = f"<span><i class='k past'></i>Your last {len(tr)} games</span>" if tr else ""
@@ -1239,7 +1316,7 @@ def _style_map(sm: dict, more: dict | None = None) -> str:
     <div class='xax' aria-hidden='true'><span class='xend'>◀ Fewer arrows drawn</span><span class='xend'>More arrows drawn ▶</span></div>
   </div>
   <p class='axcap'><b>Across:</b> how often you drew 4 or more arrows, your moves and theirs. <b>Up:</b> how often you drew your opponent's idea before any move of your own.</p>
-  <p class='mkey'><span><i class='k usual'></i>Your usual</span><span><i class='k game'></i>This game</span>{past_key}</p>
+  <p class='mkey'><span><i class='k usual'></i>Your usual</span>{"<span><i class='k game'></i>This game</span>" if len(g) == 2 else ""}{past_key}</p>
 </div>
 <div class='sinfo' aria-live='polite'>{summary}{''.join(infos)}</div>
 </div>"""
@@ -1389,7 +1466,8 @@ def _board_svg(b: dict, orientation: chess.Color) -> str:
                            fill={sq: col + "cc" for sq, col in b["fill"].items()})
 
 
-KEY_ARROW = {BLUE: "you considered", DARK_BLUE: "you played", GREEN: "engine's best", RED: "their threat",
+KEY_ARROW = {BLUE: "you considered", DARK_BLUE: "you played", GREEN: "engine's best", GREEN_DRAWN: "strong move you found",
+             SLATE: "engine's first choice", RED: "their threat",
              ORANGE: "the strike"}
 KEY_FILL = {ORANGE: "the weakness", BLUE: "you saw it", PURPLE: "stuck piece"}
 
@@ -1471,8 +1549,8 @@ def _headline(b: dict, mark: dict | None) -> tuple[str, str]:
         return b["title"], b["body"]
     kinds, played = mark.get("all") or [], mark.get("played") or "the move you played"
     if "rejected" in kinds and mark.get("rejected"):
-        head, line = "You found the idea, then played something else", f"{mark['rejected'][0]} was in your recorded thinking, and you played {played}."
-    elif "threat" in kinds:
+        head, line = "You found the idea, then played something else", f"{mark['rejected'][0]}, a strong move, was in your recorded thinking, and you played {played}."
+    elif "threat" in kinds and not mark.get("threat_fizzled"):
         head = "Their idea was left on the board"
         line = f"{mark['threat']} was still there after {played}." if mark.get("threat") else f"{played} didn't answer their threat."
     elif "not_recorded" in kinds:
@@ -1516,26 +1594,23 @@ def _strength(story: dict) -> str | None:
 
 
 def try_slide(story: dict, b: dict, player: str | None, index: int) -> str:
-    """'Before you read on: what would you play here?' The position before the move, no arrows, and a way to practice
-    it in the puzzle trainer (which brings you back to this card) or to skip straight to the explanation."""
+    """'Before you read on: what would you play here?' The position before the move, no arrows: the reader takes half
+    a minute to find two moves, then goes on to the next card. Nothing here leads out of the story."""
     fen = (story.get("try_fen") or {}).get(b["ply"]) or b.get("fen")
     if not fen:
         return ""
     board = chess.Board(fen)
     svg = _board_svg({"fen": fen, "arrows": [], "fill": {}}, chess.WHITE if story.get("color") != "black" else chess.BLACK)
     pid = f"{story['id']}-{b['ply']}"
-    back = urllib.parse.quote(game_url(story["id"], story=True) + f"/#s{index + 1}", safe="/")
-    url = f"/puzzles/#{'sample' if player else 'game'}/{pid}?back={back}"
     side = "White" if board.turn == chess.WHITE else "Black"
     # the same parts, in the same order, as a moment's card (so it lays out like one); "tryslide" keeps the words
     # addressed to the reader when the page is retold in the third person
     return (f"<p class='eyebrow tryslide'>Before you read on</p><h2 class='tryslide'>{side} to play. What would you play here?</h2>"
             f"<div class='visual'><div class='board'>{svg}</div></div>"
-            "<p class='body tryslide'>Find two candidate moves worth calculating, and what the opponent wants, then choose. "
-            "The next card shows what happened.</p>"
+            f"<p class='body tryslide'>Take 30 seconds and come up with two moves for {side}. "
+            "Then continue to the next card to see what happened.</p>"
             f"<p class='tried tryslide' data-ref='{'sample' if player else 'mine'}:{_e(pid)}' hidden></p>"
-            f"<div class='end tryslide'><a class='practice' href='{_e(url)}'>Practice this position</a>"
-            "<button type='button' class='skip'>Skip to the explanation</button></div>")
+            "<div class='end tryslide'><button type='button' class='skip'>Continue</button></div>")
 
 
 def _evline(went: str) -> str:
@@ -1682,10 +1757,15 @@ counts there even when no chess idea could be picked out of the words. The openi
         for k, (kind, h) in enumerate(slides))
     bars = "".join("<i><b></b></i>" for _ in slides)
     # Built outside the f-string: a backslash inside its braces needs Python 3.12 (the worker runs 3.11).
+    # When the game was played (UTC), for the reader's own story: the "what would you play here?" cards are a quiz on a
+    # game still fresh in mind, so the page leaves them out once a day has passed (QUIZ_HOURS in the script below).
+    played = ""
+    if not player and re.fullmatch(r"\d{4}\.\d\d\.\d\d", str(story.get("date") or "")) and re.fullmatch(r"\d\d:\d\d:\d\d", str(story.get("time") or "")):
+        played = f" data-played='{story['date'].replace('.', '-')}T{story['time']}Z'"
     plies_json = json.dumps({"plies": story.get("plies") or [], "white": story.get("color") != "black"}).replace("</", "<\\/")
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Your game · {_e(story['id'])}</title>
-<style>{CSS}{badges.CSS}{ui.CSS}</style>{PRACTICE_GUARD}</head><body><main class="story" aria-live="polite">
+<style>{CSS}{badges.CSS}{ui.CSS}</style>{PRACTICE_GUARD}</head><body{played}><main class="story" aria-live="polite">
 <div class="bars">{bars}</div><details class="chapters"><summary aria-label="All cards">☰</summary><ol>{chapters}</ol></details>
 <div class="resume reader" hidden><button type="button" class="u-btn go">Resume where you left off</button><button type="button" class="u-btn fromstart">Start over</button></div><button class="close" type="button" onclick="location.href='{_e(game_url(story['id']))}'" aria-label="Close">×</button>
 {body}<button class="nav prev" type="button" aria-label="Previous card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
@@ -1975,7 +2055,9 @@ blockquote { margin:0; padding:10px 14px; border-left:3px solid var(--accent); b
 .smap .trail line { stroke:#ffd43b; stroke-width:3; stroke-dasharray:6 4; vector-effect:non-scaling-stroke; }
 .smap .mband { position:absolute; pointer-events:none; border-radius:12px; background:#3a3a40e6; border:2px solid #ffffffd9;
   display:grid; place-items:center; }
-.smap .mband span { font-size:12px; font-weight:800; color:#fff; letter-spacing:.04em; text-transform:uppercase; white-space:nowrap; }
+/* the name sits on the box's top edge, outside it: a dot inside the box never covers it */
+.smap .mband span { position:absolute; left:-2px; bottom:100%; margin-bottom:3px; padding:1px 8px; border-radius:7px; background:#3a3a40; border:1px solid #ffffff8c;
+  font-size:11px; font-weight:800; color:#fff; letter-spacing:.04em; text-transform:uppercase; white-space:nowrap; }
 .smap .pdot { position:absolute; width:9px; height:9px; border-radius:50%; background:#b197fc; transform:translate(-50%, -50%);
   pointer-events:none; box-shadow:0 0 0 2px #0c0c0e; }
 .mkey { display:flex; flex-wrap:wrap; gap:4px 14px; margin:6px 0 0 38px; font-size:12px; color:#ffffffb3; }
@@ -2088,6 +2170,8 @@ blockquote { margin:0; padding:10px 14px; border-left:3px solid var(--accent); b
    instead of spilling under the progress bars and the arrows */
 .slide { overflow-y:auto; align-items:safe center; scrollbar-width:none; }
 .slide::-webkit-scrollbar { display:none; }
+/* where the arrows sit at the bottom of the screen the card ends above them, so its text never scrolls underneath */
+@media (max-width:899.98px), (max-height:519.98px) { .slide { bottom:84px; padding-bottom:14px; } }
 .hint { position:absolute; bottom:8px; width:100%; text-align:center; font-size:11.5px; color:#ffffff73; margin:0; z-index:4;
   pointer-events:none; }
 @media (hover: none) { .hint .keys { display:none; } }
@@ -2095,6 +2179,17 @@ blockquote { margin:0; padding:10px 14px; border-left:3px solid var(--accent); b
 
 JS = """
 (() => {
+  // The think-first cards are a quiz on a game still fresh in mind. A day after it was played those cards are taken out,
+  // with their progress bar and their line in the list of cards; the numbers other cards are known by are shifted to match.
+  const QUIZ_HOURS = 24, played = Date.parse(document.body.dataset.played || '');
+  const every = [...document.querySelectorAll('.slide')];
+  const gone = played && Date.now() - played > QUIZ_HOURS * 3600e3 ? every.map((s, k) => (s.dataset.kind === 'try' ? k : -1)).filter(k => k >= 0) : [];
+  const remap = (k) => k - gone.filter(g => g < k).length;
+  if (gone.length) {
+    const bi = [...document.querySelectorAll('.bars i')], li = [...document.querySelectorAll('.chapters li')];
+    gone.forEach(k => { every[k].remove(); if (bi[k]) bi[k].remove(); if (li[k]) li[k].remove(); });
+    document.querySelectorAll('.chapters [data-go]').forEach(b => { b.dataset.go = remap(+b.dataset.go); });
+  }
   const slides = [...document.querySelectorAll('.slide')], bars = [...document.querySelectorAll('.bars b')];
   const prev = document.querySelector('.nav.prev'), next = document.querySelector('.nav.next');
   const count = document.querySelector('.hint .count');
@@ -2112,9 +2207,34 @@ JS = """
   // anonymous counts: a player's own story opened, and read to the last card (the public sample counts separately)
   const own = location.pathname.indexOf('/u/') === 0; let ended = false;
   if (own) try { navigator.sendBeacon('/api/event', 'story_open'); } catch (e) {}
+  // On a phone a card is made to fit the screen, so reading the story is only ever a tap, never a scroll: first the
+  // board gets smaller (down to BOARD_MIN of the width), then the whole card. Below FIT_MIN the text would be too
+  // small to read: then the card keeps that size and scrolls as before.
+  const FIT_MIN = 0.72, BOARD_MIN = 0.58, phone = matchMedia('(max-width:899.98px), (max-height:519.98px)');
+  function fit(slide) {
+    const inner = slide && slide.querySelector('.inner');
+    if (!inner) return;
+    const vis = inner.querySelector(':scope > .visual');
+    inner.style.zoom = '';
+    if (vis) { vis.style.maxWidth = ''; vis.style.marginInline = ''; }
+    if (!phone.matches) return;
+    const cs = getComputedStyle(slide), room = slide.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    let need = inner.offsetHeight;
+    if (need > room + 1 && vis && vis.querySelector('.board')) {
+      const w = vis.offsetWidth;
+      vis.style.maxWidth = Math.max(BOARD_MIN * w, w - (need - room)) + 'px'; vis.style.marginInline = 'auto';
+      need = inner.offsetHeight;
+    }
+    if (need > room + 1) inner.style.zoom = Math.max(FIT_MIN, room / need).toFixed(3);
+    slide.scrollTop = 0;
+  }
+  addEventListener('resize', () => fit(slides[i]));
+  addEventListener('toggle', e => { if (e.target.open === false) fit(slides[i]); }, true);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fit(slides[i]));
   function show(n) {
     i = Math.max(0, Math.min(slides.length - 1, n));
     slides.forEach((s, k) => s.classList.toggle('on', k === i));
+    fit(slides[i]);
     bars.forEach((b, k) => b.style.width = k <= i ? '100%' : '0');
     prev.disabled = i === 0;
     next.disabled = i === slides.length - 1;
@@ -2134,7 +2254,7 @@ JS = """
     if (r && r.san) { t.textContent = `You chose ${r.san} when you practiced it (${r.grade}). The next card shows what happened in the game.`; t.hidden = false;
       const nx = t.closest('.slide').nextElementSibling, inner = nx && nx.querySelector('.inner');  // and on the card it explains
       if (inner) { const c = document.createElement('p'); c.className = 'tried'; c.textContent = `You chose ${r.san} here (${r.grade}). This is what happened in the game.`; inner.prepend(c); } } } catch (e) {} });
-  const hs = /^#s([0-9]+)$/.exec(location.hash); if (hs) setTimeout(() => show(+hs[1]), 0);
+  const hs = /^#s([0-9]+)$/.exec(location.hash); if (hs) setTimeout(() => show(remap(+hs[1])), 0);
   // the card list: jump to any card
   const chap = document.querySelector('.chapters');
   document.querySelectorAll('.chapters [data-go]').forEach(b => b.onclick = () => { chap.open = false; show(+b.dataset.go); });

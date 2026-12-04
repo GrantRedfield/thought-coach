@@ -268,6 +268,14 @@ def test_admin_is_for_the_owner_only(api, monkeypatch):
     assert r["statusCode"] == 200 and "AbCd1234" in r["body"] and "boom" in r["body"] and "LucidChess" in r["body"]
     assert "Needs attention" in r["body"] and "sent a game and have no finished review" in r["body"] and "Why reviews failed" in r["body"]
     assert "Got a review back" in r["body"] and "What gets recorded" in r["body"]
+    # the page's files are fetched together, not one after another: the page itself reads almost nothing from storage
+    import threading
+    seen, real = [], api.fake_s3.get_object
+    monkeypatch.setattr(api.fake_s3, "get_object", lambda Bucket, Key: (seen.append(threading.current_thread() is threading.main_thread()), real(Bucket, Key))[1])
+    again = api.handler(event("GET", "/api/admin", cookies=[owner]), None)
+    assert again["statusCode"] == 200 and "boom" in again["body"] and not api._WARM
+    assert seen.count(False) > 60 and seen.count(True) < 15, (seen.count(False), seen.count(True))
+    monkeypatch.setattr(api.fake_s3, "get_object", real)
     # the owner names another admin: that player can read the page, can't change who is an admin, and can be removed again
     api.fake_s3.put_object(Bucket="site", Key="status/lucidchess/WxYz5678.json",
                            Body=json.dumps({"state": "queued", "queued_at": __import__("time").time() - 90}).encode())
@@ -329,6 +337,58 @@ def _seed(api):
     api.fake_s3.put_object("site", "u/lucidchess/games/ZzZz9999/index.html", "<p>other</p>")
     api.fake_s3.put_object("site", "status/lucidchess/AbCd1234.json", json.dumps({"game_id": "AbCd1234", "state": "done", "found": {"moves": 40}}))
     api.fake_s3.put_object("data", "users/lucidchess.json", json.dumps({"id": "lucidchess", "name": "LucidChess", "key": "k"}))
+
+
+def _player(api, uid, **more):
+    api.fake_s3.put_object("site", f"u/{uid}/index.html", "<!doctype html><html><head><title>t</title></head><body><p>their home</p></body></html>")
+    api.fake_s3.put_object("site", f"u/{uid}/games/AbCd1234/index.html", "<html><head></head><body><p>their review</p></body></html>")
+    api.fake_s3.put_object("site", f"status/{uid}/AbCd1234.json", json.dumps({"game_id": "AbCd1234", "state": "done"}))
+    api.fake_s3.put_object("data", f"users/{uid}.json", json.dumps({"id": uid, "name": uid.title(), "key": "k" + uid, **more}))
+
+
+def test_the_person_running_the_site_can_open_a_players_pages_as_they_see_them(api):
+    _seed(api)
+    _player(api, "someplayer")
+    owner = [f"tc_session={api.make_session('lucidchess')}"]
+    r = _page(api, "/u/someplayer/games/AbCd1234/", cookies=owner)
+    assert r["statusCode"] == 200 and "<p>their review</p>" in r["body"] and r["headers"]["Cache-Control"] == "private, no-store"
+    # it says whose page this is, and the page can't ask for anything personal (notes, reset routine, training)
+    head = r["body"].split("<body>")[0]
+    assert "Admin view: Someplayer" in head and head.index("<script>") < head.index("</head>")
+    for personal in ("reflections?", "routine", "training"):
+        assert personal in head
+    assert _page(api, "/status/someplayer/AbCd1234.json", cookies=owner)["statusCode"] == 200
+    # each page opened is logged with that player's data, and goes when they delete their account
+    _page(api, "/u/someplayer/", cookies=owner)
+    logs = [json.loads(v) for (b, k), v in api.fake_s3.objects.items() if b == "data" and k.startswith("access/someplayer/")]
+    assert [x["page"] for x in logs[0]["looks"]] == ["/games/AbCd1234/", "/"] and logs[0]["looks"][0]["by"] == "lucidchess"
+    api.handler(event("POST", "/api/account/delete", cookies=[f"tc_session={api.make_session('someplayer')}"]), None)
+    assert not [k for (b, k) in api.fake_s3.objects if k.startswith("access/someplayer/")]
+    # the owner's own pages are served untouched
+    assert _page(api, "/u/lucidchess/games/AbCd1234", cookies=owner)["body"] == "<p>review</p>"
+
+
+def test_a_player_who_switched_sharing_off_is_never_opened(api):
+    from thoughtcoach import consent
+
+    _seed(api)
+    _player(api, "quietplayer", puzzles=False)
+    owner = [f"tc_session={api.make_session('lucidchess')}"]
+    for path in ("/u/quietplayer/", "/u/quietplayer/games/AbCd1234/"):
+        r = _page(api, path, cookies=owner)
+        assert r["statusCode"] == 401 and "<p>their" not in r["body"] and "aren't open to you" in r["body"]
+    assert _page(api, "/status/quietplayer/AbCd1234.json", cookies=owner)["statusCode"] == 401
+    assert not [k for (b, k) in api.fake_s3.objects if k.startswith("access/")]
+    # the same rule the research gate uses, for every setting of the switch
+    for user in ({"id": "p"}, {"id": "p", "puzzles": True}, {"id": "p", "puzzles": False}):
+        api.fake_s3.put_object("data", "users/p.json", json.dumps(user))
+        assert api.operator_view(event("GET", "/u/p/", cookies=owner), "p") == consent.readable(user)
+    # an admin the owner named, another player, and nobody at all: none of them gets in
+    _player(api, "someplayer")
+    api.fake_s3.put_object("data", "admins.json", json.dumps({"admins": ["helper"]}))
+    for who in (["tc_session=" + api.make_session("helper")], ["tc_session=" + api.make_session("quietplayer")], None):
+        assert _page(api, "/u/someplayer/", cookies=who)["statusCode"] == 401
+        assert api.operator_view(event("GET", "/u/someplayer/", cookies=who), "someplayer") is None
 
 
 def test_reviews_are_private_by_default(api):
@@ -831,6 +891,11 @@ def test_a_move_the_player_marked_themselves_is_saved_as_their_pick(api):
     assert post({"game": "AbCd1234", "moment": {"ply": 35, "move": "18. b4", "who": "me", "picked": True, "blind": True, "why": []}}) == 200   # the pick alone is worth keeping
     assert got() == {"ply": 35, "move": "18. b4", "why": [], "note": "", "who": "me", "picked": True, "blind": True}
     # the opponent's move: its own reasons, and the player's-own reasons don't apply
+    # who made the first mistake: a side and a move, or "neither" (no move)
+    assert post({"game": "AbCd1234", "moment": {"ply": 12, "move": "6... h6", "who": "me", "picked": True, "first": True, "why": []}}) == 200
+    assert got()["first"] is True and got()["who"] == "me"
+    assert post({"game": "AbCd1234", "moment": {"ply": 0, "who": "none", "picked": True, "first": True, "why": ["rushed"]}}) == 200
+    assert got() == {"ply": 0, "move": "", "why": [], "note": "", "who": "none", "picked": True, "first": True, "blind": False}
     assert post({"game": "AbCd1234", "moment": {"ply": 36, "move": "18... Qd7", "who": "opp", "picked": True, "why": ["threat", "rushed"]}}) == 200
     assert got() == {"ply": 36, "move": "18... Qd7", "why": ["threat"], "note": "", "who": "opp", "picked": True, "blind": False}
     assert api.handler(event("GET", "/api/line", cookies=[]), None)["statusCode"] == 401   # the game's moves: signed-in players only
@@ -842,8 +907,8 @@ def test_the_games_moves_come_with_the_side_the_signed_in_player_had(api, monkey
     monkeypatch.setattr(api.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(game).encode()))
     api.get_or_create_user("pat", "Pat"); api.get_or_create_user("sam", "Sam")
     get = lambda who: json.loads(api.handler(event("GET", "/api/line", cookies=["tc_session=" + api.make_session(who)], query={"g": "AbCd1234"}), None)["body"])  # noqa: E731
-    assert get("pat") == {"moves": "e4 e5 Nf3", "color": "black"}
-    assert get("sam") == {"moves": "e4 e5 Nf3", "color": None}   # not their game: no side
+    assert get("pat") == {"moves": "e4 e5 Nf3", "color": "black", "draw": False}
+    assert get("sam") == {"moves": "e4 e5 Nf3", "color": None, "draw": False}   # not their game: no side
     game["variant"] = "chess960"
     assert get("pat") == {"moves": ""}                             # not standard chess: no board
 
@@ -882,3 +947,23 @@ def test_a_game_with_too_little_recorded_thinking_is_refused_at_upload(api):
 def test_the_upload_and_the_review_agree_on_how_much_is_too_little(api):
     from thoughtcoach import progress, style
     assert api.MIN_RECORDED == progress.MIN_RECORDED == style.MIN_GAME
+
+
+def test_the_admin_page_lists_a_declined_game_apart_from_failures(api, monkeypatch):
+    """A game with too little recorded thinking was declined, not failed: its own count and section, no failure."""
+    class Q:
+        def get_queue_attributes(self, **kw):
+            return {"Attributes": {"ApproximateNumberOfMessages": "0", "ApproximateNumberOfMessagesNotVisible": "0"}}
+    class G:
+        def describe_auto_scaling_groups(self, **kw):
+            return {"AutoScalingGroups": [{"Instances": [], "DesiredCapacity": 0, "MaxSize": 1}]}
+    monkeypatch.setattr(api, "sqs", Q())
+    monkeypatch.setattr(api, "asg", G())
+    api.get_or_create_user("lucidchess", "LucidChess")
+    api.fake_s3.put_object(Bucket="site", Key="status/lucidchess/AbCd1234.json", Body=json.dumps(
+        {"state": "error", "declined": True, "error": "Only 4 of your moves had an arrow or words behind them. More.",
+         "updated": __import__("time").time()}).encode())
+    page = api.handler(event("GET", "/api/admin", cookies=["tc_session=" + api.make_session("lucidchess")]), None)["body"]
+    assert "<b>1</b><span>declined</span>" in page and '<b class="bad">0</b><span>failed</span>' in page
+    assert "Declined, last 30 days" in page and "No failed reviews in the last 30 days." in page
+    assert "<tr class='declined'>" in page and "<td>declined</td>" in page
