@@ -3,7 +3,7 @@
 Each reviewed move keeps the order its arrows were drawn in (gaps.move_order). Four habits come out of it, each
 set against how often those moves went wrong (costly, time trouble left out):
 
-  their idea first     did you draw what your opponent wants before your own candidates?
+  their idea first     how many of your passes (looks) started with what your opponent wants?
   forcing moves first  when you drew a check or capture, was it the first thing you looked at?
   coming back          did you draw a move, look at others, and come back to it?
   the good move        where did the first good move come among the moves you drew?
@@ -15,6 +15,7 @@ import html
 import statistics
 
 from . import bayes
+from . import gaps
 
 MIN_MOVES = 8  # moves behind a habit before it's shown
 
@@ -46,20 +47,23 @@ def habits(games: list[dict]) -> list[dict]:
     rows = moves(games)
     out = []
 
-    def add(key, title, rows_, test, share_word, yes_word, no_word, extra=None):
+    def add(key, title, rows_, test, share_word, yes_word, no_word, extra=None, share=None):
         if len(rows_) < MIN_MOVES:
             return
         (ky, ny), (kn, nn) = _split(rows_, test)
-        e = {"key": key, "title": title, "share": (ny, len(rows_)), "share_word": share_word,
+        e = {"key": key, "title": title, "share": share or (ny, len(rows_)), "share_word": share_word,
              "yes": (ky, ny), "no": (kn, nn), "yes_word": yes_word, "no_word": no_word, "p": None, "extra": extra}
         if ny and nn:
             prior = bayes.sceptic((ky + kn) / (ny + nn))
             e["p"] = bayes.prob_greater_prior(kn, nn, ky, ny, prior)  # the chance the habit goes with fewer costly moves
         out.append(e)
 
-    add("threat", "Their idea first",
-        [m for m in rows if m["order"]["threat_first"] is not None], lambda m: m["order"]["threat_first"],
-        "of the time you drew their idea before your own moves", "their idea first", "your moves first")
+    # Every pass counts: each time you start drawing again after clearing the board is its own look. The share is of
+    # passes; the costly-move comparison is of decisions (those where at least half the passes started with theirs).
+    both = [m for m in rows if gaps.starts(m["order"]) is not None]
+    add("threat", "Their idea first", both, lambda m: gaps.their_led(m["order"]),
+        "of your looks started with their idea, not a move of your own", "mostly their idea first", "mostly your moves first",
+        share=(sum(gaps.starts(m["order"])[0] for m in both), sum(gaps.starts(m["order"])[1] for m in both)))
     add("forcing", "Forcing moves first",
         [m for m in rows if m["order"]["forcing_drawn"]], lambda m: m["order"]["first_forcing"],
         "of the time your first arrow was the check or capture", "forcing move first", "forcing move later")

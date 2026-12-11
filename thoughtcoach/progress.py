@@ -41,6 +41,17 @@ ELSEWHERE = ("For this game, lichess's own computer analysis (Stockfish) will te
              "Next game, draw an arrow for each move you consider, yours and theirs, and {voice} say your thinking out loud.")
 
 
+# Moves of your own before a game is reviewed, or counted among your games: a game agreed drawn or given up in the
+# opening has no decisions in it to review, and would sit in every chart as an empty bar.
+MIN_PLAYED = 8
+
+
+def too_short(n: int) -> str:
+    """What the player is told when a game ended after too few of their moves (n) to be reviewed."""
+    return (f"This game ended after {n} of your moves, and a review needs at least {MIN_PLAYED}: "
+            "there is not enough of a game here to review. Your next full game will be reviewed as usual.")
+
+
 def enough(n: int, arrows: int) -> bool:
     """Whether a game has enough recorded thinking to review: MIN_RECORDED moves with an arrow or words behind them, or
     more than MIN_RECORDED arrows and circles drawn in all (a short game where a lot was drawn on a few moves)."""

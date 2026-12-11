@@ -33,6 +33,7 @@ from .engine import WP_MODELS, Engine, EngineSettings, find_stockfish
 from .gaps import Thresholds, build, engine_evaluator
 from . import style
 from .gaps import render as render_gaps
+from . import gaps as gaps_mod
 from .progress import report as report_progress
 from .report import render
 from .voice import ollama_available, transcribe, utterances, voice_events, warm_up
@@ -84,7 +85,7 @@ def pgn_finished(path: Path) -> bool:
     return game is not None and game.headers.get("Result", "*") != "*"
 
 
-from .progress import Declined, Told, enough, too_little  # noqa: E402
+from .progress import MIN_PLAYED, Declined, Told, enough, too_little, too_short  # noqa: E402
 
 
 def fetch_pgn(game_id: str, folder: Path) -> Path:
@@ -240,10 +241,15 @@ def write_story(report: dict, analysis: dict, thinking: dict | None, game, out_d
         history["yours"] = masters.your_rates(loaded)
         history["vs_masters"] = masters.gaps(history["yours"])
         history["search"] = masters.search([m for g in loaded for m in g["report"]["moves"]])
+        from . import swindled  # the games you were winning and didn't win: what they have in common
+        history["swindled"] = swindled.across(loaded)
+        from . import sins  # the seven sins: in how many of your games each one showed
+        history["sins"] = sins.across(loaded)
         from . import splits  # how your thinking changes with the game, and where that showed in this one
         history["splits"] = splits.findings(splits.of_games(loaded))
         this = next((g for g in loaded if g["id"] == report["game"]["id"]), None)
-        history["split_moments"] = splits.moments(this, history["splits"]) if this else []
+        # the story's pattern cards: only situations where the moves themselves cost more (not drawing or talking less)
+        history["split_moments"] = splits.quality_moments(this, splits.quality_findings(loaded)) if this else []
         from . import style  # your thinking style from your other games (beta: shown only once it's established)
         others = [g for g in loaded if g["id"] != report["game"]["id"]]
         history["style"] = style.profile(others)
@@ -318,7 +324,7 @@ def live_stats(report: dict) -> dict:
     thought = [m for m in ms if (m.get("order") or {}).get("ideas")]
     return {"decisions": len(thought),
             "best_found": sum(1 for m in thought if m.get("best_move_san") in ((m.get("q4") or {}).get("found") or [])),
-            "their_first": sum(1 for m in thought if (m.get("order") or {}).get("threat_first")),
+            "their_first": sum(1 for m in thought if gaps_mod.their_led(m.get("order"))),
             "wide": sum(1 for m in thought if style.wide(m)),
             "accurate": sum(1 for m in ms if (m.get("wp_loss") or 0) < 0.02), "moves": len(ms)}
 
@@ -351,6 +357,9 @@ def cmd_review(args: argparse.Namespace) -> int:
             has_voice = bool(recording.get("audio")) or (out_dir / f"{gid}.transcript.json").exists()
             voice_on = has_voice and recording.get("voice") != "off"
             may_decline = not (out_dir / f"{gid}.gaps.json").exists()
+            n_mine = sum(1 for i, _ in enumerate(game.mainline()) if (i % 2 == 0) == (me == game.board().turn))
+            if may_decline and n_mine < MIN_PLAYED:  # agreed drawn or given up in the opening: nothing to review
+                raise Declined(too_short(n_mine))
             n_arrows = sum(1 for e in events if e.get("type") == "shape_add")
             if may_decline and not has_voice:
                 n_rec = recorded_moves(align(game, recording, me, None))

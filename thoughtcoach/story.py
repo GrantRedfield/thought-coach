@@ -34,6 +34,7 @@ import chess.svg
 from .critical import _said
 from .coach import human_tc
 from .gametype import classify
+from . import swindled, sins
 from .strike import EXPLAIN as STRIKE_EXPLAIN
 from . import badges, style, ui, ahead, bayes, masters, studies, timing, tone, benchmarks
 from .fmt import PRACTICE_GUARD, move_went, went, game_url, home_url, pct
@@ -55,7 +56,7 @@ ACCENT = {  # card background accents, by kind
     "weak_made": "#e67700", "weak_found": "#2b8a3e", "weak_missed": "#e67700", "worst": "#7048e8",
     "worst_named": "#2b8a3e", "worst_freed": "#2b8a3e", "insight": "#0c8599", "strike": "#f08c00", "decided": "#c92a2a", "clock": "#495057",
     "result": "#343a40", "focus": "#2f9e44", "tide": "#1098ad", "gave_up": "#862e9c", "instinct": "#1c7ed6",
-    "inner": "#5f3dc4", "voice": "#0b7285", "truths": "#5c7cfa", "style": "#1098ad", "caught": "#e8590c", "rosy": "#d9480f", "worry_held": "#e67700", "gloomy": "#1971c2", "pattern": "#9c36b5",
+    "inner": "#5f3dc4", "voice": "#0b7285", "truths": "#5c7cfa", "style": "#1098ad", "caught": "#e8590c", "rosy": "#d9480f", "worry_held": "#e67700", "gloomy": "#1971c2", "pattern": "#9c36b5", "sins": "#a61e4d",
 }
 MOOD_COLOR = {"upbeat": "#51cf66", "worried": "#ff922b", "neutral": "#ffffffaa"}
 MOOD_WORD = {"upbeat": "upbeat", "worried": "worried", "neutral": "calculating", "quiet": "quiet"}
@@ -175,18 +176,34 @@ def move_frames(c: Ctx, plies: list[int], predicted: bool) -> list[dict]:
 # ---------------------------------------------------------------- beats
 
 
-def _rushed_note(c: Ctx, ply: int) -> str:
+def _rushed_note(c: Ctx, ply: int, named: bool = False) -> str:
     """' Only Nb6 held, and you took 12 s (your usual think: 21 s). Earlier you spent 64 s on 20... Ne6,
     where three moves were about equal.' for a critical position you rushed, else ''."""
     p = next((p for p in c.timing["rushed"] if p["ply"] == ply), None)
     if not p:
         return ""
-    note = f" Only {p['best']} held, and you took {p['time']:.0f} s (your usual think: {c.timing['usual']:.0f} s)."
+    # named: the card has already said which move held and how long the move took (the rushed card's own text)
+    note = (f" Your usual think is {c.timing['usual']:.0f} s." if named else
+            f" Only {p['best']} held, and you took {p['time']:.0f} s (your usual think: {c.timing['usual']:.0f} s).")
     long = next((q for q in c.timing["lingered"] if q["ply"] < ply), None)
     if long:
         note += (f" Earlier you spent {long['time']:.0f} s on {timing.label(long, c.white)}, where {long['good']} moves "
                  f"were about equally good.")
     return note
+
+
+def _swindle_bits(c: Ctx, gb: dict) -> tuple[str, str]:
+    """For the move that gave a won game back (swindled.py): how fast it was played, to follow the win-chance figures;
+    and the sentences after: where you had stood, the clocks, and what your swindled games have in common."""
+    mins = lambda t: f"{int(t) // 60}:{int(t) % 60:02d}"  # noqa: E731
+    how = f", played in {gb['time']:.0f} s" if gb["time"] is not None else ""
+    if gb["time"] is not None and gb["usual"]:
+        how += f" against your usual {gb['usual']:.0f} s"
+    rest = f" You had been at {pct(gb['peak'])} on move {gb['peak_move']}." if gb["peak_move"] != gb["move_number"] else ""
+    if gb["clock"] is not None and gb["opp_clock"] is not None:
+        rest += f" You had {mins(gb['clock'])} left and your opponent {mins(gb['opp_clock'])}."
+    all_ = (c.history or {}).get("swindled")
+    return how, rest + (" " + swindled.sentence(all_) if all_ else "")
 
 
 def turning_point(c: Ctx) -> list[dict]:
@@ -214,15 +231,21 @@ def turning_point(c: Ctx) -> list[dict]:
         kind = w["kind"].replace("loose ", "") + " loose" if w["kind"].startswith("loose") else w["kind"]
         kind = "weak square" if kind == "hole" else kind  # the chess term reads oddly in a headline
         why += f" It also left your {kind} on {w['square']}."
-    why += _rushed_note(c, m["ply"])
+    pace_note = _rushed_note(c, m["ply"])
     strong = [x for x in (m.get("q4") or {}).get("wrongly_rejected", []) if x in cands and x != m["move_san"]][:2]
     arrows = [_arrow(board, x, BLUE) for x in cands if x not in (m["move_san"], best, *strong)][:3]
     arrows += [_arrow(board, m["move_san"], DARK_BLUE)] + [_arrow(board, x, GREEN_DRAWN) for x in strong]
     if best not in strong:
         arrows.append(_arrow(board, best, SLATE if strong else GREEN))
-    return [_beat("turning", m["ply"], m["wp_loss"] * 3 + 0.3, f"The turning point · move {m['move_number']}",
+    # In a game you were swindled in, the turning point is usually the move that gave the win back: the card then says
+    # so, with how fast it was played, the clocks, and what your swindled games have in common (swindled.py).
+    gb = swindled.giveback(c.analysis, c.report["game"])
+    how, rest = _swindle_bits(c, gb) if gb and gb["ply"] == m["ply"] else ("", "")
+    why += "" if how else pace_note  # the swindle wording already says how fast the move was
+    eyebrow = f"Swindled · where the win went · move {m['move_number']}" if rest or how else f"The turning point · move {m['move_number']}"
+    return [_beat("turning", m["ply"], m["wp_loss"] * 3 + 0.3, eyebrow,
                   f"{_label(m['ply'], m['move_san'])}", f"Your win chance went from {pct(m['wp_before'])} to "
-                  f"{pct(m['wp_after'])}. {why}", c.quote(m["ply"]), board, arrows,
+                  f"{pct(m['wp_after'])}{how}. {why}{rest}", c.quote(m["ply"]), board, arrows,
                   stat=move_went(m))]
 
 
@@ -240,7 +263,7 @@ def rushed(c: Ctx) -> list[dict]:
         out.append(_beat("rushed", p["ply"], p["wp_loss"] * 2.6, f"Time where it mattered · move {p['move_number']}",
                          f"One move held, and you took {p['time']:.0f} s",
                          f"{_label(m['ply'], m['move_san'])} took your win chance from {pct(m['wp_before'])} to "
-                         f"{pct(m['wp_after'])}.{_rushed_note(c, p['ply'])}", c.quote(m["ply"]), board,
+                         f"{pct(m['wp_after'])}; only {p['best']} held.{_rushed_note(c, p['ply'], named=True)}", c.quote(m["ply"]), board,
                          [_arrow(board, m["move_san"], DARK_BLUE), _arrow(board, p["best"], GREEN)],
                          stat=f"{p['time']:.0f} s"))
     return out
@@ -289,7 +312,16 @@ def moods(c: Ctx) -> list[dict]:
 
 
 def comfortable(c: Ctx) -> list[dict]:
-    """A costly move while you were winning: how fast it was, and what came back (ahead.py)."""
+    """A costly move while you were winning: how fast it was, and what came back (ahead.py). In a game you were
+    swindled in, the card is the move that gave the win back, with how your other swindled games went (swindled.py)."""
+    gb = swindled.giveback(c.analysis, c.report["game"])
+    if gb and gb["ply"] in c.by_ply:
+        m = c.by_ply[gb["ply"]]
+        board = chess.Board(m["fen"])
+        how, rest = _swindle_bits(c, gb)
+        return [_beat("caught", gb["ply"], gb["wp_loss"] * 2.6, f"Swindled · move {gb['move_number']}", "Where the win went",
+                      f"{_label(gb['ply'], gb['move_san'])} took your win chance from {pct(gb['wp_before'])} to {pct(gb['wp_after'])}{how}.{rest}",
+                      c.quote(gb["ply"]), board, [_arrow(board, gb["move_san"], DARK_BLUE), _arrow(board, m.get("best_move_san"), GREEN)])]
     if not c.caught:
         return []
     m = c.caught[0]
@@ -393,7 +425,7 @@ def threats(c: Ctx) -> list[dict]:
             continue
         board = chess.Board(m["fen"])
         arrow = _arrow(board, q3["threat_san"], RED, theirs=True)
-        if q3.get("status") == "not_drawn" and q3["swing"] >= 0.1:
+        if q3.get("status") == "not_drawn" and q3["swing"] >= 0.1 and not threat_gone(m):
             out.append(_beat("threat", m["ply"], q3["swing"] * 2 + m["wp_loss"],
                              f"Question 1, their idea · move {m['move_number']}", "What did they want?",
                              f"{q3['threat_san']}, worth {pct(q3['swing'])} to them. You didn't draw it, and "
@@ -701,6 +733,25 @@ def _fizzled(c: Ctx, m: dict) -> bool:
     return reply.rstrip("+#") == threat.rstrip("+#") and (nxt.get("wp_before") or 0) - m["wp_after"] >= FIZZLE
 
 
+def threat_gone(m: dict) -> bool:
+    """Your move removed their threat: after it, the threatening move can no longer be played (you took the piece that
+    would have made it, or the square it was going to). Such a move answered the threat, whatever else it cost."""
+    threat = (m.get("q3") or {}).get("threat_san")
+    if not threat or not m.get("fen") or not m.get("move_san"):
+        return False
+    try:
+        board = chess.Board(m["fen"])
+        passed = board.copy()
+        passed.push(chess.Move.null())           # their threat is their move "if you passed"
+        mv = passed.parse_san(threat)
+        piece, target = passed.piece_at(mv.from_square), passed.piece_at(mv.to_square)
+        board.push_san(m["move_san"])
+        # still there: the same piece can make the same move, and what it was going to take hasn't moved away
+        return not (board.is_legal(mv) and board.piece_at(mv.from_square) == piece and board.piece_at(mv.to_square) == target)
+    except ValueError:
+        return False
+
+
 def reply_seen(c: Ctx, m: dict) -> str | None:
     """Their reply to move m, when you'd drawn or said it before playing m (seen, not answered)."""
     if not c.played or m["ply"] >= len(c.played):
@@ -742,6 +793,23 @@ def masters_way(c: Ctx) -> list[dict]:
                   " ".join(parts), None, board, arrows, stat=went(m["wp_before"], m["wp_after"]))]
 
 
+# A pattern card's headline says the habit itself: "<when>, <what you do more or less of>".
+PATTERN_WHEN = {  # (split, bucket): the situation, short enough for a headline (else the split's own label)
+    ("clock", "more"): "With time in hand", ("clock", "less"): "Behind on the clock", ("clock", "even"): "Level on the clock",
+    ("think_len", "long"): "On long thinks", ("think_len", "normal"): "At your usual pace",
+    ("after_slip", "after"): "Right after a costly move", ("session", "fresh"): "In a first game",
+    ("session", "after_loss"): "In the game after a loss", ("session", "after_win"): "In the game after a win",
+}
+PATTERN_HABIT = {  # measure: (when your rate there is higher than across all your moves, when it is lower)
+    "q3": ("their threats get through more often", "their threats get through less often"),
+    "best": ("a good move is among your arrows more often", "a good move is among your arrows less often"),
+    "shown": ("you record more of your thinking", "you record less of your thinking"),
+    "costly": ("you make more costly moves", "you make fewer costly moves"),
+    "cands": ("you draw more candidate moves", "you draw fewer candidate moves"),
+    "think": ("you take longer over a move", "you move faster"),
+    "talk": ("you talk more", "you talk less"),
+    "worried": ("you sound worried more often", "you sound worried less often"),
+}
 TIPS = {  # (split, bucket): what to try, when a pattern shows there
     ("after_slip", "after"): "After a costly move the position is new: let the last move go and look at the board as it is now.",
     ("situation", "behind"): "When you're losing, look for the move that makes it hardest for them, and keep checking their threats.",
@@ -798,21 +866,65 @@ def patterns(c: Ctx) -> list[dict]:
         t = c.tone.get(m["ply"])
         if f["split"] == "mood":
             here = f"Around {label} you said: “{t['quote']}”." if t and t.get("quote") else f"{blabel} at {label}."
-        what = {"q3": f"Their threat {((m.get('q3') or {}).get('threat_san') or '')} went unstopped.",
-                "best": f"None of the moves you drew was a good one; the engine's best was {m.get('best_move_san')}.",
-                "shown": "Nothing was drawn or said for this move.",
-                "costly": f"{m['move_san']} cost {pct(m.get('wp_loss') or 0)} of your win chance.",
-                "talk": "You went quiet for this move." if not t or t.get("mood") == "quiet" else "You talked it through here.",
-                "worried": f"You sounded worried: “{t['quote']}”." if t and t.get("mood") == "worried" and t.get("quote")
+        if f["key"] == "quality":
+            # The moves themselves cost more in this situation: what this one cost, how long it took, and the count behind it.
+            sit = PATTERN_WHEN.get((f["split"], f["bucket"]), blabel)
+            spent, usual = am.get(m["ply"], {}).get("time_spent"), (c.timing or {}).get("usual")
+            took = (f"You spent {spent:.0f} seconds on it; your usual move this game took {usual:.0f}."
+                    if spent is not None and usual and f["split"] != "think_len" else "")
+            q, qn, usual_fast = (tuple(f.get("quick") or ()) + (0, 0, None))[:3]
+            # Were the costly ones rushed? Most moves are faster than a game's average move, so the costly ones are
+            # compared with the other moves in the same situation, not with the average itself.
+            pace = ""
+            if qn >= 5 and usual_fast is not None and f["split"] != "think_len":   # (a long or quick think is its own pace)
+                d = q / qn - usual_fast
+                pace = (f" Of those {qn} costly moves, {q} were played faster than your average move ({q / qn:.0%}, against {usual_fast:.0%} "
+                        f"of your other moves there): " + ("they were the quick ones, so time was there to use." if d >= 0.15 else
+                                                           "you took longer over them than usual, so more time is not the answer." if d <= -0.15 else
+                                                           "about the same pace as the rest, so speed does not explain them."))
+            across = (f"Across your games, {f['k']} of your {f['n']} moves {sit[0].lower() + sit[1:]} cost 10% or more of your win chance "
+                      f"({f['mine']:.0%}). For your other moves it is {f['rest_k']} of {f['rest_n']} ({f['base']:.0%}). "
+                      + ("That is a clear difference." if f.get("clear") else
+                         "That gap is unlikely to be chance, but with this few moves it could still shrink: a pattern to watch.")
+                      + pace)
+            body = " ".join(x for x in (f"{label} cost {pct(m.get('wp_loss') or 0)} of your win chance.", here, took, across,
+                                        TIPS.get((f["split"], f["bucket"]), "")) if x)
+            board = c.board_before(m["ply"])
+            arrows = [_arrow(board, m["move_san"], DARK_BLUE), _arrow(board, m.get("best_move_san"), GREEN)
+                      if m.get("best_move_san") and m.get("best_move_san") != m["move_san"] else None] if board else []
+            out.append(_beat("pattern", m["ply"], (m.get("wp_loss") or 0) * 2.4 + 0.3,
+                             f"Your pattern · move {m['move_number']}", f"{sit}, your moves cost more", body,
+                             t.get("quote") if t and f["split"] != "mood" else None, board, arrows,
+                             stat=went(m["wp_before"], m["wp_after"]) if m.get("wp_before") is not None and m.get("wp_after") is not None else None))
+            continue
+        threat = ((m.get("q3") or {}).get("threat_san") or "").strip()
+        held = (m.get("wp_loss") or 0) < 0.03
+        # what happened on this move, said first and with the move in it: the card opens on the evidence
+        what = {"q3": f"At {label} their threat{' ' + threat if threat else ''} went unstopped.",
+                "best": (f"At {label} no good move was among the arrows you drew" + (": the move you played held, but it wasn't one of them."
+                         if held else f"; the engine's best was {m.get('best_move_san')}." if m.get("best_move_san") else ".")),
+                "shown": f"Nothing was drawn or said for {label}.",
+                "costly": f"{label} cost {pct(m.get('wp_loss') or 0)} of your win chance.",
+                "talk": f"You went quiet for {label}." if not t or t.get("mood") == "quiet" else f"You talked {label} through.",
+                "worried": f"You sounded worried at {label}: “{t['quote']}”." if t and t.get("mood") == "worried" and t.get("quote")
                 else ""}.get(f["key"], "")
         if f["key"] not in ("q3", "costly") and (m.get("wp_loss") or 0) >= 0.05:
             what += f" {m['move_san']} cost {pct(m['wp_loss'])} of your win chance."
-        body = " ".join(x for x in (here, what, f"Across your games, {f['text'][0].lower() + f['text'][1:]}", TIPS.get((f["split"], f["bucket"]), "")) if x)
+        sit = PATTERN_WHEN.get((f["split"], f["bucket"]), blabel)
+        more = (f.get("mine") or 0) > (f.get("base") or 0)
+        habit = PATTERN_HABIT[f["key"]][0 if more else 1]
+        # the numbers behind the headline, each one named: this situation, all your moves, and the masters' two
+        fm, n = splits._fmt, f.get("n")
+        across = (f"Across your games: {splits.MEASURES[f['key']][0].lower()}, {fm(f['key'], f['mine'])} {sit[0].lower() + sit[1:]}"
+                  f"{f' ({n} moves)' if n else ''} against {fm(f['key'], f['base'])} across all your moves. "
+                  f"Masters: {fm(f['key'], f['masters'])} in the same situation against {fm(f['key'], f['masters_all'])} overall."
+                  if f.get("masters") is not None and f.get("mine") is not None else f"Across your games, {f['text'][0].lower() + f['text'][1:]}")
+        body = " ".join(x for x in (what, here, across, TIPS.get((f["split"], f["bucket"]), "")) if x)
         board = c.board_before(m["ply"])
         arrows = [_arrow(board, m["move_san"], DARK_BLUE), _arrow(board, m.get("best_move_san"), GREEN)
                   if m.get("best_move_san") and m.get("best_move_san") != m["move_san"] else None] if board else []
         out.append(_beat("pattern", m["ply"], (m.get("wp_loss") or 0) * 2.4 + 0.3,
-                         f"Your pattern · move {m['move_number']}", f"{blabel}: it showed here", body,
+                         f"Your pattern · move {m['move_number']}", f"{sit}, {habit}", body,
                          t.get("quote") if t and f["split"] != "mood" else None, board, arrows,
                          stat=went(m["wp_before"], m["wp_after"]) if m.get("wp_before") is not None and m.get("wp_after") is not None else None))
     return out
@@ -940,6 +1052,27 @@ def _thin_input(c: Ctx) -> str | None:
             f"whenever a position needs a real decision.")
 
 
+def record_tip(c: Ctx) -> str | None:
+    """One sentence for the focus when one way of showing your thinking was barely used this game: voice was on but
+    words about a move came through on few moves, or arrows were drawn on few moves. Counted over the moves outside
+    time trouble, with the same share as _thin_input; None when both were used enough or the game is short."""
+    calm = [m for m in c.moves if not c.in_tt(m)]
+    if len(calm) < INPUT_MIN_MOVES or not c.windows:   # (no record of what was drawn or said: nothing to count)
+        return None
+
+    def n_with(source: str) -> int:
+        return sum(1 for m in calm if any(sh.get("source", "arrow") == source for sh in (c.windows.get(m["ply"]) or {}).get("shapes", [])))
+
+    words, arrows = n_with("voice"), n_with("arrow")
+    if c.report.get("voice") == "on" and words < INPUT_SHARE * len(calm):
+        return (f"Voice was on, but words about a move came through on only {words} of your {len(calm)} moves: next game, say one "
+                "sentence a move, a line or what you think of the position.")
+    if arrows < INPUT_SHARE * len(calm):
+        return (f"Arrows were drawn on only {arrows} of your {len(calm)} moves: next game, draw one for each move you "
+                "consider, theirs and yours.")
+    return None
+
+
 def aagaard_causes(c: Ctx) -> dict[str, list]:
     """Costly moves where the good move never came up, explained by one of Aagaard's questions:
     "q2" when the best move was the one that improves your worst piece and you never named it,
@@ -959,7 +1092,62 @@ def aagaard_causes(c: Ctx) -> dict[str, list]:
     return out
 
 
+TRUE_MISTAKE = 0.10  # in a game you won, a move that cost this much (and didn't leave you still winning) is worth a focus
+STILL_WON = 0.90
+KEEP_Q3, KEEP_CANDS, KEEP_STEADY = 0.75, 0.5, 0.85  # shares from which a habit counts as having worked this game
+
+
+def _won(c: Ctx) -> bool:
+    g = c.report["game"]
+    return g.get("result") == ("1-0" if g.get("my_color") == "white" else "0-1")
+
+
+def worked(c: Ctx) -> dict | None:
+    """What went right in a game you won, counted from the review: the habit to keep. The clearest of: their threats
+    answered, the best move in your recorded thinking, their moves predicted, or simply steady moves. None when the
+    game wasn't won or nothing stands out."""
+    if not _won(c) or not c.moves:
+        return None
+    s, found = c.report["summary"], []
+    n, k = s.get("q3_real_threats") or 0, s.get("q3_handled") or 0
+    if n >= 4 and k / n >= KEEP_Q3:
+        found.append((k / n, {"title": "You dealt with their threats", "why": f"You answered {k} of their {n} real threats in this game.",
+                              "habit": "Keep asking what your opponent wants before you choose your move."}))
+    n, k = s.get("q4_positions") or 0, s.get("q4_best_considered") or 0
+    if n >= 8 and k / n >= KEEP_CANDS:
+        found.append((k / n + 0.25, {"title": "The best move was in your thinking",
+                                     "why": f"On {k} of {n} moves the engine's best was among the moves you drew or said.",
+                                     "habit": "Keep drawing more than one candidate before you choose."}))
+    plan = next((i for i in c.report.get("insights") or [] if i.get("kind") == "read_plan"), None)
+    share = re.search(r"(\d+) of the (\d+) different", (plan or {}).get("body") or "")
+    if plan and share and int(share.group(1)) >= 4:  # (a couple of right guesses isn't a habit that worked)
+        found.append((0.4 + int(share.group(1)) / max(1, int(share.group(2))), {"title": plan["head"], "why": plan["body"], "habit": "Keep predicting their next move before they play it."}))
+    steady = sum(1 for m in c.moves if (m.get("wp_loss") or 0) < 0.03)
+    if len(c.moves) >= 10 and steady / len(c.moves) >= KEEP_STEADY:
+        found.append((steady / len(c.moves) - 0.2, {"title": "Steady moves all game",
+                                                    "why": f"{steady} of your {len(c.moves)} moves kept the engine's evaluation (within 3%).",
+                                                    "habit": "Keep the same pace and the same checks: they held up from start to finish."}))
+    return max(found, key=lambda x: x[0])[1] if found else None
+
+
+def true_mistakes(c: Ctx) -> list[dict]:
+    """The moves of a won game that really cost something: a clear drop that didn't leave you winning anyway."""
+    return [m for m in c.moves if (m.get("wp_loss") or 0) >= TRUE_MISTAKE and (m.get("wp_after") if m.get("wp_after") is not None else 0) < STILL_WON]
+
+
 def focus(c: Ctx, history: dict | None = None) -> dict:
+    f = _focus(c, history)
+    w = worked(c)
+    if not w or f["key"] == "input":
+        return f
+    if true_mistakes(c):  # a win with real mistakes: they stay the focus, and what worked is said with it
+        return {**f, "worked": w}
+    # a win with no real mistake: the focus is to keep doing what worked
+    return {"key": "keep", "title": "Keep doing this: " + w["title"][0].lower() + w["title"][1:], "tag": "What worked", "habit": w["habit"],
+            "why": w["why"] + " No move of yours cost enough in this game to be worth a focus of its own.", "across": None, "worked": w}
+
+
+def _focus(c: Ctx, history: dict | None = None) -> dict:
     s = c.report["summary"]
     by = {k: v.get("wp_lost", 0) for k, v in s.get("by_gap", {}).items()}
     made = sum(m["wp_loss"] for m in c.moves
@@ -1025,6 +1213,8 @@ def focus(c: Ctx, history: dict | None = None) -> dict:
     thin = _thin_input(c)
     if thin:
         title, tag, habit = FOCUS["input"]
+        if c.report.get("voice") != "on":   # talking is only suggested to someone who has voice on
+            habit = "Draw an arrow for each move you consider, theirs and yours."
         return {"key": "input", "title": title, "tag": tag, "habit": habit, "why": thin, "across": None}
     hist = history or {}
     for k, share in hist.get("share", {}).items():
@@ -1045,7 +1235,9 @@ def focus(c: Ctx, history: dict | None = None) -> dict:
         said = [r for r in c.tone.values() if r["mood"] == "upbeat" and r["quote"] and m["ply"] - 4 <= r["ply"] <= m["ply"]]
         if said:
             reason += f" Just before, you'd said “{said[-1]['quote']}”."
-        across = (history or {}).get("ahead")
+        sw = (history or {}).get("swindled")
+        # a game you were swindled in: what your swindled games have in common comes before the general ahead-or-level figures
+        across = swindled.sentence(sw) if sw and swindled.giveback(c.analysis, c.report["game"]) else (history or {}).get("ahead")
     if key == "q3":
         worst = max(costly("opponent_idea"), key=lambda m: m["wp_loss"], default=None)
         seen = reply_seen(c, worst) if worst else None
@@ -1094,7 +1286,9 @@ def focus(c: Ctx, history: dict | None = None) -> dict:
             reason = (f"At {_label(worst['ply'], worst['move_san'])} you drew or said {len(drawn)} moves, but not "
                       f"{best}, a {kind}. {worst['move_san']} took your win chance from {pct(worst['wp_before'])} to "
                       f"{pct(worst['wp_after'])}.")
-    return {"key": key, "title": title, "tag": tag, "habit": habit, "why": reason, "across": across}
+    tip = record_tip(c)  # one way of showing your thinking was barely used: said with the habit, the finding stays
+    return {"key": key, "title": title, "tag": tag, "habit": habit + (" " + tip if tip else ""), "why": reason, "across": across,
+            **({"record_tip": tip} if tip else {})}
 
 
 def _tally(ms: list[dict]) -> str:
@@ -1174,6 +1368,19 @@ def build(report: dict, analysis: dict, thinking: dict | None, game: chess.pgn.G
         m = c.by_ply.get(b.get("ply"))
         if m and m.get("fen") and not c.in_tt(m) and (m.get("wp_loss") or 0) >= MIN_LOSS and b["ply"] not in tries:
             tries.append(b["ply"])
+    # A card that follows "what would you play here?" answers that question, whatever else it is about: its board
+    # shows the move you played and the engine's best, and the card names the best move. (A card about their threat
+    # used to follow the question showing only what they wanted.)
+    for b in beats:
+        m = c.by_ply.get(b.get("ply"))
+        if b["ply"] not in tries[:MAX_TRIES] or not m or not b.get("fen") or b.get("frames"):
+            continue
+        board, cols = chess.Board(m["fen"]), {a[2] for a in b["arrows"]}
+        best = m.get("best_move_san")
+        if best and best != m["move_san"] and not cols & {GREEN, GREEN_DRAWN, SLATE}:
+            if DARK_BLUE not in cols:
+                b["arrows"] += [a for a in [_arrow(board, m["move_san"], DARK_BLUE)] if a]
+            b["arrows"] += [a for a in [_arrow(board, best, GREEN)] if a]
     worst = max((m for m in c.moves if m["mistake"]), key=lambda m: m["wp_loss"], default=None)
     decided_by = _label(worst["ply"], worst["move_san"]) if one and worst else None
     g = report["game"]
@@ -1199,14 +1406,18 @@ def build(report: dict, analysis: dict, thinking: dict | None, game: chess.pgn.G
             "marks": {str(m["ply"]): {"all": (badges.of_report(report).get(m["ply"]) or {}).get("all", []),
                                       "rejected": (m.get("q4") or {}).get("wrongly_rejected") or [],
                                       "threat": (m.get("q3") or {}).get("threat_san"), "played": m["move_san"],
-                                      "threat_fizzled": _fizzled(c, m)}
+                                      "threat_fizzled": _fizzled(c, m) or threat_gone(m)}
                       for m in report.get("moves", []) if not m.get("skipped")},
             "voice_off": report.get("voice") == "off", "tries": tries[:MAX_TRIES], "date": g.get("date"), "time": g.get("time"),
             "try_fen": {ply: c.by_ply[ply]["fen"] for ply in tries[:MAX_TRIES]},
+            # the answer to "what would you play here?", for a card that can't draw it (an animated or a voice card)
+            "try_best": {ply: c.by_ply[ply].get("best_move_san") for ply in tries[:MAX_TRIES]
+                         if c.by_ply[ply].get("best_move_san") and c.by_ply[ply].get("best_move_san") != c.by_ply[ply].get("move_san")},
             "truths": [{"head": f["head"], "body": f["body"], "sure": f["sure"], "n": f["n"], "good": f["good"]}
                        for f in (history or {}).get("truths", [])], "games": (history or {}).get("games"),
             "style": style.compare((history or {}).get("style"), report),
             "style_map": style.place((history or {}).get("style"), report),
+            "sins": {**sins.game(report, analysis), "across": (history or {}).get("sins")},  # the seven sins: this game, your games
             "slipped": benchmarks.slipped(report, analysis),  # clearly winning in this game, and not won
             "style_more": {k: (history or {}).get(k) for k in ("style_talk", "style_trail", "style_works", "style_this_talk")}}
 
@@ -1315,7 +1526,7 @@ def _style_map(sm: dict, more: dict | None = None) -> str:
     <div></div>
     <div class='xax' aria-hidden='true'><span class='xend'>◀ Fewer arrows drawn</span><span class='xend'>More arrows drawn ▶</span></div>
   </div>
-  <p class='axcap'><b>Across:</b> how often you drew 4 or more arrows, your moves and theirs. <b>Up:</b> how often you drew your opponent's idea before any move of your own.</p>
+  <p class='axcap'><b>Across:</b> how often you drew 4 or more arrows, your moves and theirs. <b>Up:</b> how often a look started with your opponent's idea, not a move of your own.</p>
   <p class='mkey'><span><i class='k usual'></i>Your usual</span>{"<span><i class='k game'></i>This game</span>" if len(g) == 2 else ""}{past_key}</p>
 </div>
 <div class='sinfo' aria-live='polite'>{summary}{''.join(infos)}</div>
@@ -1387,6 +1598,43 @@ def _works_slide(w: dict) -> str:
     why = ui.disclose("How is this measured?", "<p>Every decision you drew arrows for (outside time trouble) goes in the corner you played it in: wide (4 or more arrows, your moves and theirs) or not, and their idea first or yours. The bar is the share of those decisions that were costly (a clear drop in win chance). A style is named only when it's clearly better than the rest together (80%+ sure). It shows what went with fewer mistakes in your games, not that one causes the other: some positions call for a wide look, others don't.</p>")
     return f"""<p class='eyebrow'>Your thinking style · beta</p><h2 class='shead'>{head}</h2>
 <p class='lead'>{_e(lead)}</p><div class='works'>{''.join(rows)}</div><p class='wcap'>Share of your decisions that went wrong, by the way you thought</p>{why}"""
+
+
+def _sins_slide(story: dict) -> str:
+    """The seven sins (sins.py): which showed in this game, the clearest sign of each, and in how many of your games."""
+    sn, N = story["sins"], sins.NAME
+    found, across, top = sn["found"], sn.get("across"), sn.get("top")
+    most = max((len(v) for v in found.values()), default=0) or 1
+    rows = []
+    for k in sins.ORDER:
+        hits = found.get(k) or []
+        yours = (f"<small>{across['tally'][k]['games']} of {across['games']} games</small>" if across else "")
+        head = (f"<p class='sinn'>{sins.NAME[k]}{'<b>›</b>' if hits else ''}<small>{_e(sins.MEANS[k])}</small></p>"
+                f"<div class='wtrk'><i style='width:{len(hits) / most * 100:.0f}%'></i></div>"
+                f"<p class='wv'>{len(hits) or '–'}{yours}</p>")
+        if hits:  # each sin that showed opens to its signs (the costliest sin starts open, with its clearest sign)
+            signs = "".join(f"<p class='sinsign'>{_link_moves(_e(h['text']), story)}</p>" for h in hits[:2])
+            signs += f"<p class='sinsign more'>and {len(hits) - 2} more in this game</p>" if len(hits) > 2 else ""
+            rows.append(f"<details class='sinrow on{' top' if k == top else ''}'{' open' if k == top else ''}>"
+                        f"<summary>{head}</summary>{signs}</details>")
+        else:
+            rows.append(f"<div class='sinrow'><div class='sinhead'>{head}</div></div>")
+    if top:
+        n = sum(1 for v in found.values() if v)
+        head = f"What cost you most: <b>{sins.NAME[top]}</b>"
+        lead = (f"{n} of seven common ways a game goes wrong showed in this one. Tap a row for its moves."
+                if n > 1 else "One of seven common ways a game goes wrong showed in this one.")
+        tip = f"<p class='sintip'><b>To try:</b> {_e(sins.TRY[top])}</p>"
+    else:
+        head, tip = "None of the seven showed in this game", ""
+        lead = "Nothing in your moves, your clock or your recorded thinking fits any of seven common ways a game goes wrong."
+    yours = f"<p class='wcap'>{_e(sins.sentence(across))}</p>" if across else ""
+    novoice = "" if sn.get("voice") else f" “{sins.NAME['wanting']}” is read only from your voice, so it wasn't looked for in this game."
+    why = ui.disclose("How is this read?", "<p>The seven follow the ways of going wrong that Jonathan Rowson describes in his writing on chess psychology. What counts as a sign of each here is Thought Coach's own reading of your moves, your clock and your recorded thinking, not his, and it is counted, not judged: a sign says what the record shows, not what was going on in your head.</p>"
+                       f"<p><b>{N['thinking']}:</b> a long think (three times your usual, and a real share of your clock) that ended in a costly move, or a good first arrow left for a costly move. <b>{N['blinking']}:</b> only one move held the position, or their move had just handed you a chance, and your costly answer came no slower than usual. <b>{N['wanting']}:</b> you sounded sure of the result and the next moves gave it back, or you gave the game up out loud with real chances left. <b>{N['materialism']}:</b> a costly move that took material where the engine's best took nothing, or kept material where the engine's best gave it up. <b>{N['egoism']}:</b> a costly move decided by their idea, with ideas of your own in your recorded thinking and none of theirs. <b>{N['perfectionism']}:</b> long thinks where three or more moves were about as good, and time trouble later. <b>{N['looseness']}:</b> a second costly move within three moves of the first, or a run of small losses with no single big one.</p>"
+                       f"<p>The bar counts the signs in this game; the number under it, the games of yours in which it showed at all.{novoice}</p>")
+    return f"""<p class='eyebrow'>Where games go wrong · beta</p><h2 class='shead'>{head}</h2>
+<p class='lead'>{_e(lead)}</p><div class='sins'>{''.join(rows)}</div>{yours}{tip}{why}"""
 
 
 def _type_tag(t: dict | None) -> str:
@@ -1615,8 +1863,33 @@ def try_slide(story: dict, b: dict, player: str | None, index: int) -> str:
 
 def _evline(went: str) -> str:
     """A card's evaluation line: what the two numbers are, whose they are, and where they come from."""
+    a, _, b = went.partition(" → ")
+    if a == b:
+        return f"<p class='evline'><b>Your win chance</b> stayed at {_e(a)}<span> · engine estimate</span></p>"
     return (f"<p class='evline'><b>Your win chance</b> went from {_e(went.replace(' → ', ' to '))}"
             "<span> · engine estimate</span></p>")
+
+
+def _best_line(b: dict, first: str) -> str:
+    """The engine's best move in words, for a card whose board draws it as the green arrow. The arrow alone leaves the
+    reader to work out the move; a card that says the win chance fell should say what would have kept it."""
+    if not b.get("fen"):
+        return ""
+    board = chess.Board(b["fen"])
+    # the engine's best first; else a strong move the player had marked (the lighter green), named as that
+    for a in sorted((a for a in b.get("arrows") or [] if a[2] in (GREEN, GREEN_DRAWN)), key=lambda a: a[2] != GREEN):
+        piece = board.piece_at(a[0])
+        if not piece or piece.color != board.turn:   # their idea, drawn as if you passed: not a move of yours
+            continue
+        try:
+            san = board.san(board.find_move(a[0], a[1]))
+        except ValueError:
+            continue
+        if san.rstrip("+#") in first:   # the card's own words already name it
+            return ""
+        return (f"<p class='evline'><b>The engine's best</b> was {_e(san)}</p>" if a[2] == GREEN else
+                f"<p class='evline'><b>A strong move already marked</b>: {_e(san)}</p>")
+    return ""
 
 
 def _name_the_numbers(page: str) -> str:
@@ -1694,12 +1967,25 @@ counts there even when no chess idea could be picked out of the words. The openi
               if w0 is not None and w1 is not None and abs(w1 - w0) >= 0.03 else
               _evline(bstat) if re.fullmatch(r"\d+% → \d+%", bstat) else
               f"<p class='evline'>{_e(bstat)}</p>" if "%" in bstat else "")
+        # the win chance fell (by the same two numbers the line above shows): name the move that kept it
+        shown = re.fullmatch(r"(\d+)% → (\d+)%", bstat)
+        fell = (w0 - w1 if w0 is not None and w1 is not None and abs(w1 - w0) >= 0.03
+                else (int(shown.group(1)) - int(shown.group(2))) / 100 if shown else 0)
+        if fell >= 0.03:
+            ev += _best_line(b, first)
+        # the card after "what would you play here?" always gives the answer, in words if its board doesn't
+        tb = (story.get("try_best") or {}).get(b["ply"])
+        if tb and "The engine's best" not in ev and "already marked" not in ev and tb.rstrip("+#") not in first:
+            ev += f"<p class='evline'><b>The engine's best</b> was {_e(tb)}</p>"
         tryit = (f"<a class='u-btn tryit' href='/puzzles/#{'sample' if player else 'game'}/{_e(story['id'])}-{b['ply']}"
                  f"?back={urllib.parse.quote(game_url(story['id'], story=True) + '/#s' + str(len(slides) + 1), safe='/')}'>Practice this position</a>"
                  if b["ply"] in (story.get("tries") or []) else "")
         slides.append((b["kind"], meta + f"""<p class='eyebrow'><span class='n'>{i}</span>{chip}Moment {i} of {n} · {_e(b['eyebrow'])}</p>
 <h2>{_e(title)}</h2>{stat}{visual}
 <p class='body'>{_link_moves(_e(first), story)}</p>{ev}{quote}{why}{tryit}"""))
+    # the "where games go wrong" card is shown when one of the seven showed in this game (a game with none isn't padded with an empty one)
+    if story.get("sins") and not player and story["sins"].get("top"):
+        slides.append(("sins", _sins_slide(story)))
     f = story["focus"]
     if story.get("style") and not player:
         rows = []
@@ -1712,7 +1998,7 @@ counts there even when no chess idea could be picked out of the words. The openi
                         f"<p class='sh'>{_e(x['how'])}</p>{bar}"
                         f"<p class='sd'>This game: {x['k']} of {x['n']} {_e(x['what'])} ({round(x['rate'] * 100)}%). "
                         f"Your usual: {round(x['usual'] * 100)}%, from {x['games']} games.</p></div>")
-        measured = ui.disclose("How is this measured?", "<p>From the order and number of your arrows, outside time trouble. Across: of your decisions, the share where you drew 4 or more different arrows, your moves and theirs together. Up: of the moves where you drew your opponent's idea at all, the share where it came before any move of your own. The centre, where the dashed lines cross, is the masters' average, and the grey box is where most masters sit, so the four styles are named against them. Each side of the centre has its own scale, so the map shows which style and which side of the masters, not exact distances. Your usual is shown only once your games put you clearly to one side on enough moves. It describes your recorded thinking, not your personality, and no style is better: strong players sit in all four.</p>")
+        measured = ui.disclose("How is this measured?", "<p>From the order and number of your arrows, outside time trouble. Across: of your decisions, the share where you drew 4 or more different arrows, your moves and theirs together. Up: on the moves where you drew your opponent's idea at all, the share of your looks that started with it. Each time you clear the board and draw again is one look, so going back and forth between their ideas and yours all counts, not only the first arrow. The centre, where the dashed lines cross, is the masters' average, and the grey box is where most masters sit, so the four styles are named against them. Each side of the centre has its own scale, so the map shows which style and which side of the masters, not exact distances. Your usual is shown only once your games put you clearly to one side on enough moves. It describes your recorded thinking, not your personality, and no style is better: strong players sit in all four.</p>")
         if story.get("style_map"):
             slides.append(("style", f"""<p class='eyebrow'>Your thinking style · beta</p>{_style_map(story['style_map'], story.get('style_more'))}
 {_talk_strip(story.get('style_more'))}{measured}"""))
@@ -1725,9 +2011,11 @@ counts there even when no chess idea could be picked out of the words. The openi
     last = (f"<p class='lastfocus'><span>Last game's focus: <b>{_e(lf['title'])}</b></span>{_link_moves(_e(lf['line']), story)}"
             + (f"<small>{_e(lf['check'])}</small>" if lf.get("check") else "") + "</p>"
             if lf and lf.get("line") else "")
-    strength = _strength(story)
+    strength = _strength(story) or (f.get("worked") or {}).get("title")
+    wk = f.get("worked") if f.get("key") != "keep" else None
+    workedp = (f"<p class='worked'><b>What worked, keep it:</b> {_e(wk['why'])} {_e(wk['habit'])}</p>" if wk else "")
     keep = (f"<div class='twocol'><div class='kept good'><p class='k'>One strength</p><p>{_e(strength)}</p></div>"
-            f"<div class='kept'><p class='k'>One thing to work on</p><p>{_e(f['title'])}</p></div></div>") if strength else ""
+            f"<div class='kept'><p class='k'>One thing to work on</p><p>{_e(f['title'])}</p></div></div>") if strength and f.get("key") != "keep" else ""
     tries = [p for p in (story.get("tries") or [])]
     back = urllib.parse.quote(game_url(story["id"], story=True), safe="/")
     cat = PUZZLES_FOR.get(f.get("key"))
@@ -1743,7 +2031,7 @@ counts there even when no chess idea could be picked out of the words. The openi
         practice = f"<p class='endgo'><a class='u-btn go practicenow' href='/training/'>Practice it now</a>{more}</p>"
     slip = f"<p class='slipped'>{_e(story['slipped'])}</p>" if story.get("slipped") else ""
     slides.append(("focus", f"""{last}<p class='eyebrow'>Your focus for the next game · {_e(f['tag'])}</p><h2>{_e(f['title'])}</h2>{slip}
-{keep}<p class='habit'>{_e(f['habit'])}</p>{practice}{ui.disclose("Why this focus?", f"<p>{_link_moves(_e(f['why']), story)}{(' ' + _e(f['across'])) if f.get('across') else ''}</p>")}
+{keep}{workedp}<p class='habit'>{_e(f['habit'])}</p>{practice}{ui.disclose("Why this focus?", f"<p>{_link_moves(_e(f['why']), story)}{(' ' + _e(f['across'])) if f.get('across') else ''}</p>")}
 {VOICE_HINT if story.get('voice_off') else ''}<div class='end'><a class='home' href='{_e(home_url())}'>{'&larr; About this sample' if player else '&larr; Back to your home page'}</a>{f"<a href='{GUIDE}'>How to show your thinking</a>" if f['key'] == 'input' else ''}<a href='{_e(game_url(story['id']))}'>See the full review</a><a href='https://lichess.org/{_e(story['id'])}{"/black" if story.get("color") == "black" else ""}' target='_blank' rel='noopener'>Analyze on lichess</a>
 <button type='button' class='replay'>Watch again</button></div>"""))
     minutes = max(1, round(len(slides) * 12 / 60))  # about 12 seconds a card, read at your own pace
@@ -1751,7 +2039,7 @@ counts there even when no chess idea could be picked out of the words. The openi
     body = "".join(f"<section class='slide' data-kind='{k}' style='--accent:{ACCENT.get(k, '#495057')}'><div class='inner'>{h}</div></section>"
                    for k, h in slides)
     names = {"intro": "The game", "voice": "Your voice", "try": "Try it first", "style": "Your style", "truths": "Across your games",
-             "focus": "Your focus"}
+             "focus": "Your focus", "sins": "Where it went wrong"}
     chapters = "".join(
         f"<li><button type='button' data-go='{k}'>{_e(names.get(kind) or re.sub(r'<[^>]+>', '', (re.search(r'<h2[^>]*>(.*?)</h2>', h) or [None, kind])[1]))}</button></li>"
         for k, (kind, h) in enumerate(slides))
@@ -2101,6 +2389,21 @@ blockquote { margin:0; padding:10px 14px; border-left:3px solid var(--accent); b
 .wrow .wv { margin:0; text-align:right; font-weight:800; font-variant-numeric:tabular-nums; }
 .wrow .wv small { display:block; font-weight:500; font-size:11px; color:#ffffffa6; }
 .wcap { margin:0 0 6px; font-size:12px; color:#ffffff8c; }
+.worked { margin:0 0 10px; font-size:15px; padding:10px 12px; border-radius:10px; background:#2f9e4433; border:1px solid #51cf6666; }
+.sins { display:grid; gap:6px; max-width:620px; margin:12px 0 8px; }
+.sinrow { padding:7px 10px; border-radius:10px; background:#ffffff0d; opacity:.55; }
+.sinrow summary, .sinrow .sinhead { display:grid; grid-template-columns:minmax(0, 1.4fr) minmax(0, .8fr) 104px; gap:4px 10px; align-items:center; list-style:none; }
+.sinrow summary { cursor:pointer; } .sinrow summary::-webkit-details-marker { display:none; }
+.sinrow.on { opacity:1; } .sinrow.top { background:#ffffff24; outline:1px solid #ffffff59; }
+.sinrow .sinn { margin:0; font-weight:800; font-size:15px; } .sinrow .sinn small { display:block; font-weight:500; font-size:11.5px; color:#ffffffa6; }
+.sinrow .sinn b { display:inline-block; margin-left:6px; color:#ffffff8c; transition:transform .15s; } .sinrow[open] .sinn b { transform:rotate(90deg); }
+.sinrow .sinsign.more { color:#ffffff8c; } .sintip { margin:0 0 6px; font-size:15px; padding:10px 12px; border-radius:10px; background:#ffffff14; }
+.sinrow .wtrk { height:10px; border-radius:5px; background:#ffffff14; overflow:hidden; }
+.sinrow .wtrk i { display:block; height:100%; background:#fff; opacity:.8; border-radius:5px; }
+.sinrow .wv { margin:0; text-align:right; font-weight:800; font-variant-numeric:tabular-nums; }
+.sinrow .wv small { display:block; font-weight:500; font-size:11px; color:#ffffffa6; white-space:nowrap; }
+.sinrow .sinsign { margin:6px 0 0; font-size:13px; color:#ffffffd9; }
+@media (max-width:520px) { .sinrow summary, .sinrow .sinhead { grid-template-columns:1fr 96px; } .sinrow .wtrk { display:none; } .sinrow:not(.on) .sinn small { display:none; } .sinrow { padding:5px 10px; } }
 @media (max-width:520px) { .wrow { grid-template-columns:1fr 64px; } .wrow .wtrk { grid-column:1 / -1; grid-row:2; } .mkey { margin-left:30px; } }
 .smap .ubox { position:absolute; pointer-events:none; border:2px solid #fff; background:#ffffff33; border-radius:8px; }
 .smap .dot { position:absolute; width:16px; height:16px; border-radius:50%; transform:translate(-50%, -50%); pointer-events:none; }

@@ -125,3 +125,17 @@ def test_other_games_appear_only_on_your_own_review_and_only_when_given():
     assert "What to train next" in first and "id='g-styles'" in first
     shared = review.render(report, analysis, None, game=game, player="IM Some Player", earlier=[])
     assert "id='g-history'" not in shared and "href='/training/'>Your training" not in shared and "href='/training/'>Your training" in first               # someone else's page: not the reader's history or training
+
+
+def test_the_move_list_can_show_what_was_said_and_drawn_under_each_move():
+    """Notes: a switch in the move list, and each note built only from what the recording holds for that move."""
+    report, analysis, g = _report()
+    thinking = {"windows": [{"ply": 3, "shapes": [
+        {"kind": "candidate", "from": "b1", "to": "c3", "legal": True, "move_san": "Nc3", "source": "voice", "utterance": "knight c3 looks natural", "drawn_s": 1},
+        {"kind": "opponent_idea", "from": "b8", "to": "c6", "legal": True, "move_san": "Nc6", "source": "arrow", "drawn_s": 2}]}]}
+    page = review.render(report, analysis, thinking, game=g)
+    assert 'id="mnotes"' in page and "function noteOf(d)" in page
+    data = json.loads(re.search(r'<script type="application/json" id="rvdata">(.*?)</script>', page, re.S).group(1))
+    rec = data["dec"]["2"]["rec"]
+    assert [q["text"] for q in rec["quotes"]] == ["knight c3 looks natural"]
+    assert [c["san"] for c in rec["cands"]] == ["Nc3"] and [c["san"] for c in rec["ideas"]] == ["Nc6"]

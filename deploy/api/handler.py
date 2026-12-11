@@ -635,6 +635,12 @@ def game_on_lichess(gid: str) -> dict | None:
     return {"over": bool(m) and m.group(1) != "*", "players": players, "tags": tags}
 
 
+def is_bullet(tags: dict) -> bool:
+    """Bullet or ultrabullet by lichess's own rule: start time plus 40 increments comes to under three minutes."""
+    m = re.fullmatch(r"(\d+)\+(\d+)", tags.get("TimeControl") or "")
+    return bool(m) and int(m.group(1)) + 40 * int(m.group(2)) < 180
+
+
 def game_facts(tags: dict, user: str) -> dict:
     """Who played whom, for the live page while the review runs."""
     white = tags.get("White", "").lower() == user
@@ -698,6 +704,7 @@ ETA_DEFAULT = {"game": 1.0, "engine0": 0.0, "engine_k": 0.21, "voice0": 2.0, "vo
                # A person at a board mumbles, trails off and talks over the mouse: until enough real voiced reviews have
                # been timed, the two voice steps are padded, so the countdown ends early rather than late.
                "voice_pad": 1.3, "real_voiced": 0}
+PAD_MAX = 2.0  # the most a voice step's margin can be
 VOICE_PAD, VOICE_PAD_FITTED, REAL_VOICED_MIN = 1.3, 1.1, 5  # the margin before / after REAL_VOICED_MIN real voiced reviews
 ETA_RANGE = {"engine_k": (0.05, 6), "voice_k": (0.01, 0.6), "said_k": (0.02, 1.5), "tag_k": (0.05, 3),
              "strike_k": (0.03, 1), "game": (0.5, 30), "story": (0.5, 60), "boot_warm": (20, 300), "boot_cold": (60, 600), "review_s": (60, 1800)}
@@ -779,6 +786,16 @@ def fit_eta(records: list[dict]) -> dict:
     m["real_voiced"], m["voice_pad"] = len(real), VOICE_PAD_FITTED if len(real) >= REAL_VOICED_MIN else VOICE_PAD
     line("voice0", "voice_k", "voice", lambda r: r.get("game_s") if r.get("voice") else None)
     line("tag0", "tag_k", "tagging", lambda r: r.get("said"))
+    # The margin on each voice step, from how far real reviews ran past the fitted line: the step is planned at the
+    # time four reviews in five finish within, not the typical one. (Planned at the typical time, half of all reviews
+    # ran over, and the waiting page's countdown stood still until the step ended.)
+    if len(real) >= REAL_VOICED_MIN:
+        def margin(stage: str, k0: str, k1: str, size) -> float | None:
+            v = sorted(r["stage_s"][stage] / (m[k0] + size(r) * m[k1]) for r in real
+                       if size(r) and ((r.get("stage_s") or {}).get(stage) or 0) > 1 and m[k0] + size(r) * m[k1] > 0)
+            return round(min(PAD_MAX, max(VOICE_PAD_FITTED, v[min(len(v) - 1, int(0.8 * len(v)))])), 2) if len(v) >= REAL_VOICED_MIN else None
+        m["voice_pad"] = margin("voice", "voice0", "voice_k", lambda r: r.get("game_s")) or m["voice_pad"]
+        m["tag_pad"] = margin("tagging", "tag0", "tag_k", lambda r: r.get("said") if r.get("game_s") else None) or m["voice_pad"]
     rep = [(float(r.get("my_moves") or 0), float(r.get("said") or 0), (r.get("stage_s") or {}).get("report")) for r in records]
     rep = [r for r in rep if r[2] is not None and r[0]]
     got = _fit3(rep) if len(rep) >= 8 else None
@@ -837,7 +854,7 @@ def review_plan(st: dict, m: dict) -> dict:
     pad = m.get("voice_pad", VOICE_PAD)  # a margin on the voice steps (see ETA_DEFAULT)
     out = {"boot": float(st.get("boot_s") or 0), "game": m["game"], "engine": m["engine0"] + plies * m["engine_k"],
            "voice": (m["voice0"] + game_s * m["voice_k"]) * pad if voiced else 0.0,
-           "tagging": (m["tag0"] + said * m["tag_k"]) * pad if voiced else 0.0,
+           "tagging": (m["tag0"] + said * m["tag_k"]) * m.get("tag_pad", pad) if voiced else 0.0,
            "thinking": m["thinking"], "report": m["report0"] + mine * m["report_m"] + (said * m["report_s"] if voiced else 0), "strike": m["strike0"] + mine * m["strike_k"],
            "story": m["story"]}
     return {k: round(v, 1) for k, v in out.items()}
@@ -999,6 +1016,8 @@ def _check_game(gid: str, user: str, facts: dict | None = None) -> dict | None:
     variant = other_variant(game.get("tags") or {})
     if variant:  # the engine and the coaching are for standard chess: say so instead of reviewing it wrongly
         return reply(422, {"error": f"Thought Coach reviews standard chess only: this was {_a(variant)} {variant} game"})
+    if is_bullet(game.get("tags") or {}):
+        return reply(422, {"error": "Thought Coach does not review bullet games: there is no time in them to record your thinking"})
     if facts is not None:
         facts.update(game_facts(game.get("tags") or {}, user))
     return None
@@ -1084,6 +1103,14 @@ def accept(raw: str, user: str, expected: str | None, checked: bool) -> dict:
     if old is not None and richness(rec) < richness(old):
         return reply(202, {**(status(user, gid) or {"game_id": gid, "state": "done"}), **urls,
                            "kept": "earlier recording"})
+    # The same game sent again with nothing new drawn in it (an extension that took stepping through the finished game
+    # for the game going on, and sent it at every step): its review stands, or carries on, and nothing is queued. A
+    # review that failed can still be sent again, and so can a recording with more in it (the game really did go on).
+    if old is not None:
+        shapes = lambda r: sum(1 for e in r.get("events") or [] if e.get("type") == "shape_add")  # noqa: E731
+        st_now = status(user, gid) or {}
+        if st_now.get("state") in ("done", "queued", "running") and shapes(rec) <= shapes(old):
+            return reply(202, {**st_now, **urls, "kept": "earlier recording"})
     thin = too_little(rec) if old is None else None  # a game sent before keeps its review
     if thin:  # nothing is queued or counted against the day's limit; the extension keeps the recording two weeks
         try:  # how often, for the admin page (a count, not who)
@@ -1856,7 +1883,9 @@ def reflection_set(event: dict) -> dict:
             elif (why or mnote or picked) and isinstance(m.get("ply"), int) and 0 < m["ply"] < 1000:
                 moment = {"ply": m["ply"], "move": str(m.get("move") or "")[:20], "why": why, "note": mnote,
                           **({"who": who, "picked": True, "blind": bool(m.get("blind"))} if picked else {}),
-                          **({"first": True} if picked and m.get("first") else {})}
+                          **({"first": True} if picked and m.get("first") else {}),
+                          # "turn": asked after a loss, the question was where the player thinks the game turned against them
+                          **({"turn": True} if picked and who == "me" and m.get("turn") and not m.get("first") else {})}
         if isinstance(g, dict):
             what = [w for w in GAME_WHAT if w in (g.get("what") or [])]
             gnote = str(g.get("note") or "").strip()[:1000]
@@ -1897,7 +1926,9 @@ def game_line(event: dict) -> dict:
     color = next((c for c, i in ids.items() if i and i == uid), None)
     # A drawn game (no winner, and it was played out): the page then offers "neither side" as an answer too.
     draw = not game.get("winner") and game.get("status") not in (None, "created", "started", "aborted", "noStart", "unknownFinish")
-    return reply(200, {"moves": str(game.get("moves") or "")[:6000], "color": color, "draw": bool(draw)}, cors=False)
+    # The signed-in player lost: the page then asks where they think the game turned, not who erred first.
+    lost = bool(color and game.get("winner") in ("white", "black") and game["winner"] != color)
+    return reply(200, {"moves": str(game.get("moves") or "")[:6000], "color": color, "draw": bool(draw), "lost": lost}, cors=False)
 
 
 def routine_set(event: dict) -> dict:
@@ -2121,6 +2152,97 @@ def set_admins(event: dict) -> dict:
     return reply(200, {"admins": now}, cors=False)
 
 
+# The admin page's look and its small script (tabs, finding a row, showing games by state). Without the script every
+# section is shown one under the other, as the page used to be.
+ADMIN_CSS = """
+main { max-width:1500px; } h2 { margin:26px 0 8px; font-size:19px; } h3 { margin:20px 0 6px; font-size:15px; color:var(--fg2); }
+.pane > h2:first-child { margin-top:6px; }
+.ahead { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; flex-wrap:wrap; margin:8px 0 4px; }
+.ahead h1 { margin:0 0 2px; } .ahead p { margin:0; font-size:13px; }
+.refresh { display:inline-flex; align-items:center; min-height:40px; padding:0 16px; border-radius:10px; background:var(--c-action, #e8590c);
+  color:#fff; font-weight:700; text-decoration:none; }
+.k { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:10px; margin:14px 0; }
+.k a { display:block; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 14px; text-decoration:none; color:inherit; }
+.k a:hover, .k a:focus-visible { border-color:var(--c-action, #e8590c); }
+.k b { display:block; font-size:24px; line-height:1.15; } .k span { color:var(--fg2); font-size:12.5px; } .k b.zero { color:var(--fg2); }
+.tabs { position:sticky; top:0; z-index:5; display:flex; gap:6px; overflow-x:auto; padding:8px 0; margin:6px 0 14px; background:var(--bg);
+  border-bottom:1px solid var(--line); scrollbar-width:thin; }
+.tabs a { flex:none; display:inline-flex; align-items:center; gap:7px; min-height:40px; padding:0 14px; border-radius:999px; border:1px solid var(--line);
+  background:var(--card); color:var(--fg2); font-weight:600; font-size:14px; text-decoration:none; white-space:nowrap; }
+.tabs a:hover { color:var(--fg); } .tabs a[aria-selected='true'] { background:var(--c-action, #e8590c); border-color:transparent; color:#fff; }
+.tabs i { font-style:normal; font-size:12px; font-weight:700; padding:1px 7px; border-radius:999px; background:#ffffff1f; color:inherit; }
+.tabs i.bad { background:#e03131; color:#fff; }
+.js .pane { display:none; } .js .pane.on { display:block; }
+.tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px; margin:8px 0 12px; }
+.tiles div { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 14px; }
+.tiles span { display:block; color:var(--fg2); font-size:12.5px; margin-bottom:2px; } .tiles b { font-size:15.5px; font-weight:650; }
+.tiles small { display:block; color:var(--muted); font-weight:400; font-size:12px; } .tiles div.bad { border-color:#e03131; background:#e0313112; }
+table { width:100%; border-collapse:collapse; font-size:13.5px; } th, td { text-align:left; padding:7px 9px;
+  border-bottom:1px solid var(--line); vertical-align:top; } th { color:var(--muted); font-weight:600; font-size:12.5px; background:var(--card);
+  position:sticky; top:0; z-index:1; } tr:hover td { background:#ffffff0a; }
+table.num td:not(:first-child), table.num th:not(:first-child) { text-align:right; font-variant-numeric:tabular-nums; }
+table.num td:first-child { white-space:nowrap; } table.pin td:last-child, table.pin th:last-child, table.num td.barcell { text-align:left; }
+table.pin td:first-child, table.pin th:first-child { position:sticky; left:0; background:var(--card); z-index:2; white-space:nowrap; }
+.scroll { overflow:auto; border:1px solid var(--line); border-radius:12px; background:var(--card); } .scroll.tall { max-height:70vh; }
+.scroll table tr:last-child td { border-bottom:0; }
+tr.error td { background:#e0313114; } tr.running td, tr.queued td { background:#3987e514; } tr.declined td { color:var(--fg2); }
+.bad, .err { color:#ff8787; } .err { font-family:ui-monospace, Consolas, monospace; font-size:12px; overflow-wrap:anywhere; }
+.barcell { width:34%; min-width:120px; } .barcell i { display:block; height:10px; min-width:2px; border-radius:5px; background:var(--c-action, #e8590c); }
+.att { border:1px solid var(--line); border-radius:14px; padding:4px 18px 12px; margin:14px 0; background:var(--card); }
+.att.bad { border-color:#e03131; background:#e0313112; } .att h2 { margin:12px 0 6px; } .att ul { margin:0; padding-left:20px; display:grid; gap:6px; }
+.how { margin:4px 0 10px; font-size:13px; color:var(--fg2); } .how summary { cursor:pointer; color:var(--fg2); min-height:28px; display:inline-flex; align-items:center; }
+.how p { margin:6px 0 0; max-width:900px; line-height:1.5; }
+.find { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:8px 0 10px; }
+.find input { flex:1 1 240px; max-width:380px; min-height:40px; padding:6px 12px; border-radius:10px; border:1.5px solid var(--line); background:var(--bg); color:var(--fg); font:inherit; }
+.find .count { color:var(--muted); font-size:13px; }
+.chips { display:inline-flex; gap:6px; flex-wrap:wrap; } .chips button { min-height:36px; padding:0 12px; border-radius:999px; border:1px solid var(--line);
+  background:var(--card); color:var(--fg2); font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+.chips button[aria-pressed='true'] { background:var(--fg); color:var(--bg); border-color:transparent; }
+.adm { display:inline-flex; gap:8px; align-items:center; padding:4px 10px; border:1px solid var(--line); border-radius:999px; margin:0 6px 6px 0; }
+.adm button { background:none; border:0; color:var(--fg2); text-decoration:underline; cursor:pointer; font:inherit; font-size:13px; padding:0; }
+#adm input { min-height:38px; padding:6px 10px; border-radius:10px; border:1.5px solid var(--line); background:var(--bg); color:var(--fg); font:inherit; }
+#adm button { min-height:38px; padding:6px 14px; border-radius:10px; border:0; background:var(--c-action, #e8590c); color:#fff; font:inherit; font-weight:700; cursor:pointer; }
+@media (max-width:640px) { .k { grid-template-columns:repeat(3, 1fr); gap:6px; } .k a { padding:8px 10px; } .k b { font-size:19px; } .k span { font-size:11.5px; } }
+"""
+ADMIN_JS = """(() => {
+  const panes = [...document.querySelectorAll('.pane')], tabs = [...document.querySelectorAll('[data-tab]')];
+  if (!panes.length) return;
+  document.documentElement.classList.add('js');
+  const show = (id, jump) => {
+    const pane = panes.find(p => p.id === id) || panes[0];
+    panes.forEach(p => p.classList.toggle('on', p === pane));
+    tabs.forEach(t => t.setAttribute('aria-selected', t.dataset.tab === pane.id ? 'true' : 'false'));
+    if (jump) document.querySelector('.tabs').scrollIntoView({ block: 'start' });
+  };
+  const fromHash = jump => show((location.hash || '').slice(1) || 'now', jump);
+  addEventListener('hashchange', () => fromHash(true));
+  fromHash(false);
+  // find a row, and show games by state
+  panes.forEach(pane => {
+    const box = pane.querySelector('[data-find]'), count = pane.querySelector('.count'), chips = [...pane.querySelectorAll('[data-state]')];
+    if (!box) return;
+    const rows = [...pane.querySelectorAll('table tr')].slice(1);
+    let states = [];
+    const apply = () => {
+      const q = box.value.trim().toLowerCase();
+      let n = 0;
+      rows.forEach(r => {
+        const ok = (!q || r.textContent.toLowerCase().includes(q)) && (!states.length || states.some(s => r.classList.contains(s)));
+        r.hidden = !ok; n += ok;
+      });
+      if (count) count.textContent = n === rows.length ? rows.length + ' shown' : n + ' of ' + rows.length + ' shown';
+    };
+    box.addEventListener('input', apply);
+    chips.forEach(c => c.addEventListener('click', () => {
+      states = c.dataset.state ? c.dataset.state.split(' ') : [];
+      chips.forEach(x => x.setAttribute('aria-pressed', x === c ? 'true' : 'false'));
+      apply();
+    }));
+    apply();
+  });
+})();"""
+
+
 def admin(event: dict) -> dict:
     """The admin page, with everything it reads fetched together first (it was slow: a few hundred files, one by one)."""
     if not is_admin(signed_in(event)):
@@ -2153,7 +2275,9 @@ def _admin(event: dict) -> dict:
         return reply(404, {"error": "not found"})
     esc = lambda x: H.escape(str(x if x is not None else ""))  # noqa: E731
     when = lambda t: time.strftime("%Y-%m-%d %H:%M", time.gmtime(t - 6 * 3600)) if t else ""  # noqa: E731  (US Central, shown as CST)
-    day = time.strftime("%Y-%m-%d", time.gmtime())
+    cst_day = lambda t: time.strftime("%Y-%m-%d", time.gmtime(t - 6 * 3600))  # noqa: E731
+    today = cst_day(time.time())
+    day = time.strftime("%Y-%m-%d", time.gmtime())   # visitors are counted by UTC day
 
     users = []
     for o in _list(DATA, "users/"):
@@ -2176,8 +2300,13 @@ def _admin(event: dict) -> dict:
 
     per = {}
     for g in games:
-        p = per.setdefault(g["user"], {"games": 0, "done": 0, "failed": 0, "last": 0})
+        p = per.setdefault(g["user"], {"games": 0, "done": 0, "failed": 0, "last": 0, "today": 0})
         p["games"] += 1
+        # Reviews finished today (US Central), counted from the reviews themselves. This column used to read the
+        # daily-limit counter, which is never kept for the person running the site (they have no limit) and turns
+        # over at midnight UTC, so the owner always read 0.
+        if g.get("state") == "done" and not g.get("rereview") and cst_day(g.get("finished_at") or g["_t"]) == today:
+            p["today"] += 1
         p["done"] += g.get("state") == "done"
         p["failed"] += (g.get("state") == "error" and not g.get("declined"))
         p["last"] = max(p["last"], g["_t"])
@@ -2217,7 +2346,7 @@ def _admin(event: dict) -> dict:
                        else f"{esc(u.get('name') or u.get('id'))}" + (" <span class='muted'>· sharing off</span>" if owner_here else "")) + "</td>"
         f"<td>{when(u.get('created'))}</td><td>{per.get(u.get('id'), {}).get('games', 0)}</td>"
         f"<td>{per.get(u.get('id'), {}).get('done', 0)}</td><td class='bad'>{per.get(u.get('id'), {}).get('failed', 0) or ''}</td>"
-        f"<td>{(_get_json(DATA, f'usage/{u.get(chr(105) + chr(100))}.json') or {}).get(day, 0)}</td>"
+        f"<td>{per.get(u.get('id'), {}).get('today', 0)}</td>"
         f"<td>{when(per.get(u.get('id'), {}).get('last'))}</td>{used(u.get('id'))}</tr>"
         for u in sorted(users, key=lambda u: -per.get(u.get("id"), {}).get("last", 0)))
     rows_g = "".join(
@@ -2351,7 +2480,8 @@ def _admin(event: dict) -> dict:
     two = sum(1 for u in users if per.get(u.get("id"), {}).get("done", 0) >= 2)
     five = sum(1 for u in users if per.get(u.get("id"), {}).get("done", 0) >= 5)
     share = lambda a, b: f"{a / b:.0%}" if b else "-"  # noqa: E731
-    rows_act = "".join(f"<tr><td>{label}</td><td>{n}</td><td>{share(n, n_acc)}</td><td>{share(n, prev)}</td></tr>" for label, n, prev in (
+    rows_act = "".join(f"<tr><td>{label}</td><td>{n}</td><td>{share(n, n_acc)}</td><td>{share(n, prev)}</td>"
+                       f"<td class='barcell'><i style='width:{(n / n_acc if n_acc else 0):.0%}'></i></td></tr>" for label, n, prev in (
         ("Signed in", n_acc, n_acc), ("Sent in a game", sent, n_acc), ("Got a review back", got, sent), ("Two or more reviews", two, got), ("Five or more reviews", five, two)))
     never_txt = (", ".join(f"{esc(u.get('name') or u.get('id'))} (joined {when(u.get('created'))[:10]})" for u in sorted(never, key=lambda u: -u["created"])[:30])
                  or "none")
@@ -2452,89 +2582,113 @@ def _admin(event: dict) -> dict:
         + f"<td>{' · '.join(f'{k} {c[chr(115) + chr(114) + chr(99) + chr(95) + k]}' for k in srcs if c.get('src_' + k))}</td></tr>"
         for d, c in funnel())
     pz_rows = puzzle_quality_rows(esc)
+    live_n, fb_n = len(live), len(reports)
+    tab = lambda key, label, n=None, bad=False: (  # noqa: E731
+        f"<a role='tab' href='#{key}' data-tab='{key}'>{label}"
+        + (f"<i class='{'bad' if bad else ''}'>{n}</i>" if n else "") + "</a>")
+    tabs = (tab("now", "Right now", live_n) + tab("health", "Health", len(failed_day), bad=True) + tab("growth", "Growth")
+            + tab("players", "Players", len(users)) + tab("feedback", "Feedback", fb_n) + tab("games", "Games", len(games))
+            + (tab("settings", "Admins") if team_html else ""))
+    tile = lambda label, value, bad=False: f"<div class='{'bad' if bad else ''}'><span>{label}</span><b>{value}</b></div>"  # noqa: E731
+    now_tiles = (tile("Fresh games", depth(QUEUE)) + tile("Backlog", depth(BACKFILL)) + tile("Warm server", servers(GROUP))
+                 + tile("Spot servers", servers(BURST)) + tile("Longest current wait", span(oldest) if oldest else "none")
+                 + tile("Looks stuck (no update for an hour)", stuck, bad=bool(stuck))
+                 + tile("Last review finished", (f"{when(last_done)} CST <small>{span(now_t - last_done)} ago</small>" if last_done else "none yet")))
     page = f"""<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Admin · Thought Coach</title>
-<link rel="icon" href="/favicon.png"><link rel="stylesheet" href="/site.css"><style>
-main {{ max-width:1500px; }} h2 {{ margin:28px 0 8px; }} .k {{ display:flex; gap:12px; flex-wrap:wrap; }}
-.k div {{ background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 14px; }}
-.k b {{ display:block; font-size:22px; }} .k span {{ color:var(--fg2); font-size:13px; }}
-table {{ width:100%; border-collapse:collapse; font-size:13.5px; }} th, td {{ text-align:left; padding:6px 8px;
-  border-bottom:1px solid var(--line); vertical-align:top; }} th {{ color:var(--muted); font-weight:600; }}
-.scroll {{ overflow-x:auto; }} tr.error td {{ background:#e0313114; }} tr.running td, tr.queued td {{ background:#3987e514; }}
-.bad, .err {{ color:#ff8787; }} .err {{ font-family:ui-monospace, Consolas, monospace; font-size:12px; }}
-.att {{ border:1px solid var(--line); border-radius:14px; padding:4px 18px 12px; margin:14px 0; background:var(--card); }}
-.att.bad {{ border-color:#e03131; background:#e0313112; }} .att h2 {{ margin:12px 0 6px; }} .att ul {{ margin:0; padding-left:20px; display:grid; gap:6px; }}
-.adm {{ display:inline-flex; gap:8px; align-items:center; padding:4px 10px; border:1px solid var(--line); border-radius:999px; margin:0 6px 6px 0; }}
-.adm button {{ background:none; border:0; color:var(--fg2); text-decoration:underline; cursor:pointer; font:inherit; font-size:13px; padding:0; }}
-#adm input {{ min-height:38px; padding:6px 10px; border-radius:10px; border:1.5px solid var(--line); background:var(--bg); color:var(--fg); font:inherit; }}
-#adm button {{ min-height:38px; padding:6px 14px; border-radius:10px; border:0; background:var(--c-action, #e8590c); color:#fff; font:inherit; font-weight:700; cursor:pointer; }}
-</style></head><body><main>
+<link rel="icon" href="/favicon.png"><link rel="stylesheet" href="/site.css"><style>{ADMIN_CSS}</style></head><body><main>
 <nav class="top"><p class="brand"><a href="/"><span class="mark"></span>Thought Coach</a></p><span class="sp"></span>
 <a class="link" href="/u/{esc(viewer)}/">My dashboard</a></nav>
-<h1>Admin</h1><p class="muted">Only admins can see this page. Times are US Central (CST); the day-by-day table counts UTC days.
-<a href="/api/admin">Refresh</a></p>
+<header class="ahead"><div><h1>Admin</h1><p class="muted">Loaded {when(now_t)} CST · only admins can see this page · times are US Central (CST), day-by-day tables count UTC days</p></div>
+<a class="refresh" href="/api/admin">Refresh</a></header>
 {attention}
-<div class="k"><div><b>{len(users)}</b><span>players</span></div><div><b>{len(games)}</b><span>games submitted</span></div>
-<div><b>{done}</b><span>reviewed</span></div><div><b class="bad">{failed}</b><span>failed</span></div><div><b>{len(declined)}</b><span>declined</span></div>
-<div><b>{len(reports)}</b><span>reports</span></div><div><b>{len(live)}</b><span>in the queue now</span></div>
-<div><b>{day_ago}</b><span>reviewed in the last 24 h</span></div><div><b>{active_day}</b><span>players active in the last 24 h</span></div></div>
-<h2>Right now</h2><p>Fresh games: {depth(QUEUE)} · Backlog: {depth(BACKFILL)}<br>
-Warm server: {servers(GROUP)} · Spot servers: {servers(BURST)}</p>
+<div class="k"><a href="#players"><b>{len(users)}</b><span>players</span></a><a href="#games"><b>{len(games)}</b><span>games submitted</span></a>
+<a href="#games"><b>{done}</b><span>reviewed</span></a><a href="#health"><b class="{'bad' if failed else 'zero'}">{failed}</b><span>failed</span></a><a href="#health"><b>{len(declined)}</b><span>declined</span></a>
+<a href="#feedback"><b>{len(reports)}</b><span>reports</span></a><a href="#now"><b>{len(live)}</b><span>in the queue now</span></a>
+<a href="#health"><b>{day_ago}</b><span>reviewed in the last 24 h</span></a><a href="#players"><b>{active_day}</b><span>players active in the last 24 h</span></a></div>
+<div class="tabs" role="tablist" aria-label="Sections">{tabs}</div>
+
+<section class="pane" id="now"><h2>Right now</h2>
+<div class="tiles">{now_tiles}</div>
 <p>{maint_txt}</p>
-<p>Longest current wait: <b>{span(oldest) if oldest else 'none'}</b> · Looks stuck (no update for an hour): <b class="{'bad' if stuck else ''}">{stuck}</b> ·
-Last review finished: <b>{when(last_done) or '-'}{' CST' if last_done else ''}</b> ({span(now_t - last_done) + ' ago' if last_done else 'none yet'})</p>
+<h3>In the queue</h3>
 <div class="scroll"><table><tr><th>Player</th><th>Game</th><th>Opponent</th><th>State</th><th>Sent in</th><th>Waiting for</th>
 <th>Last update</th></tr>{rows_q}</table></div>
-<h2>Is it working</h2><p class="muted">The wait is from a game being sent in to its review being ready, for first reviews only
-(a re-review after a release keeps its old queue time). "Reviews finished" and "review took" include re-reviews.</p>
-<div class="scroll"><table><tr><th></th><th>Reviews finished</th><th>First reviews timed</th><th>Average wait</th><th>Typical wait</th>
+</section>
+
+<section class="pane" id="health"><h2>Is it working</h2>
+<details class="how"><summary>How this is counted</summary><p>The wait is from a game being sent in to its review being ready, for first reviews only
+(a re-review after a release keeps its old queue time). "Reviews finished" and "review took" include re-reviews.</p></details>
+<div class="scroll"><table class="num"><tr><th></th><th>Reviews finished</th><th>First reviews timed</th><th>Average wait</th><th>Typical wait</th>
 <th>Slowest 1 in 10</th><th>Typical time to start</th><th>Typical review took</th><th>Failed</th><th>Failure rate</th>
 <th>Accounts with a game</th><th>New accounts</th></tr>{rows_h}</table></div>
 <h2>The time estimate</h2><p>{est_txt}</p>
-<h2>From signing in to coming back</h2>
-<div class="scroll"><table style="max-width:720px"><tr><th>Step</th><th>Accounts</th><th>Of everyone</th><th>Of the step before</th></tr>{rows_act}</table></div>
-<p>Signed in more than a day ago and never sent a game: {never_txt}</p>
 <h2>What gets recorded</h2><p>{rec_txt}</p>
 <p>Extension versions sending games (30 days): {ext_txt}<br>Daily review limit reached: {limit_txt}<br>
 Reviews given up on after two tries (waiting in the failed-reviews queue): <b class="{'bad' if dead_n else ''}">{dead_n}</b></p>
 <h2>Why reviews failed, last 30 days</h2>
 <div class="scroll"><table><tr><th>Reason</th><th>Reviews</th><th>Players</th><th>Latest</th><th>Example</th></tr>{rows_why}</table></div>
-<h2>Declined, last 30 days</h2><p class="muted">Not failures: the review ran, and told the player the game had too little
+<h2>Declined, last 30 days</h2>
+<details class="how"><summary>What declined means</summary><p>Not failures: the review ran, and told the player the game had too little
 recorded thinking to review (fewer than 6 moves with an arrow or words, and no more than 6 arrows in all). Games refused at upload
-for the same reason are not stored and are not listed.</p>
+for the same reason are not stored and are not listed.</p></details>
 <div class="scroll"><table><tr><th>When</th><th>Player</th><th>Game</th><th>What the player was told</th></tr>{rows_declined}</table></div>
+</section>
+
+<section class="pane" id="growth"><h2>From signing in to coming back</h2>
+<div class="scroll"><table class="num" style="max-width:860px"><tr><th>Step</th><th>Accounts</th><th>Of everyone</th><th>Of the step before</th><th></th></tr>{rows_act}</table></div>
+<p>Players with a finished review: <b>{len(done_t)}</b> · more than one review: <b>{repeat}</b> · back after 7 days: <b>{back(7)}</b> ·
+back after 30 days: <b>{back(30)}</b></p>
+<details class="how"><summary>Signed in more than a day ago and never sent a game ({len(never)})</summary><p>{never_txt}</p></details>
 <h2>Visitors and page views</h2><p>{uniq_txt}</p>
-<p class="muted">Visitors are counted per day without a cookie: a one-day scrambled code per visitor, thrown away when the day ends,
+<details class="how"><summary>How visitors are counted</summary><p>Visitors are counted per day without a cookie: a one-day scrambled code per visitor, thrown away when the day ends,
 so a week's figure is visitor-days, not different people. A visitor is anyone who opened a counted page (home, sample, setup,
-a dashboard, a story, Master Moments). The table below counts pages opened, not people. Unique accounts are in the table above.</p>
-<div class="scroll"><table style="max-width:640px"><tr><th>Page</th><th>Today (UTC)</th><th>Last 7 days</th><th>Last 30 days</th></tr>{rows_v}</table></div>
+a dashboard, a story, Master Moments). The table below counts pages opened, not people. Unique accounts are under Health.</p></details>
+<div class="scroll"><table class="num" style="max-width:640px"><tr><th>Page</th><th>Today (UTC)</th><th>Last 7 days</th><th>Last 30 days</th></tr>{rows_v}</table></div>
 <h2>The way in, last 14 days</h2><p class="muted">Anonymous page counts (no cookies or ids), then sign-ups and
 first finished reviews from the stored accounts. A first finished review is the number that matters.</p>
-<div class="scroll"><table><tr><th>Day</th><th>Home</th><th>Sample opened</th><th>Sample story</th><th>Sample review</th>
+<div class="scroll"><table class="num pin"><tr><th>Day</th><th>Home</th><th>Sample opened</th><th>Sample story</th><th>Sample review</th>
 <th>Sample to the end</th><th>Get started</th><th>Setup page</th><th>Store click</th><th>Extension seen</th><th>Sign-ups</th><th>First review</th>
 <th>Own home page</th><th>Own story opened</th><th>Story finished</th><th>Daily puzzle</th><th>Different visitors</th><th>Reviews finished</th><th>Failed</th>
 <th>Accounts with a game</th><th>Where home visits came from</th></tr>{rows_e}</table></div>
-<p>Players with a finished review: {len(done_t)} · more than one review: {repeat} · back after 7 days: {back(7)} ·
-back after 30 days: {back(30)}</p>
-<p>What players said about story cards (latest 40; claims to check, not ground truth): {esc(said_txt)}</p>
-<h2 id="players">Players</h2><p class="muted">The owner can open a player's dashboard, reviews and stories as that player sees them
+<h2>What signed-in players use</h2>
+<details class="how"><summary>How this is counted</summary><p>Counted per account from the pages they open while signed in (the kind of page
+only). {off} of {len(users)} accounts have switched this off and aren't counted. "progress/skills" is a view inside a page. Days are UTC days.</p></details>
+<div class="scroll"><table class="num" style="max-width:720px"><tr><th>Page or view</th><th>Accounts, last 7 days</th><th>Accounts, last 30 days</th>
+<th>Times opened, 30 days</th></tr>{rows_feat}</table></div>
+</section>
+
+<section class="pane" id="players"><h2>Players</h2>
+<details class="how"><summary>What can be opened from here</summary><p>The owner can open a player's dashboard, reviews and stories as that player sees them
 (a name here, or "story" and "review" under Games), unless they switched sharing off. Their notes, reset routine and training are never shown,
-and each page opened is logged with the player's data.</p><div class="scroll"><table><tr><th>Player</th><th>Joined</th><th>Games</th><th>Reviewed</th><th>Failed</th>
+and each page opened is logged with the player's data.</p></details>
+<p class="find"><input type="search" data-find placeholder="Find a player" aria-label="Find a player"><span class="count" aria-live="polite"></span></p>
+<div class="scroll tall"><table><tr><th>Player</th><th>Joined</th><th>Games</th><th>Reviewed</th><th>Failed</th>
 <th>Reviews today</th><th>Last game activity</th><th>Days on the site (7 / 30)</th><th>Pages opened (7 days)</th><th>Last seen</th>
 <th>Most opened (7 days)</th></tr>{rows_u}</table></div>
-<h2>What signed-in players use</h2><p class="muted">Counted per account from the pages they open while signed in (the kind of page
-only). {off} of {len(users)} accounts have switched this off and aren't counted. "progress/skills" is a view inside a page. Days are UTC days.</p>
-<div class="scroll"><table style="max-width:720px"><tr><th>Page or view</th><th>Accounts, last 7 days</th><th>Accounts, last 30 days</th>
-<th>Times opened, 30 days</th></tr>{rows_feat}</table></div>
-<h2>"Doesn't make sense?" reports</h2><div class="scroll"><table><tr><th>When</th><th>From</th><th>Game</th><th>Card</th>
+</section>
+
+<section class="pane" id="feedback"><h2>"Doesn't make sense?" reports</h2>
+<p>What players said about story cards (latest 40; claims to check, not ground truth): {esc(said_txt)}</p>
+<div class="scroll"><table><tr><th>When</th><th>From</th><th>Game</th><th>Card</th>
 <th>Reason</th><th>Comment</th></tr>{rows_f}</table></div>
-<h2>Puzzle quality, last 30 days</h2><p class="muted">Anonymous counts (opened, answered, shown the answer) and
+<h2>Puzzle quality, last 30 days</h2>
+<details class="how"><summary>How to read this</summary><p>Anonymous counts (opened, answered, shown the answer) and
 rated tries by signed-in players. "Left" is opened but never answered or shown. A report is a claim to check, not proof
-the answer is wrong: read the position, then keep it or withdraw it (withdrawn puzzles disappear from the page).</p>
+the answer is wrong: read the position, then keep it or withdraw it (withdrawn puzzles disappear from the page).</p></details>
 {pz_rows}
-{team_html}
-<h2>Games, newest first</h2><div class="scroll"><table><tr><th>Updated</th><th>Player</th><th>Game</th><th>Opponent</th>
+</section>
+
+<section class="pane" id="games"><h2>Games, newest first</h2>
+<p class="find"><input type="search" data-find placeholder="Find a player, game or opponent" aria-label="Find a game">
+<span class="chips" role="group" aria-label="Show games by state"><button type="button" data-state="" aria-pressed="true">All</button><button type="button" data-state="done" aria-pressed="false">Done</button><button type="button" data-state="queued running" aria-pressed="false">In progress</button><button type="button" data-state="error" aria-pressed="false">Failed</button><button type="button" data-state="declined" aria-pressed="false">Declined</button></span>
+<span class="count" aria-live="polite"></span></p>
+<div class="scroll tall"><table><tr><th>Updated</th><th>Player</th><th>Game</th><th>Opponent</th>
 <th>Result</th><th>State</th><th>Open</th><th>Error</th></tr>{rows_g}</table></div>
+</section>
+
+{f'<section class="pane" id="settings">{team_html}</section>' if team_html else ''}
+<script>{ADMIN_JS}</script>
 </main></body></html>"""
     return {"statusCode": 200, "headers": {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
                                            "X-Robots-Tag": "noindex"}, "body": page}

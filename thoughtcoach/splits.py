@@ -29,6 +29,7 @@ video board (board_read) only count in the other splits. No engine work: read fr
 from __future__ import annotations
 
 import html
+import math
 import statistics
 
 AHEAD, LEVEL = 0.65, 0.35
@@ -348,6 +349,87 @@ def moments(g: dict, found: list[dict]) -> list[dict]:
                     and (f["worse"] or (r["loss"] or 0) >= COSTLY / 2)), None)
         if hit:
             out.append({"ply": hit["ply"], "finding": f})
+    return sorted(out, key=lambda x: x["ply"])
+
+
+# ---- Where the moves themselves get worse (the Game Story's pattern cards) ----
+# A card is only worth a player's time when the quality of their moves changes in a situation, not when they draw or
+# talk more or less there. So: the share of moves costing 10%+ of win chance in a situation, against the same
+# player's other moves, shown only when the gap is large enough and unlikely to be chance.
+QUALITY_MIN = 30  # moves in the situation, and outside it
+QUALITY_GAP = 0.05  # at least this many more costly moves (as a share of moves)
+QUALITY_P, QUALITY_CLEAR = 0.05, 0.005  # two-proportion test: worth showing / called a clear difference
+# Not situations but harder positions: where only one move holds, or they have a real threat, more moves cost by definition.
+QUALITY_SKIP = {"critical", "threat", "phase"}  # (and middlegames against openings and endgames)
+
+
+def _two_rates_p(k1: int, n1: int, k2: int, n2: int) -> float:
+    """Two-sided p-value that two shares differ only by chance (pooled two-proportion z-test)."""
+    p = (k1 + k2) / (n1 + n2)
+    se = math.sqrt(p * (1 - p) * (1 / n1 + 1 / n2))
+    return 1.0 if not se else math.erfc(abs(k1 / n1 - k2 / n2) / se / math.sqrt(2))
+
+
+def _timed_records(g: dict) -> list[dict]:
+    """records(g) for an engine-scored game, each with the time spent on the move and that time against the game's average."""
+    by_ply = {m.get("ply"): m for m in (g.get("analysis") or {}).get("moves", [])}
+    recs = [r for r in records(g) if r["loss"] is not None]
+    times = [t for t in ((by_ply.get(r["ply"]) or {}).get("time_spent") for r in recs) if t is not None]
+    usual = statistics.mean(times) if times else None
+    for r in recs:
+        t = (by_ply.get(r["ply"]) or {}).get("time_spent")
+        r["t"], r["rel"] = t, (float(t) / usual if t is not None and usual else None)
+    return recs
+
+
+def quality_findings(games: list[dict], limit: int = 3) -> list[dict]:
+    """Situations where this player's moves cost more than their other moves do: the clearest first, one per split.
+    Each: split, bucket, k of n costly there, rest_k of rest_n elsewhere, the two rates (mine, base), p, clear, and
+    quick = (costly moves there played faster than the game's average move, costly moves there with a time, and the
+    share of the other moves there played that fast: most moves are faster than the average, so a count alone says nothing)."""
+    games = [g for g in games if not g.get("board_read")]
+    mark_sessions(games)
+    recs = [r for g in games for r in _timed_records(g)]
+    out = []
+    for split, (_, buckets, _) in SPLITS.items():
+        if split in QUALITY_SKIP:
+            continue
+        inside = [r for r in recs if split in r["b"]]
+        for bucket, _ in buckets:
+            a = [r for r in inside if r["b"][split] == bucket]
+            o = [r for r in inside if r["b"][split] != bucket]
+            if len(a) < QUALITY_MIN or len(o) < QUALITY_MIN:
+                continue
+            ka, ko = sum(r["loss"] >= COSTLY for r in a), sum(r["loss"] >= COSTLY for r in o)
+            p = _two_rates_p(ka, len(a), ko, len(o))
+            if ka / len(a) - ko / len(o) < QUALITY_GAP or p >= QUALITY_P:
+                continue
+            timed = [r for r in a if r["loss"] >= COSTLY and r["rel"] is not None]
+            fine = [r for r in a if r["loss"] < COSTLY and r["rel"] is not None]
+            out.append({"split": split, "bucket": bucket, "key": "quality", "worse": True, "k": ka, "n": len(a),
+                        "rest_k": ko, "rest_n": len(o), "mine": ka / len(a), "base": ko / len(o), "p": p,
+                        "clear": p < QUALITY_CLEAR, "quick": (sum(r["rel"] < 1 for r in timed), len(timed),
+                                  sum(r["rel"] < 1 for r in fine) / len(fine) if fine else None)})
+    out.sort(key=lambda f: f["p"])
+    seen, best = set(), []
+    for f in out:
+        if f["split"] not in seen:
+            seen.add(f["split"])
+            best.append(f)
+    return best[:limit]
+
+
+def quality_moments(g: dict, found: list[dict]) -> list[dict]:
+    """This game's costliest move in each such situation: [{"ply", "finding"}], earliest first. A situation with no
+    costly move in this game gets no card."""
+    if g.get("board_read"):
+        return []
+    recs = _timed_records(g)
+    out = []
+    for f in found:
+        hits = [r for r in recs if r["b"].get(f["split"]) == f["bucket"] and r["loss"] >= COSTLY]
+        if hits:
+            out.append({"ply": max(hits, key=lambda r: r["loss"])["ply"], "finding": f})
     return sorted(out, key=lambda x: x["ply"])
 
 

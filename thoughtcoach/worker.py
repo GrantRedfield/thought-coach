@@ -322,6 +322,18 @@ def pages_one(s3, data: str, site: str, user: str) -> int:
     done = 0
     # oldest first, as they were reviewed: each story's focus looks back at the games before it
     reports = sorted(out.glob("*.gaps.json"), key=lambda p: p.stat().st_mtime)
+    from .gaps import repass
+
+    for gp in reports:  # every pass counted in each saved review (gaps.repass), before any page compares one game with the others
+        try:
+            report = read(gp)
+            if report and repass(report, read(gp.with_name(gp.name.replace(".gaps.json", ".thinking.json")))):
+                stamp = gp.stat().st_mtime
+                write(gp, json.dumps(report, indent=2))
+                os.utime(gp, (stamp, stamp))  # (the home page sorts by when a game was reviewed)
+                s3.upload_file(str(gp), data, f"data/{user}/{gp.name}")
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
     with Engine(find_stockfish(args.stockfish), engine_settings(args)) as engine:
         for gp in reports:
             gid = gp.name.split(".")[0]

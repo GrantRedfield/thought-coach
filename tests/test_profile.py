@@ -60,3 +60,18 @@ def test_serious_is_rapid_or_slower():
 
     assert profile.serious(g("600+0")) and profile.serious(g("300+5")) and profile.serious(g(None))
     assert not profile.serious(g("300+3")) and not profile.serious(g("180+0"))
+
+
+def test_a_game_over_in_the_opening_is_not_among_your_games(tmp_path):
+    from thoughtcoach import progress
+
+    out = tmp_path / "out"
+    out.mkdir()
+    fake_game(out, "fullgame", "white", "1-0", [(10 + k, 5, 0.0, 1, 100) for k in range(12)])
+    fake_game(out, "fourmove", "white", "1/2-1/2", [])  # agreed drawn on move 4: an empty bar in every chart
+    for gid, n in (("fullgame", 12), ("fourmove", 4)):
+        (out / f"{gid}.json").write_text(json.dumps({"game": {}, "moves": [{"ply": 2 * k + 1, "move_san": "c4"} for k in range(n)]}))
+    short = set()
+    assert [g["id"] for g in profile.load(out, tmp_path, short)] == ["fullgame"] and short == {"fourmove"}
+    said = progress.too_short(4)
+    assert "after 4 of your moves" in said and str(progress.MIN_PLAYED) in said

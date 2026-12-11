@@ -244,8 +244,10 @@ def _shift(games: list[dict], ids: list[str]) -> list[str]:
             continue
         p = bayes.prob_greater_prior(ka, na, kb, nb, bayes.sceptic((ka + kb) / (na + nb)))
         if p >= bayes.LIKELY or p <= 1 - bayes.LIKELY:
-            out.append(f"Lately you've been {up if p >= bayes.LIKELY else down}: {what} {ka} of {na} decisions "
-                       f"({ka / na:.0%}) in your last {RECENT} games, {kb} of {nb} ({kb / nb:.0%}) before. "
+            counted = (f"{ka / na:.0%} of your looks started with their idea over {na} decisions in your last {RECENT} games, "
+                       f"{kb / nb:.0%} over {nb} before" if ax == "their_first" else  # (every pass counts: a share of looks)
+                       f"{what} {ka} of {na} decisions ({ka / na:.0%}) in your last {RECENT} games, {kb} of {nb} ({kb / nb:.0%}) before")
+            out.append(f"Lately you've been {up if p >= bayes.LIKELY else down}: {counted}. "
                        f"{bayes.odds(max(p, 1 - p)).capitalize()} that it's a real shift.")
     return out
 
@@ -404,10 +406,10 @@ FINGERPRINT = [
      "Focused", "Explorer",
      "On most decisions you draw up to three arrows, your moves and theirs, and choose. It saves time; the cost can be a better move you never drew.",
      "You often draw four or more arrows, your moves and theirs, before choosing. More options get seen; it costs clock time."),
-    ("their_first", "What you look at first", "how often you drew your opponent's idea before any move of your own",
+    ("their_first", "What you look at first", "how often a look started with your opponent's idea, not a move of your own (each time you clear the board and draw again is one look)",
      "Your move first", "Their idea first",
-     "Your first arrows are usually your own ideas. Their reply gets checked afterwards, or not at all.",
-     "You usually draw what your opponent wants before any move of your own."),
+     "Your looks usually start with your own ideas. Their reply gets checked afterwards, or not at all.",
+     "Your looks often start with what your opponent wants, more often than most masters' do."),
     ("tempo", "How fast you decide", "the share of your decisions made in under 10 seconds, outside time trouble",
      "Deliberate", "Quick",
      "Few of your moves are played quickly: you take time over most decisions. More gets checked; the clock pays for it.",

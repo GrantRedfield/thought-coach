@@ -17,14 +17,16 @@ def test_unrecorded_late_moves_from_one_game_are_not_a_pattern():
     assert noticed.quiet_phase(games) is None  # every unrecorded late move is from one game
 
 
-def test_when_the_clock_explains_it_the_finding_says_so():
+def test_when_the_clock_explains_it_nothing_is_said_and_the_recording_comes_after_your_play():
     early = [(n, 500, 10, True, False) for n in range(1, 31)]
     late = [(n, 45, 3, False, False) for n in range(31, 36)]  # 45 s of 600: a low clock, above the 30 s cut-off
-    f = noticed.quiet_phase([_game(f"g{i}", early + late) for i in range(5)])
-    assert f and f["title"] == "Your recording stops when the clock runs low" and "this looks like the clock" in f["detail"]
+    assert noticed.quiet_phase([_game(f"g{i}", early + late) for i in range(5)]) is None  # the clock, not the late game
     slow = [(n, 400, 3, False, False) for n in range(31, 36)]  # the same with plenty of time: it's the late game
-    f = noticed.quiet_phase([_game(f"g{i}", early + slow) for i in range(5)])
-    assert f and "late game" in f["title"]
+    games = [_game(f"g{i}", early + slow) for i in range(5)]
+    f = noticed.quiet_phase(games)
+    assert f and "late game" in f["title"] and "low clock are left out" in f["body"] and "This is not the clock" in f["detail"]
+    fs = noticed.findings(games + [_game(f"h{i}", [(n, 500, 10, True, False) for n in range(1, 31)]) for i in range(3)])
+    assert not fs or fs[-1]["key"] == "quiet_phase" or all(x["key"] != "quiet_phase" for x in fs)
 
 
 def test_costly_moves_with_a_low_clock_and_with_time_in_hand():

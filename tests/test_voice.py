@@ -125,3 +125,18 @@ def test_a_piece_said_with_worst_words_is_a_worst_piece():
 
     [bishop] = find_mentions("The bishop sucks.")
     assert guard("candidate", "The bishop sucks.", bishop) == "worst_piece"
+
+
+def test_tagging_says_how_many_words_it_has_gone_through():
+    """The waiting page shows the words as they are processed: each sentence reports the count before it, then the total."""
+    from thoughtcoach import progress, voice
+    seen = []
+    progress.HOOK = lambda stage, data: seen.append((stage, dict(data)))
+    try:
+        words = lambda text, t: {"t": t, "end_t": t + 900, "text": text, "words": [{"t": t, "end_t": t + 100, "word": w} for w in text.split()]}  # noqa: E731
+        voice.voice_events({"segments": [words("I could play knight f3 here.", 1000), words("Maybe he goes bishop takes e5 though.", 9000)]})
+    finally:
+        progress.HOOK = None
+    tag = [d for stage, d in seen if stage == "tagging"]
+    assert tag[0]["tag_words"] == 0 and tag[-1] == {"tag_words": tag[-1]["tag_total"], "tag_total": tag[-1]["tag_total"], "tag_frac": 1.0}
+    assert tag[-1]["tag_total"] >= 10 and [d["tag_words"] for d in tag] == sorted(d["tag_words"] for d in tag)

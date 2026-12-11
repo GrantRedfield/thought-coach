@@ -235,8 +235,34 @@
     };
   }
 
+  /**
+   * The game ended before it began: lichess shows "Game aborted" with no result, or one side's pieces are all still on
+   * their starting squares after at most two positions. (The position count keeps a finished game, looked at from its
+   * first move when it ended, from being taken for one.)
+   */
+  function neverPlayed(d) {
+    const wrap = document.querySelector('.result-wrap');
+    const result = wrap && wrap.querySelector && wrap.querySelector('p.result');
+    if (result && !(result.textContent || '').trim()) return true;
+    const p = d.placement || '';
+    const unmoved = p.startsWith('rnbqkbnr/pppppppp/') || p.endsWith('/PPPPPPPP/RNBQKBNR');
+    return unmoved && d.positions_seen <= 3;
+  }
+
+  /** A game that never started is not kept: its recording and any voice go. */
+  function dropGame(d) {
+    if (pendingSave) { clearTimeout(pendingSave.timer); pendingSave = null; }
+    store.del(STORE_PREFIX + d.game_id);
+    stopVoice().then(() => deleteAudio(d.game_id)).catch(() => {});
+  }
+
+  /** Lichess itself shows the game as finished (its result, or the rematch and follow-up buttons). */
+  function endShown() {
+    return !!document.querySelector('.result-wrap, .follow-up, button.rematch');
+  }
+
   function isGameOver(rec) {
-    if (document.querySelector('.result-wrap, .follow-up, button.rematch')) return true;
+    if (endShown()) return true;
     // Fallback for timed games only: clocks were running and have stopped. Unlimited games also
     // have clock elements, but they never run, so require having seen a running clock first.
     const running = !!document.querySelector('.rclock.running');
@@ -422,6 +448,7 @@
   function save(rec) {
     clearTimeout(pendingSave && pendingSave.timer);
     pendingSave = null;
+    if (rec.data && rec.data.player === false && rec.data.ended_at) return;  // a watched game that is over: not kept
     store.set(STORE_PREFIX + rec.data.game_id, JSON.stringify(rec.data));
   }
 
@@ -441,9 +468,14 @@
     const wrap = rec.wrap;
     if (!wrap || !wrap.isConnected || rec.viewOnly || !rec.data) return;
     const d = rec.data;
+    // The game is over and lichess says so: the board now only changes because the player is stepping through the
+    // moves. That is not the game going on, so nothing more is recorded and the game is not asked about again.
+    if (d.ended_at && endShown()) return;
 
     const color = myColor(wrap);
     if (color !== d.my_color && document.querySelector('.rclock-bottom')) d.my_color = color;
+    // Your own game has lichess's resign or abort button; a game you are watching never does.
+    if (d.player === false && isPlayer()) d.player = true;
     if (!d.speed) d.speed = gameSpeed();
 
     const fen = placement(wrap);
@@ -481,7 +513,13 @@
     if (!d.ended_at && isGameOver(rec)) {
       d.ended_at = new Date().toISOString();
       push(rec, { type: 'game_end' });
-      if (!d.exported) {
+      if (d.player === false) {
+        // Someone else's game, watched to the end: nothing is asked, nothing is sent, nothing is kept.
+        d.exported = true;
+        if (pendingSave) { clearTimeout(pendingSave.timer); pendingSave = null; }
+        store.del(STORE_PREFIX + d.game_id);
+        deleteAudio(d.game_id).catch(() => {});
+      } else if (!d.exported) {
         d.exported = true;
         save(rec);
         stopVoice().then(() => askThenUpload(d));
@@ -506,7 +544,7 @@
         return;
       }
       // Recordings from older script versions use a different format: start a fresh one.
-      rec.data = parsed && parsed.format === FORMAT ? parsed : newGameData(rec.id, wrap);
+      rec.data = parsed && parsed.format === FORMAT ? parsed : { ...newGameData(rec.id, wrap), player: false };
       rec.shapes = currentShapes(wrap);
     }
     // Piece animations cause many mutations per frame: check at most once per frame.
@@ -572,6 +610,9 @@
 
   /** Hand the finished game to the extension (which uploads it), then free this browser's copy. */
   async function uploadGame(data) {
+    // Said at once, before the recording is packed and sent: the card's "View review status" is greyed out until
+    // the game has arrived, when the card that reports the result takes this one's place.
+    sentCard({ sending: true });
     const recording = await withAudio(data);
     try {
       const reply = await chrome.runtime.sendMessage({ type: 'upload', recording });
@@ -581,6 +622,7 @@
       }
     } catch (err) {
       voice.error = `handing over the recording: ${err}`; // kept here; the popup can send it again
+      sentCard({ ok: false, why: 'later' });
     }
   }
 
@@ -591,6 +633,7 @@
   // the review come together. It goes by itself after a while; the Chrome notification says the same.
 
   const SENT_SECONDS = 14;
+  const SENDING_SECONDS = 120;
 
   function sentCard(m) {
     document.getElementById('thoughtcoach-sent')?.remove();
@@ -598,7 +641,9 @@
     host.id = 'thoughtcoach-sent';
     const root = host.attachShadow({ mode: 'closed' });
     const icon = chrome.runtime.getURL('icon48.png');
-    const text = m.ok
+    const text = m.sending
+      ? { t: 'Sending your game…', d: 'Your review starts as soon as it arrives. This takes a few seconds.', wait: 'View review status' }
+      : m.ok
       ? { t: 'Game submitted', d: [m.arrows != null ? `${m.arrows} arrow${m.arrows === 1 ? '' : 's'} recorded` : '',
             m.voice_min ? `about ${m.voice_min} min of voice` : ''].filter(Boolean).join(' · ') + (m.arrows != null ? '. ' : '') + 'Preparing your coaching review.',
           go: m.live ? 'View review status' : null, url: m.live }
@@ -614,7 +659,7 @@
     root.innerHTML = `<style>
       .card { position:fixed; right:20px; bottom:20px; z-index:2147483647; width:340px; box-sizing:border-box; display:grid;
         grid-template-columns:40px 1fr; gap:4px 12px; align-items:start; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
-        color:#f0efec; background:#1f1f1d; border:1px solid ${m.ok ? '#e8590c' : '#3a3a37'}; border-radius:14px; padding:14px 14px 12px;
+        color:#f0efec; background:#1f1f1d; border:1px solid ${m.ok || m.sending ? '#e8590c' : '#3a3a37'}; border-radius:14px; padding:14px 14px 12px;
         box-shadow:0 12px 40px #0009; animation:in .25s ease both; }
       @keyframes in { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
       @media (prefers-reduced-motion: reduce) { .card { animation:none; } }
@@ -624,15 +669,18 @@
       a, button { font:inherit; font-size:13px; font-weight:700; border-radius:10px; padding:7px 12px; cursor:pointer; text-decoration:none; }
       a { background:#e8590c; color:#fff; } button { background:transparent; color:#f0efec; border:1px solid #3a3a37; }
       button.act { background:#e8590c; border-color:#e8590c; color:#fff; } button:disabled { opacity:.7; cursor:default; }
+      button.wait { background:#e8590c; border-color:#e8590c; color:#fff; opacity:.4; cursor:progress; }
       a:focus-visible, button:focus-visible { outline:2px solid #ffc078; outline-offset:2px; }
     </style>
     <div class="card" role="status"><img src="${icon}" alt=""><b></b><p></p>
-      <div class="row">${text.go ? '<a target="_blank" rel="noopener"></a>' : ''}${text.act ? '<button type="button" class="act"></button>' : ''}<button type="button" class="close">Close</button></div></div>`;
+      <div class="row">${text.go ? '<a target="_blank" rel="noopener"></a>' : ''}${text.wait ? '<button type="button" class="wait" disabled aria-disabled="true"></button>' : ''}${text.act ? '<button type="button" class="act"></button>' : ''}<button type="button" class="close">Close</button></div></div>`;
     root.querySelector('b').textContent = (m.ok ? '✓ ' : '') + text.t;
     root.querySelector('p').textContent = text.d;
     const a = root.querySelector('a');
     if (a) { a.textContent = text.go; a.href = text.url; a.addEventListener('click', () => host.remove()); }
     root.querySelector('.close').addEventListener('click', () => host.remove());
+    const wait = root.querySelector('.wait');
+    if (wait) wait.textContent = text.wait;
     const act = root.querySelector('.act');
     if (act) {
       act.textContent = text.act;
@@ -643,7 +691,7 @@
       });
     }
     document.body.append(host);
-    let left = SENT_SECONDS;
+    let left = m.sending ? SENDING_SECONDS : SENT_SECONDS;  // (a sending card is replaced by the result long before this)
     const t = setInterval(() => { if (!host.isConnected) return clearInterval(t); if (--left <= 0 && !host.matches(':hover')) { clearInterval(t); host.remove(); } }, 1000);
   }
 
@@ -656,9 +704,11 @@
 
   const ASK_SECONDS = 20;
 
-  // Only rapid and slower games are sent by themselves. Bullet and blitz are kept in the extension, and the
-  // player sends one when they want it reviewed (the card's button, or the popup's "review it").
+  // Only rapid and slower games are sent by themselves. Blitz is kept in the extension, and the player sends one
+  // when they want it reviewed (the card's button, or the popup's "review it"). Bullet is never reviewed: there is
+  // no time to think in it, so its recording is dropped when the game ends and nothing is shown.
   const AUTO_SPEEDS = new Set(['rapid', 'classical', 'correspondence']);
+  const NEVER_SPEEDS = new Set(['bullet', 'ultrabullet']);
 
   /** Lichess's speed for the game on screen, from its header ("10+0 • Rated • Rapid"), or null. */
   function gameSpeed() {
@@ -691,7 +741,9 @@
   }
 
   async function askThenUpload(data) {
+    if (neverPlayed(data)) return dropGame(data);  // aborted before both sides had moved: nothing is asked, sent or kept
     const speed = data.speed || gameSpeed();
+    if (NEVER_SPEEDS.has(speed)) return dropGame(data);  // bullet: no card, nothing sent, nothing kept
     if (speed && !AUTO_SPEEDS.has(speed)) return holdGame(data, speed);
     let ask = true;
     try {
@@ -844,9 +896,31 @@
     }
   }
 
+  /** A game that was seen to end and never handed over: the page was left while the "review this game?" panel was
+   *  still counting down, so its timer went with the page and the recording stayed in storage, where only the popup on
+   *  that game's own page could send it. The next lichess page to open sends it. Not a game the player declined, not
+   *  a bullet or blitz game (those are kept until asked for), not the game on this page, and not one that ended in
+   *  the last minute (another tab may still be asking about it). */
+  const STRANDED_MS = 60000;
+  async function sendStranded() {
+    const here = gameIdFromUrl();
+    for (const k of store.keys()) {
+      if (!k.startsWith(STORE_PREFIX)) continue;
+      let d = null;
+      try { d = JSON.parse(store.get(k)); } catch (err) { continue; }
+      // a game that was only watched, and left before its end: nothing of it is kept
+      if (d && d.player === false && d.game_id !== here) { store.del(k); deleteAudio(d.game_id).catch(() => {}); continue; }
+      if (!d || d.format !== FORMAT || !d.game_id || d.game_id === here || !d.ended_at || d.skipped || d.player === false) continue;
+      if (Date.now() - Date.parse(d.ended_at) < STRANDED_MS) continue;
+      if (d.speed && !AUTO_SPEEDS.has(d.speed)) continue;
+      await uploadGame(d);
+    }
+  }
+
   async function main() {
     await loadStorage();
     listen();
+    sendStranded().catch(() => {});
     tick();
     setInterval(tick, 500);
   }

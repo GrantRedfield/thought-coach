@@ -25,6 +25,7 @@ import json
 import statistics
 
 from . import styledeep as deep
+from . import gaps
 
 VERSION = 1  # of these definitions: change it when a threshold or a rule below changes
 SLIP = 0.10  # a costly move that starts the "after" window (as noticed.SLIP)
@@ -53,7 +54,7 @@ def rows(games: list[dict]) -> list[dict]:
             o, clock = m.get("order") or {}, m.get("clock_before")
             out.append({"game": g["id"], "costly": bool(m.get("mistake")), "loss": float(m.get("wp_loss") or 0), "since": since,
                         "pressed": clock is not None and clock < tt, "wp": m.get("wp_before"), "move": m["move_number"],
-                        "ideas": o.get("ideas"), "their": o.get("threat_first"),
+                        "ideas": o.get("ideas"), "their": gaps.their_led(o),
                         "time": m.get("own_time_s") if m.get("own_time_s") is not None else m.get("time_spent_pgn"),
                         # a good move among the candidates actually recorded (q4's "found" also counts the move played, drawn or not)
                         "found": any(c.get("engine_candidate") and c.get("legal") for c in m.get("drawn_candidates") or []),
@@ -188,7 +189,7 @@ def _attention_card(a: dict) -> str:
     title = ("Their idea gets less of your attention later in the game" if drop >= 0.08 else
              "Their idea gets more of your attention later in the game" if drop <= -0.08 else
              "Your attention to their idea holds through the game")
-    body = (f"<p class='mg-b'>You recorded their idea before your own on <b>{_pct(a['a'])}</b> of decisions up to move {EARLY_MOVE} "
+    body = (f"<p class='mg-b'>Most of your looks started with their idea on <b>{_pct(a['a'])}</b> of decisions up to move {EARLY_MOVE} "
             f"({a['na']}), and on <b>{_pct(a['b'])}</b> after it ({a['nb']}).</p>")
     reading = "Later positions are often more forcing or shorter on time, so there is less room to record it." if drop >= 0.08 else ""
     ask = "Where in a game do you stop asking what they want?" if drop >= 0.08 else ""

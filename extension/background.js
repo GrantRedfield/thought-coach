@@ -131,11 +131,14 @@ async function poll() {
       }
       const entry = await note(h.game_id, { state: s.state, error: s.error || null,
         dashboard: s.story ? server + s.story : s.dashboard ? server + s.dashboard : null });
-      // not when you're already looking at it: the live page (or the story) is the frontmost tab
+      // not when you're already looking at it: the live page (or the story) is the frontmost tab of a browser window
+      // that itself has the focus. With the browser minimised or behind another program the page is open but nobody is
+      // looking at it, so the notification is sent.
       let watching = false;
       try {
         const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-        watching = !!(tab && tab.url && tab.url.startsWith(server) && tab.url.includes(h.game_id));
+        const win = tab ? await chrome.windows.get(tab.windowId) : null;
+        watching = !!(tab && win && win.focused && win.state !== 'minimized' && tab.url && tab.url.startsWith(server) && tab.url.includes(h.game_id));
       } catch (err) { /* can't tell: notify */ }
       if (entry.state === 'done' && !watching) {
         // too little recorded thinking for a thinking review (the server says so): tell them here, where they first hear of it
@@ -144,6 +147,7 @@ async function poll() {
           type: 'basic',
           iconUrl: 'icon128.png',
           title: thin ? 'Thought Coach: little thinking was recorded' : 'Thought Coach: review ready',
+          requireInteraction: true,   // stays until clicked or closed: it is the one they were waiting for
           message: thin
             ? 'Your moves were reviewed, but there were too few arrows or words to review your thinking. Next game, draw your candidate moves or talk them through.'
             : `Your game ${h.game_id} is reviewed. Click to watch your game story.`,

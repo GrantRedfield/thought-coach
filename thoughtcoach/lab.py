@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from .coach import FOCUS, ratio
 from .fmt import pct, pts
+from . import gaps
 
 HOVER_NOISE = 0.15  # a piece only held over a square, on a move losing this much, is not shown as a candidate
 LOW_CLOCK = 0.15    # "the clock ran low": under this share of the starting time (and never less than a minute)
@@ -608,9 +609,9 @@ def styles(report: dict) -> dict:
     clock = {"high": {"n": 0, "wide": 0, "their": 0}, "low": {"n": 0, "wide": 0, "their": 0}}
     for m in report.get("moves", []):
         o = m.get("order")
-        if not o or m.get("skipped") or o.get("threat_first") is None:
+        if not o or m.get("skipped") or gaps.their_led(o) is None:
             continue
-        wide, their = style.wide(m), bool(o["threat_first"])
+        wide, their = style.wide(m), gaps.their_led(o)
         k = style.CORNER_OF[(wide, their)]
         per[m["ply"]] = k
         seq.append(k)

@@ -130,9 +130,14 @@ async function showGames() {
 
 async function showTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab || !/^https:\/\/lichess\.org\//.test(tab.url || '')) return;
+  // The extension may not read a lichess tab's address (it has no permission to, by design), so it cannot tell
+  // from here which site this tab shows. It asks the tab: only a lichess page has the recorder to answer. (This used
+  // to check the address first, which was always empty, so this line and "Send this game" never appeared.)
+  if (!tab) return;
+  const onLichess = /^https:\/\/lichess\.org\//.test(tab.url || '');
   try {
     const s = await chrome.tabs.sendMessage(tab.id, { type: 'status' });
+    if (!s) return;
     if (!s.game_id) {
       $('tab').textContent = 'Not a game page.';
     } else if (!s.has_recording) {
@@ -149,7 +154,8 @@ async function showTab() {
     };
     $('download').onclick = () => chrome.tabs.sendMessage(tab.id, { type: 'download' });
   } catch (err) {
-    $('tab').textContent = 'Reload the lichess tab to start recording.';
+    // no answer: another site (the line stays as it is), or a lichess tab opened before the extension was updated
+    if (onLichess) $('tab').textContent = 'Reload the lichess tab to start recording.';
   }
 }
 

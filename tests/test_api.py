@@ -180,8 +180,10 @@ def test_daily_limit(api, monkeypatch):
     monkeypatch.setattr(api, "OWNER", "someone-else")  # a player who isn't running the site
     mine = api.get_or_create_user("lucidchess", "LucidChess")["key"]
     richest = {**RECORDING, "events": [{"type": "shape_add"}] * 8}
-    assert api.handler(event("POST", "/api/recordings", richer, key=mine), None)["statusCode"] == 202
-    assert api.handler(event("POST", "/api/recordings", richest, key=mine), None)["statusCode"] == 429
+    again = api.handler(event("POST", "/api/recordings", richer, key=mine), None)   # the same game, nothing new drawn in it
+    assert again["statusCode"] == 202 and json.loads(again["body"])["kept"] == "earlier recording"   # not reviewed again, not counted
+    assert api.handler(event("POST", "/api/recordings", richest, key=mine), None)["statusCode"] == 202
+    assert api.handler(event("POST", "/api/recordings", {**RECORDING, "events": [{"type": "shape_add"}] * 9}, key=mine), None)["statusCode"] == 429
 
 
 def test_delete_account_removes_everything_for_that_player(api):
@@ -874,6 +876,17 @@ def test_a_variant_game_is_refused_in_words(api, monkeypatch):
     assert r["statusCode"] == 422 and "standard chess only: this was a Chess960 game" in r["body"]
 
 
+def test_a_bullet_game_is_refused_in_words(api, monkeypatch):
+    assert api.is_bullet({"TimeControl": "60+0"}) and api.is_bullet({"TimeControl": "15+0"}) and api.is_bullet({"TimeControl": "120+1"})
+    assert not api.is_bullet({"TimeControl": "180+0"}) and not api.is_bullet({"TimeControl": "60+3"})
+    assert not api.is_bullet({"TimeControl": "-"}) and not api.is_bullet({})
+    tags = {"White": "LucidChess", "Black": "someone", "Result": "1-0", "TimeControl": "60+0"}
+    monkeypatch.setattr(api, "game_on_lichess", lambda gid: {"over": True, "players": {"lucidchess", "someone"}, "tags": tags})
+    user = api.get_or_create_user("lucidchess", "LucidChess")
+    r = api.handler(event("POST", "/api/recordings", RECORDING, key=user["key"]), None)
+    assert r["statusCode"] == 422 and "does not review bullet games" in r["body"]
+
+
 def test_the_players_colour_comes_from_lichess_not_from_the_recording(api):
     user = api.get_or_create_user("lucidchess", "LucidChess")                      # white in game AbCd1234 (see the fixture)
     for said in ("black", None):
@@ -898,6 +911,11 @@ def test_a_move_the_player_marked_themselves_is_saved_as_their_pick(api):
     assert got() == {"ply": 0, "move": "", "why": [], "note": "", "who": "none", "picked": True, "first": True, "blind": False}
     assert post({"game": "AbCd1234", "moment": {"ply": 36, "move": "18... Qd7", "who": "opp", "picked": True, "why": ["threat", "rushed"]}}) == 200
     assert got() == {"ply": 36, "move": "18... Qd7", "why": ["threat"], "note": "", "who": "opp", "picked": True, "blind": False}
+    # after a loss: where the player thinks the game turned against them (a move of their own, never also "first")
+    assert post({"game": "AbCd1234", "moment": {"ply": 21, "move": "11. Bxe4", "who": "me", "picked": True, "turn": True, "why": ["rushed"]}}) == 200
+    assert got() == {"ply": 21, "move": "11. Bxe4", "why": ["rushed"], "note": "", "who": "me", "picked": True, "blind": False, "turn": True}
+    assert post({"game": "AbCd1234", "moment": {"ply": 22, "move": "11... h4", "who": "opp", "picked": True, "turn": True, "why": []}}) == 200
+    assert "turn" not in got()
     assert api.handler(event("GET", "/api/line", cookies=[]), None)["statusCode"] == 401   # the game's moves: signed-in players only
 
 
@@ -907,8 +925,13 @@ def test_the_games_moves_come_with_the_side_the_signed_in_player_had(api, monkey
     monkeypatch.setattr(api.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(game).encode()))
     api.get_or_create_user("pat", "Pat"); api.get_or_create_user("sam", "Sam")
     get = lambda who: json.loads(api.handler(event("GET", "/api/line", cookies=["tc_session=" + api.make_session(who)], query={"g": "AbCd1234"}), None)["body"])  # noqa: E731
-    assert get("pat") == {"moves": "e4 e5 Nf3", "color": "black", "draw": False}
-    assert get("sam") == {"moves": "e4 e5 Nf3", "color": None, "draw": False}   # not their game: no side
+    assert get("pat") == {"moves": "e4 e5 Nf3", "color": "black", "draw": False, "lost": False}
+    assert get("sam") == {"moves": "e4 e5 Nf3", "color": None, "draw": False, "lost": False}   # not their game: no side
+    game["winner"] = "white"
+    assert get("pat")["lost"] is True and get("sam")["lost"] is False   # a loss: the page asks where the game turned
+    game["winner"] = "black"
+    assert get("pat")["lost"] is False
+    del game["winner"]
     game["variant"] = "chess960"
     assert get("pat") == {"moves": ""}                             # not standard chess: no board
 
@@ -964,6 +987,47 @@ def test_the_admin_page_lists_a_declined_game_apart_from_failures(api, monkeypat
         {"state": "error", "declined": True, "error": "Only 4 of your moves had an arrow or words behind them. More.",
          "updated": __import__("time").time()}).encode())
     page = api.handler(event("GET", "/api/admin", cookies=["tc_session=" + api.make_session("lucidchess")]), None)["body"]
-    assert "<b>1</b><span>declined</span>" in page and '<b class="bad">0</b><span>failed</span>' in page
+    assert "<b>1</b><span>declined</span>" in page and '<b class="zero">0</b><span>failed</span>' in page  # (red only when something failed)
+    for key in ("now", "health", "growth", "players", "feedback", "games"):  # one tab per section, each a plain link to it
+        assert f"data-tab='{key}'" in page and f'<section class="pane" id="{key}">' in page
     assert "Declined, last 30 days" in page and "No failed reviews in the last 30 days." in page
     assert "<tr class='declined'>" in page and "<td>declined</td>" in page
+
+
+def test_the_admin_page_counts_todays_reviews_from_the_reviews_themselves(api, monkeypatch):
+    """The owner has no daily limit, so no daily counter is kept for them: the column counts finished reviews."""
+    import re, time
+    class Q:
+        def get_queue_attributes(self, **kw):
+            return {"Attributes": {"ApproximateNumberOfMessages": "0", "ApproximateNumberOfMessagesNotVisible": "0"}}
+    class G:
+        def describe_auto_scaling_groups(self, **kw):
+            return {"AutoScalingGroups": [{"Instances": [], "DesiredCapacity": 0, "MaxSize": 1}]}
+    monkeypatch.setattr(api, "sqs", Q())
+    monkeypatch.setattr(api, "asg", G())
+    # (with visitors counted, so the line that reports them is built too: it once crashed the page)
+    monkeypatch.setattr(api, "visitors", lambda days: {time.strftime("%Y-%m-%d", time.gmtime()): 7})
+    api.get_or_create_user("lucidchess", "LucidChess")
+    now = time.time()
+    for gid, st in (("AbCd0001", {"state": "done", "finished_at": now}), ("AbCd0002", {"state": "done", "finished_at": now}),
+                    ("AbCd0003", {"state": "done", "finished_at": now - 3 * 86400}),      # an earlier day
+                    ("AbCd0004", {"state": "done", "finished_at": now, "rereview": True}),  # reviewed again, not a new game
+                    ("AbCd0005", {"state": "running"})):
+        api.fake_s3.put_object(Bucket="site", Key=f"status/lucidchess/{gid}.json", Body=json.dumps({**st, "updated": st.get("finished_at", now)}).encode())
+    page = api.handler(event("GET", "/api/admin", cookies=["tc_session=" + api.make_session("lucidchess")]), None)["body"]
+    row = page[page.index("/u/lucidchess/'>"):]
+    cells = re.findall(r"<td[^>]*>(.*?)</td>", row[:row.index("</tr>")])
+    assert cells[1:5] == ["5", "4", "", "2"], cells   # (joined,) games, reviewed, failed, reviews today
+
+
+def test_the_voice_steps_are_planned_at_the_time_most_reviews_finish_within(api):
+    """Half of all reviews ran past a voice step planned at its typical time, and the countdown stood still: the margin
+    now comes from how far real reviews overran (four in five finish within it), within limits."""
+    rows = [{"voice": True, "game_s": 600, "said": 100, "plies": 60, "my_moves": 30,
+             "stage_s": {"voice": 40 * f, "tagging": 40, "engine": 12}} for f in (1, 1, 1, 1, 1, 1, 1.6, 1.6, 1.6, 1.6)]
+    m = api.fit_eta(rows)
+    assert 1.4 <= m["voice_pad"] <= api.PAD_MAX and m["tag_pad"] == api.VOICE_PAD_FITTED   # tagging never overran: the least margin
+    st = {"size": {"voice": True, "game_s": 600}, "found": {"said": 100}}
+    plan = api.review_plan(st, m)
+    assert plan["voice"] >= 60 and plan["tagging"] < plan["voice"]
+    assert api.fit_eta(rows[:3])["voice_pad"] == api.VOICE_PAD and "tag_pad" not in api.fit_eta(rows[:3])   # too few real reviews: the wide default

@@ -2,7 +2,7 @@
 one game compared with your usual.
 
   breadth      decisions where you drew 4+ different legal arrows, your moves and theirs together (Explorer <-> Focused)
-  their_first  their idea drawn before your first candidate             (Their move first <-> Your move first)
+  their_first  passes that started with their idea (every pass)            (Their move first <-> Your move first)
 
 Measured from the order of your arrows (gaps.move_order), on moves outside time trouble. Both were very stable
 from game to game in the masters' games (split-half reliability above 0.95); two other axes we tried were not, and
@@ -16,14 +16,18 @@ from __future__ import annotations
 import math
 import re
 
+from . import gaps
+
 # reference centres from the masters' games (the average of the players, each counted once), used as a sceptical prior worth PRIOR_N moves
-CENTRE = {"breadth": 0.38, "their_first": 0.52}  # six players, each counted once, 4+ arrows rule (recounted 3 December 2026)
+# breadth: six players, each counted once, 4+ arrows rule (3 December 2026). their_first: seven players, each counted
+# once, every pass counted (gaps.starts; 11 December 2026: it was 0.52 when only a decision's first arrow counted).
+CENTRE = {"breadth": 0.38, "their_first": 0.42}
 PRIOR_N = 20
 MIN_MOVES, MIN_GAMES = 60, 5  # before a style can be established on an axis
 MIN_GAME = 6  # moves in one game before it's compared with your usual
 AXES = {
     "breadth": ("How wide you look", "Explorer", "Focused", "decisions with 4+ arrows drawn, your moves and theirs"),
-    "their_first": ("Where you start", "Their move first", "Your move first", "times their idea came before your own moves"),
+    "their_first": ("Where you start", "Their move first", "Your move first", "of your looks started with their idea, not a move of your own"),
 }
 
 
@@ -131,9 +135,12 @@ def counts(report: dict) -> dict[str, tuple[int, int]]:
     ms = [m for m in report.get("moves", []) if m.get("order") and not m.get("skipped")
           and not (m.get("clock_before") is not None and m["clock_before"] < tt)]
     os_ = [m["order"] for m in ms]
-    t = [o for o in os_ if o.get("threat_first") is not None]
+    # Every pass counts (gaps.starts): the share of passes that started with their idea, over the decisions where you
+    # drew both, given as "k of n decisions" so that the evidence behind it is still counted in decisions.
+    t = [s for s in (gaps.starts(o) for o in os_) if s is not None]
+    k, n = sum(s[0] for s in t), sum(s[1] for s in t)
     return {"breadth": (sum(wide(m) for m in ms), len(ms)),
-            "their_first": (sum(bool(o["threat_first"]) for o in t), len(t))}
+            "their_first": (round(len(t) * k / n) if n else 0, len(t))}
 
 
 def _posterior(k: int, n: int, centre: float) -> tuple[float, float, float]:
@@ -288,7 +295,7 @@ TALK_PLAYERS = 0.78
 MIN_SENTENCES = 60
 MIN_GAME_TALK = 10  # lines + verdicts in one game before it's put on the strip
 # Where masters sit: the spread of the masters with 40+ decisions on each axis (pooled, never shown one by one).
-MASTER_RANGE = {"breadth": (0.25, 0.48), "their_first": (0.48, 0.58)}  # lowest to highest of the six (3 December 2026)
+MASTER_RANGE = {"breadth": (0.25, 0.48), "their_first": (0.39, 0.45)}  # lowest to highest (breadth: the six, 3 December 2026; their_first: the seven, every pass counted, 11 December 2026)
 
 _PIECE = r"(?:king|queen|rook|bishop|knight|pawn|[kqrbn])"
 _MOVE = _re.compile(rf"\b(?:{_PIECE}\s*(?:takes\s*|x\s*)?)?[a-h]\s?[1-8]\b|\bcastle[sd]?\b|\b(?:takes|captures)\b", _re.I)
@@ -402,11 +409,11 @@ def what_works(games: list[dict]) -> dict | None:
         tt = (rep.get("thresholds") or {}).get("time_trouble", 30)
         for m in rep.get("moves", []):
             o = m.get("order")
-            if not o or m.get("skipped") or o.get("threat_first") is None:
+            if not o or m.get("skipped") or gaps.their_led(o) is None:
                 continue
             if m.get("clock_before") is not None and m["clock_before"] < tt:
                 continue
-            key = CORNER_OF[(wide(m), bool(o["threat_first"]))]
+            key = CORNER_OF[(wide(m), gaps.their_led(o))]
             tally[key][0] += bool(m.get("mistake"))
             tally[key][1] += 1
     total_k, total_n = sum(v[0] for v in tally.values()), sum(v[1] for v in tally.values())

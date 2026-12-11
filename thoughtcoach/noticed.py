@@ -36,6 +36,7 @@ import html
 import statistics
 
 from . import bayes, style, ui
+from . import gaps
 
 NOTICE = 0.90  # a difference is a finding from this chance on (the focus check says "improving" from 80%)
 SPEECH = False  # the two findings that read meaning from what you said: shown only once the word lists are checked
@@ -149,37 +150,39 @@ def _low(m: dict, rep: dict) -> bool:
 
 
 def quiet_phase(games):
+    """The part of the game where your recording stops, with the clock taken out: a move made on a low clock is left
+    out of both sides, so what is found is about the phase and not about running short of time (which nobody can
+    record their way out of). It is about what was recorded, not how you played, and is shown after the other
+    observations (LAST)."""
     per = {name: [0, 0] for name, _, _ in PHASES}
-    where = {name: [] for name, _, _ in PHASES}  # the unrecorded moves of each phase: (game, low clock?)
+    where = {name: [] for name, _, _ in PHASES}  # the game of each unrecorded move, by phase
     for g, m, _ in _moves(games):
+        if _low(m, g["report"]):
+            continue
         for name, lo, hi in PHASES:
             if lo <= m["move_number"] <= hi:
                 per[name][0] += not _recorded(m)
                 per[name][1] += 1
                 if not _recorded(m):
-                    where[name].append((g["id"], _low(m, g["report"])))
+                    where[name].append(g["id"])
     total = _sum(per.values())
     best = None
     for name, (k, n) in per.items():
         rest = (total[0] - k, total[1] - n)
         f = _split("quiet_phase", (k, n), rest, f"Your recording stops in {name.split(' (')[0]}", "",
                    lambda a, b, name=name: (f"In {name}, {_pc(*a)} of your moves have no arrow and no words; in the rest of "
-                                            f"the game, {_pc(*b)}."),
+                                            f"the game, {_pc(*b)}. Moves made on a low clock are left out of both."),
                    f"moves in {name.split(' (')[0]}" if n <= rest[1] else "moves in the rest of the game",
-                   detail="Where nothing is recorded the review can't tell what you saw, so its findings there are thinner.",
+                   detail="This is not the clock: moves with under a minute, or under a tenth of your time, left are not "
+                          "counted. Where nothing is recorded the review can't tell what you saw, so its findings there "
+                          "are thinner. One arrow on the move you are about to play is enough to change that.",
                    bar=bayes.VERY)
         if not f:
             continue
         quiet = where[name]
-        top = max((sum(1 for gid, _ in quiet if gid == x) for x in {gid for gid, _ in quiet}), default=0)
+        top = max((quiet.count(x) for x in set(quiet)), default=0)
         if quiet and top > len(quiet) / 2:
             continue  # most of it is one game: an incident, not a pattern
-        low = sum(1 for _, was_low in quiet if was_low)
-        if quiet and low >= len(quiet) / 2:  # it's the clock, more than the phase of the game
-            f["title"] = "Your recording stops when the clock runs low"
-            f["detail"] = (f"{low} of those {len(quiet)} unrecorded moves came with under a minute, or under a tenth of your "
-                           "time, left: this looks like the clock more than the late game. If it keeps happening, the "
-                           "fix is earlier: spend less on the moves before.")
         if best is None or f["p"] > best["p"]:
             best = f
     return best
@@ -319,18 +322,22 @@ def blind_spot(games):
 
 
 def their_idea(games):
-    ahead, other = [0, 0], [0, 0]
+    ahead, other = [0, 0, 0], [0, 0, 0]  # passes that started with their idea, passes, decisions
     for _, m, _ in _moves(games):
         o = m.get("order") or {}
-        if o.get("threat_first") is None or m.get("wp_before") is None:
+        s = gaps.starts(o)
+        if s is None or m.get("wp_before") is None:
             continue
         side = ahead if m["wp_before"] >= AHEAD else other
-        side[0] += bool(o["threat_first"])
-        side[1] += 1
+        side[0] += s[0]  # every pass counts: the passes that started with their idea, of all passes
+        side[1] += s[1]
+        side[2] += 1
+    # the share is of passes; it is weighed as that many decisions (passes on one decision aren't separate evidence)
+    other, ahead = ([round(d * k / n), d] if n else [0, 0] for k, n, d in (other, ahead))
     return _split("their_idea", tuple(other), tuple(ahead),
                   "When you're winning, their idea comes later", "When you're winning, you check their idea first more often",
-                  lambda a, b: (f"Their idea was the first thing you recorded on {_pc(*a)} decisions when the game was level "
-                                f"or against you, and on {_pc(*b)} when you were winning."),
+                  lambda a, b: (f"When the game was level or against you, {a[0] / a[1]:.0%} of your looks started with their "
+                                f"idea (over {a[1]} decisions); when you were winning, {b[0] / b[1]:.0%} (over {b[1]})."),
                   "decisions while winning" if ahead[1] <= other[1] else "decisions while level or behind", bad_high=None,
                   detail=f"Winning: the engine had you at {AHEAD:.0%} or better before the move.")
 
@@ -431,8 +438,12 @@ PLAIN = (said_drawn, quiet_phase, quiet_cost, long_think, first_idea, blind_spot
 FROM_SPEECH = (outlook, phrase)
 
 
+LAST = {"quiet_phase"}  # about what was recorded, not about a decision: shown after every observation about your play
+
+
 def findings(games: list[dict], speech: bool | None = None) -> list[dict]:
-    """Every finding your games support right now, the surest first."""
+    """Every finding your games support right now, the surest first; those about the recording itself (LAST) after
+    the ones about your play, however sure."""
     use = PLAIN + (FROM_SPEECH if (SPEECH if speech is None else speech) else ())
     out = []
     for fn in use:
@@ -442,7 +453,7 @@ def findings(games: list[dict], speech: bool | None = None) -> list[dict]:
             f = None
         if f:
             out.append(f)
-    return sorted(out, key=lambda f: -f["p"])
+    return sorted(out, key=lambda f: (f["key"] in LAST, -f["p"]))
 
 
 # ---------------------------------------------------------------- your best game as a template
@@ -461,15 +472,15 @@ def best_game(games: list[dict], rows: list[dict]) -> str:
         ms = [m for _, m, _ in _moves(gs)]
         with_order = [m["order"] for m in ms if m.get("order")]
         n_wide = sum(style.wide(m) for m in ms if m.get("order"))
-        tf = [o for o in with_order if o.get("threat_first") is not None]
+        tf = [s for s in (gaps.starts(o) for o in with_order) if s is not None]
         return {"shown": (sum(_recorded(m) for m in ms), len(ms)),
                 "wide": (n_wide, len(with_order)),
-                "their": (sum(bool(o["threat_first"]) for o in tf), len(tf))}
+                "their": (sum(s[0] for s in tf), sum(s[1] for s in tf))}
 
     one, usual = shape([by_id[top["id"]]]), shape([g for g in games if g["id"] != top["id"]])
     lines = []
     for key, label in (("shown", "Moves with an arrow or words"), ("wide", "Decisions with 4+ arrows drawn"),
-                       ("their", "Decisions with their idea recorded first")):
+                       ("their", "Looks that started with their idea")):
         (k, n), (ku, nu) = one[key], usual[key]
         if n >= 6 and nu >= ui.MIN_LIMITED:
             lines.append(f"<tr><td>{label}</td><td><b>{k / n:.0%}</b> <small>{k} of {n}</small></td>"

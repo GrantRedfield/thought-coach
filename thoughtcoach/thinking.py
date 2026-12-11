@@ -124,7 +124,7 @@ def naming(prof: dict) -> str:
     rows = (
         row(1, "Many moves, or few?", "decisions where you drew 4 or more arrows, your moves and theirs", "Few", "Many",
             b["mean"], style.CENTRE["breadth"], 0.8, word("Many" if wide else "Few"))
-        + row(2, "Your move first, or your opponent's?", "decisions where you recorded their idea before any move of your own",
+        + row(2, "Your move first, or your opponent's?", "looks that started with their idea, not a move of your own (each time you clear the board and draw again is one look)",
               "Your own", "Your opponent's", t["mean"], style.CENTRE["their_first"], 1.0, word("Their idea first" if theirs else "Your move first"))
         + row(3, "Surface moves, or deep lines?", "candidates you took at least a move further: their reply, or your next move",
               "Surface", "Deep", f.get("mean"), depth.CENTRE, 0.9,

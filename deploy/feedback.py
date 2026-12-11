@@ -38,7 +38,15 @@ def main() -> None:
     for r in reports:
         c = r.get("card") or {}
         when = time.strftime("%Y-%m-%d %H:%M", time.localtime(r["at"]))
-        print(f"{when}  {WHY.get(r['reason'], r['reason'])}  ·  {r['owner']}/{r['game_id']}  card {c.get('index')} "
+        why = WHY.get(r.get("reason"), r.get("reason"))
+        if not r.get("game_id"):
+            # A general note sent from a page, not from a story card: no game and no card.
+            print(f"{when}  {why}  ·  general ({r.get('kind')})  ·  from {r.get('by')}")
+            if r.get("comment"):
+                print(f"  says: {r['comment']}")
+            print(f"  {r.get('page')}\n")
+            continue
+        print(f"{when}  {why}  ·  {r['owner']}/{r['game_id']}  card {c.get('index')} "
               f"({c.get('kind')}, ply {c.get('ply')})  ·  from {r.get('by')}")
         print(f"  {c.get('title')}")
         if r.get("comment"):

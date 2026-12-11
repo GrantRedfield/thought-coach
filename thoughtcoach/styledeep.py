@@ -13,6 +13,7 @@ from __future__ import annotations
 import random
 
 from . import metrics, style
+from . import gaps
 
 CORNERS = ("gu", "sv", "hu", "cr")
 NAME = {v[1]: v[0] for v in style.STYLES.values()}
@@ -48,13 +49,13 @@ def decisions(games: list[dict]) -> list[dict]:
         for m in rep.get("moves", []):
             slipped = (m.get("wp_loss") or 0) >= SLIP
             o = m.get("order")
-            if o and not m.get("skipped") and o.get("threat_first") is not None:
+            if o and not m.get("skipped") and gaps.their_led(o) is not None:
                 cands = [c["wp"] for c in (engine.get(m["ply"], {}).get("candidates") or []) if c.get("wp") is not None]
                 clock = m.get("clock_before")
                 out.append({
                     "game": g["id"], "ply": m["ply"], "label": f"{m['move_number']}{'.' if m['ply'] % 2 else '...'} {m['move_san']}",
-                    "corner": style.CORNER_OF[(style.wide(m), bool(o["threat_first"]))],
-                    "wide": style.wide(m), "their": bool(o["threat_first"]), "costly": bool(m.get("mistake")),
+                    "corner": style.CORNER_OF[(style.wide(m), gaps.their_led(o))],
+                    "wide": style.wide(m), "their": gaps.their_led(o), "costly": bool(m.get("mistake")),
                     "loss": float(m.get("wp_loss") or 0), "wp": m.get("wp_before"), "move": m["move_number"],
                     "pressed": clock is not None and clock < tt,
                     "viable": sum(w >= max(cands) - margin for w in cands) if cands else None,

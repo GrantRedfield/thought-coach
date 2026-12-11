@@ -20,6 +20,7 @@ import chess
 import chess.pgn
 from . import ahead, bayes, masters, questions, tone
 from .fmt import ACCURACY_EXPLAIN, acc, accuracy, game_url, went
+from .progress import MIN_PLAYED
 
 SOLID = 30  # moves a comparison needs before it is more than an early signal
 THREATS_THROUGH = masters.rate("q3") or 0.05  # share of real threats strong players leave unstopped
@@ -62,8 +63,9 @@ def serious(g: dict) -> bool:
     return not m or int(m[1]) + 40 * int(m[2] or 0) >= RAPID_SECONDS
 
 
-def load(out: Path, games: Path) -> list[dict]:
-    """Every reviewed game: its report, analysis records and opponent clocks, oldest first."""
+def load(out: Path, games: Path, short: set | None = None) -> list[dict]:
+    """Every reviewed game: its report, analysis records and opponent clocks, oldest first. A game over in the opening
+    is left out, and its id added to `short` if one is passed (so the page doesn't list it as a review it can't read)."""
     found = []
     for path in out.glob("*.gaps.json"):
         gid = path.name.split(".")[0]
@@ -72,6 +74,10 @@ def load(out: Path, games: Path) -> list[dict]:
             continue
         report = json.loads(path.read_text(encoding="utf-8"))
         analysis = json.loads(analysis_path.read_text(encoding="utf-8"))
+        if 0 < len(analysis.get("moves") or []) < MIN_PLAYED:  # over in the opening (reviewed before such games were declined)
+            if short is not None:
+                short.add(gid)
+            continue
         me = chess.WHITE if report["game"]["my_color"] == "white" else chess.BLACK
         found.append({"id": gid, "report": report, "analysis": analysis,
                       "opp": _opp_clocks(games / f"{gid}.pgn", me), "mtime": path.stat().st_mtime,

@@ -180,9 +180,9 @@ def list_page(reviews: Reviews, owner: str | None = None) -> str:
     from . import badges, home, profile, questions, sharing, ui
     from .fmt import THEME_BUTTON, THEME_HEAD
 
-    loaded, prof, stories = [], None, {}
+    loaded, prof, stories, short = [], None, {}, set()
     try:
-        loaded = profile.load(reviews.out, reviews.games)
+        loaded = profile.load(reviews.out, reviews.games, short)
         prof = profile.compute(loaded) if loaded else None
         for g in loaded:
             path = reviews.out / f"{g['id']}.story.json"
@@ -190,7 +190,7 @@ def list_page(reviews: Reviews, owner: str | None = None) -> str:
                 stories[g["id"]] = json.loads(path.read_text(encoding="utf-8"))
     except Exception:  # a broken saved review must not take the home page down
         traceback.print_exc()
-    reviewed = {g["id"] for g in loaded}
+    reviewed = {g["id"] for g in loaded} | short  # (a game over in the opening is not listed at all)
     waiting = {g["game_id"]: g for g in reviews.all()
                if g["state"] in ("queued", "running", "error", "done") and g["game_id"] not in reviewed}
     try:

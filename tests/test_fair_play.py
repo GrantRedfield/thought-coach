@@ -123,3 +123,64 @@ def test_the_page_script_plays_a_whole_game_without_a_false_game_over():
     assert got["game_over_declared"] == 1 and got["resumed"] == 0                    # once, at the real end
     assert got["added_to_page_before_the_end"] == 0 and got["handed_over_before_the_end"] == 0
     assert got["handed_over_in_all"] == 1 and got["first_hand_over_s_after_the_end"] is not None
+    assert got["sending_card_before_hand_over"]  # "Sending your game…" is on the page before the recording goes: feedback at once
+
+
+def test_a_game_that_never_started_is_not_asked_about_or_sent():
+    """Aborted or abandoned before both sides had moved: no "Review this game?" card, nothing handed over."""
+    import json
+    import shutil
+    import subprocess
+    import pytest
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    r = subprocess.run([node, str(EXT.parent / "tests" / "ext_harness.js"), str(EXT / "content.js"), "aborted"], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-400:]
+    got = json.loads(r.stdout.strip().splitlines()[-1])
+    assert not got["errors"], got["errors"]
+    assert got["handed_over_in_all"] == 0 and got["asked"] == 0 and got["added_to_page"] == 0
+
+
+def test_a_bullet_game_is_not_asked_about_kept_or_sent():
+    """Bullet is never reviewed: at its end no card goes on the page, and nothing is handed to the extension to keep or send."""
+    import json
+    import shutil
+    import subprocess
+    import pytest
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    r = subprocess.run([node, str(EXT.parent / "tests" / "ext_harness.js"), str(EXT / "content.js"), "bullet"], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-400:]
+    got = json.loads(r.stdout.strip().splitlines()[-1])
+    assert not got["errors"], got["errors"]
+    assert got["game_over_declared"] == 1
+    assert got["handed_over_in_all"] == 0 and got["asked"] == 0 and got["added_to_page_in_all"] == 0
+
+
+def test_stepping_through_the_moves_after_the_game_does_not_ask_or_send_again():
+    """After the end the board changes as the player looks back over the game: one "Review this game?", one hand-over."""
+    import json
+    import shutil
+    import subprocess
+    import pytest
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    r = subprocess.run([node, str(EXT.parent / "tests" / "ext_harness.js"), str(EXT / "content.js"), "browse"], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-400:]
+    got = json.loads(r.stdout.strip().splitlines()[-1])
+    assert not got["errors"], got["errors"]
+    assert got["game_over_declared"] == 1 and got["resumed"] == 0
+    assert got["handed_over_in_all"] == 1 and got["asked"] == 1
+
+
+def test_sending_a_game_says_so_at_once_with_the_status_button_greyed_out():
+    """Clicking "Review it" (or the automatic send) puts a card on the page straight away, before the recording is
+    packed and sent; its "View review status" button can't be clicked until the game has arrived."""
+    src = (EXT / "content.js").read_text(encoding="utf-8")
+    up = _fn(src, "uploadGame")
+    assert up.index("sentCard({ sending: true })") < up.index("withAudio(") < up.index("type: 'upload'")
+    card = _fn(src, "sentCard")
+    assert "Sending your game" in card and 'class="wait" disabled' in card and "View review status" in card

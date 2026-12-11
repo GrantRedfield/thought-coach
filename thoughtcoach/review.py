@@ -23,6 +23,7 @@ import chess
 import chess.svg
 
 from . import coach, depth as depth_mod, lab, questions, sharing, timing
+from . import why as why_mod
 from .critical import pick
 from .dashboard import CSS as DASH_CSS, JS as DASH_JS, SHORT, game_chart, time_card
 from .fmt import THEME_BUTTON, THEME_HEAD, game_url, home_url, pct, pts
@@ -148,6 +149,7 @@ def decision(m: dict, rec: dict, window: dict | None, tone: dict | None, white: 
         "gap": SHORT.get(m.get("gap"), "") if m.get("mistake") else "",
         "time": m.get("time_spent_pgn"), "engine": engine,
         "played_line": _line(m["fen"], rec.get("played_line_san") or ""),
+        "why": why_mod.better(m, rec),  # on a costly move: why the engine's choice was better, from its two lines
         "cls": cls, "cmp": cmp_rows, "held": table["held"], "rec": _events(window, m),
         "tl": {"n": sum(1 for r in table["rows"] if r["how"] and r["how"] != ["hover"]),
                "strong": any(r["how"] and r["tier"] == "strong" for r in table["rows"]), "ev": lab._evidence(m),
@@ -800,7 +802,7 @@ def render(report: dict, analysis: dict, thinking: dict | None, n: int = 3, line
         <div class="dpanel c-engine" data-panel="engine" role="tabpanel" hidden></div>
       </div>
       <aside class="moves" id="move-history" aria-label="Move history">
-        <div class="mhead"><b>Moves</b><select id="mfilter" aria-label="Show which decisions"></select><button type="button" class="sheetx" data-sheet="close" aria-label="Close the move list">&times;</button></div>
+        <div class="mhead"><b>Moves</b><select id="mfilter" aria-label="Show which decisions"></select><button type="button" class="notesbtn" id="mnotes" aria-pressed="false" title="Under each of your moves: what was said, and the moves drawn" hidden>Notes</button><button type="button" class="sheetx" data-sheet="close" aria-label="Close the move list">&times;</button></div>
         <div class="c-moves"></div></aside>
     </div>
     <section class="tl" aria-label="Thinking Timeline"><div class="tlhead"><b>Thinking Timeline</b>
@@ -946,6 +948,7 @@ svg.board { --b:calc(100cqw - 22px); width:var(--b); height:var(--b); border-rad
 .eline { all:unset; box-sizing:border-box; cursor:pointer; display:block; width:100%; padding:7px 10px; margin:0 0 5px; border:1px solid var(--line); border-radius:8px; font-size:13px; background:var(--card); }
 .eline:hover { border-color:var(--sel); } .eline b { display:block; line-height:1.45; overflow-wrap:anywhere; } .eline small { color:var(--muted); font-size:11.5px; }
 .cl-line { margin:0 0 6px; font-size:13px; color:var(--fg2); line-height:1.45; } .cl-line b { color:var(--fg); }
+.cl-line.why { margin:0 0 10px; padding:9px 11px; border:1px solid var(--line); border-left:3px solid var(--accent); border-radius:8px; background:var(--card); color:var(--fg); overflow-wrap:anywhere; } .cl-line.why b { display:block; margin-bottom:3px; } .cl-line.why small { display:block; margin-top:4px; color:var(--muted); font-size:11.5px; }
 
 /* move history */
 .moves { display:flex; flex-direction:column; min-height:0; }
@@ -959,6 +962,16 @@ svg.board { --b:calc(100cqw - 22px); width:var(--b); height:var(--b); border-rad
 .movelist button:hover { background:var(--s1-soft); } .movelist button.cur { color:#f6d1aa; background:#47301f; box-shadow:inset 0 0 0 1px var(--accent); font-weight:700; }
 .movelist button.costly { font-weight:700; } .movelist .tbadge.sm { width:15px; height:15px; font-size:9.5px; border-radius:4px; } .movelist.filtered button:not(.hit):not(.cur) { opacity:.3; }
 .movelist.filtered button.hit:not(.cur) { box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent); }
+/* Notes: one move per row, and under each of your moves what was said and which moves were drawn or named */
+.notesbtn { all:unset; box-sizing:border-box; cursor:pointer; font-size:12.5px; padding:0 9px; min-height:30px; display:inline-flex; align-items:center; border:1px solid var(--line); border-radius:7px; white-space:nowrap; }
+.notesbtn[hidden] { display:none; } .notesbtn[aria-pressed=true] { background:#47301f; color:#f6d1aa; border-color:var(--accent); } .notesbtn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.movelist button.mnote { display:none; }
+.movelist.notes { grid-template-columns:30px minmax(0,1fr); } .movelist.notes > button { grid-column:2; } .movelist.notes > button.bl::before { content:'\\2026'; color:var(--muted); }
+.movelist.notes button.mnote { display:block; min-height:0; margin:0 0 6px; padding:5px 8px; border-left:2px solid var(--line); border-radius:0 6px 6px 0; font-size:12px; line-height:1.4; color:var(--muted); font-variant-numeric:normal; }
+.movelist.notes button.mnote.on { border-left-color:var(--accent); background:var(--s1-soft); }
+.mnote q { display:block; color:var(--fg); font-style:italic; } .mnote span { display:block; } .mnote span b { color:var(--fg); font-weight:600; }
+.movelist.filtered button.mnote { opacity:1; }
+@media (min-width:1100px) { .ws.wnotes { grid-template-columns:minmax(0,40fr) minmax(0,36fr) minmax(250px,24fr); } }
 
 /* the Thinking Timeline: the whole game on one line */
 .tl { padding:6px 12px 6px; }
@@ -1041,7 +1054,7 @@ button.rate { cursor:pointer; } button.rate:hover:not([disabled]) { background:v
 }
 @media (max-width:1099px) {
   .moves { position:fixed; left:0; right:0; bottom:0; z-index:20; max-height:72svh; border-radius:16px 16px 0 0; transform:translateY(105%); transition:transform .2s; visibility:hidden; }
-  .sheet-open .moves { transform:none; visibility:visible; } .sheetx { display:inline-grid; } .movelist button { min-height:40px; font-size:14px; } .movelist .no { font-size:13px; }
+  .sheet-open .moves { transform:none; visibility:visible; } .sheetx { display:inline-grid; } .movelist button { min-height:40px; font-size:14px; } .movelist.notes button.mnote { min-height:0; font-size:13.5px; } .movelist .no { font-size:13px; }
   .mhead select { min-height:38px; }
 }
 @media (max-width:1280px) { .gi-grid { grid-template-columns:repeat(2, minmax(0,1fr)); } .gi-lead { grid-template-columns:1fr; } .vtabs button { padding:7px 12px; } }
@@ -1369,7 +1382,8 @@ JS = """
     $('.ctl .mv').textContent = st.pos ? D.sans[st.pos - 1] : 'Start';
     context();
     $$('[data-pos]').forEach(b => b.classList.toggle('on', +b.dataset.pos === st.pos));
-    $$('.movelist button').forEach(b => b.classList.toggle('cur', +b.dataset.pos === st.pos));
+    $$('.movelist button:not(.mnote)').forEach(b => b.classList.toggle('cur', +b.dataset.pos === st.pos));
+    $$('.movelist .mnote').forEach(b => b.classList.toggle('on', +b.dataset.pos === st.pos));
     // the line above the board: the game's one finding, or the set of decisions opened from Game Insights
     const obs = $('.obs'), F = st.focus; obs.classList.toggle('focus', !!F);
     if (F) { const i = F.list.indexOf(st.pos);
@@ -1471,7 +1485,9 @@ JS = """
       more += `<p class='simk'>${D.hist.n ? `Specific to this game so far: none of your ${D.hist.n} earlier ${sp}game${D.hist.n === 1 ? ' has' : 's have'} a decision of this kind.` : 'Specific to this game: no earlier ' + sp + 'game of yours has been reviewed.'}</p>`;
     more += (d.held ? `<p class='cmpnote'>${d.held} more move${d.held === 1 ? '' : 's'} where a piece was only held over a square (each losing 15 points or more) ${d.held === 1 ? 'is' : 'are'} left out of the comparison.</p>` : '')
       + `<p class='cmpnote'>Strong means within 5 points of the engine's first choice: the engine can't reliably tell such moves apart.</p>`;
-    coach.innerHTML = compare(d) + voice
+    // on a costly move: why the engine's choice was better, from its two saved lines (why.py)
+    const why = d.why ? `<p class='cl-line why'><b>Why ${esc(d.why.best)} was better</b>${esc(d.why.text)}<small>From the engine's own lines (on the Engine tab, to step through): a forecast, not the game.</small></p>` : '';
+    coach.innerHTML = compare(d) + why + voice
       + (c.lead ? `<p class='reco${keep ? ' keep' : ''}'><b>${keep ? 'Keep' : 'Training focus'}</b><span class='prose'>${esc(c.lead)}</span></p>` : '')
       + (acts ? `<p class='acts'>${acts}</p>` : '')
       + `<details class='u-more full'${st.full ? ' open' : ''}><summary>Full explanation</summary><div>${more}</div></details>`;
@@ -1706,19 +1722,39 @@ JS = """
     if (Math.abs(dx) > 40) step(dx < 0 ? 1 : -1); });
 
   // ---- the move list and its filter
+  // A note under one of your moves: the words recorded before it, then the moves drawn or named (a piece only held over a
+  // square is left out). Only what the recording holds: a move with nothing recorded gets no note.
+  function noteOf(d) {
+    if (!d) return '';
+    const r = d.rec || {}, said = r.quotes && r.quotes.length ? r.quotes.map(x => x.text) : (d.said || []);
+    const mv = (a) => (a || []).filter(x => x.how[0] !== 'hover').map(x => esc(x.san)).join(', ');
+    const own = mv(r.cands), their = mv(r.ideas);
+    return said.map(x => `<q>${esc(x.replace(/[,\\s]+$/, ''))}</q>`).join('')
+      + (own ? `<span>Looked at <b>${own}</b></span>` : '') + (their ? `<span>Their ideas <b>${their}</b></span>` : '');
+  }
   const list = document.createElement('div'); list.className = 'movelist';
   D.sans.forEach((s, i) => { if (i % 2 === 0) { const no = document.createElement('span'); no.className = 'no'; no.textContent = (i / 2 + 1) + '.'; list.append(no); }
     const b = document.createElement('button'); b.type = 'button'; b.dataset.pos = i + 1; b.textContent = s.replace(/^\\d+\\.+/, '');
+    if (i % 2) b.classList.add('bl');
     const d = D.dec[i]; if (d && d.costly) b.classList.add('costly');
     if (d && d.badge && d.badge !== 'routine') { const k = D.kinds[d.badge], t = document.createElement('span');
       t.className = 'tbadge sm ' + k[3]; t.textContent = k[0]; t.setAttribute('role', 'img'); t.setAttribute('aria-label', k[1]); t.title = k[1]; b.append(t); }
-    list.append(b); });
+    list.append(b);
+    const nt = noteOf(d); if (nt) { const n = document.createElement('button'); n.type = 'button'; n.className = 'mnote'; n.dataset.pos = i; n.innerHTML = nt;
+      n.setAttribute('aria-label', 'What was recorded before ' + s + '. Opens that decision.'); list.append(n); } });
   $('.c-moves').append(list);
+  const nb = $('#mnotes');
+  function setNotes(on, keep) { list.classList.toggle('notes', on); $('.ws').classList.toggle('wnotes', on); nb.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (keep) try { localStorage.setItem('tc-notes', on ? '1' : '0'); } catch (e) {}
+    const c = $('.movelist button.cur') || $('.movelist .mnote.on'); if (c && keep) c.scrollIntoView({ block: 'center' }); }
+  if ($('.mnote', list)) { nb.hidden = false; nb.onclick = () => setNotes(!list.classList.contains('notes'), true);
+    let was = null; try { was = localStorage.getItem('tc-notes'); } catch (e) {}
+    if (was === '1') setNotes(true, false); }
   // a move in the list shows the position after it; a decision is the position before, so the filter marks the move itself
   const mf = $('#mfilter');
   mf.innerHTML = FILTERS.map(f => `<option value='${f[0]}'>${f[1]}${f[0] === 'all' ? '' : ' (' + fset(f[0]).length + ')'}</option>`).join('');
   mf.onchange = () => { st.filter = mf.value; const hit = new Set(fset(st.filter).map(p => p + 1));
-    list.classList.toggle('filtered', st.filter !== 'all'); $$('button', list).forEach(b => b.classList.toggle('hit', st.filter !== 'all' && hit.has(+b.dataset.pos))); render(); };
+    list.classList.toggle('filtered', st.filter !== 'all'); $$('button:not(.mnote)', list).forEach(b => b.classList.toggle('hit', st.filter !== 'all' && hit.has(+b.dataset.pos))); render(); };
   // the full chart (Deep Analysis): a click opens the nearest move in Review
   const chart = $('.chartbox svg.timeline');
   if (chart) chart.addEventListener('click', (e) => {

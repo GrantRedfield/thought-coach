@@ -147,6 +147,15 @@ def test_a_cross_game_pattern_points_at_its_move():
     card = next(b for b in s["beats"] if b["kind"] == "pattern")
     assert card["ply"] == 7 and "4. d3 came right after a costly move" in card["body"]
     assert "Masters: 8% here against 4% overall" in card["body"] and "let the last move go" in card["body"]
+    # the headline says the habit itself, and the card opens on what happened at this move
+    assert card["title"] == "Right after a costly move, you make more costly moves"
+    assert card["body"].startswith("4. d3 cost 12% of your win chance.")
+    f2 = {"split": "clock", "bucket": "more", "key": "shown", "mine": 0.40, "base": 0.62, "n": 55, "masters": 0.6, "masters_all": 0.62, "worse": True, "text": "x"}
+    s2 = story.build(r, {"moves": []}, None, None, history={"share": {}, "note": {}, "split_moments": [{"ply": 7, "finding": f2}]})
+    c2 = next(b for b in s2["beats"] if b["kind"] == "pattern")
+    assert c2["title"] == "With time in hand, you record less of your thinking" and c2["body"].startswith("Nothing was drawn or said for 4. d3.")
+    assert "40% with time in hand (55 moves) against 62% across all your moves. Masters: 60% in the same situation against 62% overall." in c2["body"]
+    assert "stayed at 56%" in story._evline("56% → 56%") and "went from 58% to 44%" in story._evline("58% → 44%")
 
 
 def test_new_split_patterns_have_a_context_sentence():
@@ -241,3 +250,135 @@ def test_a_strong_move_the_player_found_is_green_and_the_engines_other_choice_is
     assert "strong move you found" in key and "engine&#x27;s first choice" in key and "engine&#x27;s best" not in key
     arrows, key = turning({})  # nothing strong among his own moves: the engine's best is the green one, as before
     assert arrows[("e7", "g7")] == story.GREEN and arrows[("e5", "g4")] == story.BLUE and "engine&#x27;s best" in key
+
+
+def test_a_card_whose_win_chance_fell_names_the_move_the_green_arrow_shows():
+    import chess
+
+    from thoughtcoach import story
+
+    fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
+    best = [chess.G1, chess.F3, story.GREEN]
+    card = {"fen": fen, "arrows": [[chess.F1, chess.C4, story.DARK_BLUE], best]}
+    assert "<b>The engine's best</b> was Nf3" in story._best_line(card, "2. Bc4 took 56 seconds.")
+    assert story._best_line(card, "Only Nf3 held.") == ""   # the card's words already name it
+    marked = {"fen": fen, "arrows": [[chess.G1, chess.F3, story.GREEN_DRAWN]]}
+    assert "already marked</b>: Nf3" in story._best_line(marked, "")
+    assert story._best_line({"fen": fen, "arrows": [[chess.G8, chess.F6, story.GREEN]]}, "") == ""   # not the mover's piece
+
+
+def test_a_pattern_card_is_about_move_quality_and_says_how_sure_it_is():
+    from thoughtcoach import splits
+    moves = [move(3, "Bc4", 0.30), move(4, "d3", 0.12)]
+    r = report(moves, {"missed_candidate": {"wp_lost": 0.42}})
+    f = {"split": "clock", "bucket": "more", "key": "quality", "worse": True, "k": 12, "n": 60, "rest_k": 40, "rest_n": 480,
+         "mine": 0.20, "base": 0.083, "p": 0.004, "clear": True, "quick": (10, 12, 0.60)}
+    s = story.build(r, {"moves": []}, None, None, history={"share": {}, "note": {}, "split_moments": [{"ply": 7, "finding": f}]})
+    card = next(b for b in s["beats"] if b["kind"] == "pattern")
+    assert card["title"] == "With time in hand, your moves cost more"
+    assert card["body"].startswith("4. d3 cost 12% of your win chance.")
+    assert "12 of your 60 moves with time in hand cost 10% or more of your win chance (20%)" in card["body"]
+    assert "For your other moves it is 40 of 480 (8%). That is a clear difference." in card["body"]
+    # most moves are faster than the average move, so the costly ones are compared with the other moves there
+    assert "10 were played faster than your average move (83%, against 60% of your other moves there): they were the quick ones" in card["body"]
+    # the test behind "unlikely to be chance": the same rates on few moves are not enough, on many they are
+    assert splits._two_rates_p(2, 10, 8, 80) > 0.05 > splits._two_rates_p(20, 100, 80, 800)
+    assert {"critical", "threat"} <= splits.QUALITY_SKIP   # harder positions by definition, not situations
+
+
+def test_the_focus_suggests_talking_or_arrows_when_one_was_barely_used():
+    """Enough was recorded to judge the game, but one way of showing the thinking was hardly used: the focus keeps its
+    finding and adds one sentence. Talking is only suggested with voice on."""
+    moves = [move(p, "a3", 0.0) for p in range(3, 27, 2)] + [move(27, "Bc4", 0.30)]
+    r = report(moves, {"missed_candidate": {"wp_lost": 0.30}})
+    r["summary"]["moves_with_thoughts"] = 8
+    arrow, word = {"kind": "candidate", "source": "arrow"}, {"kind": "candidate", "source": "voice", "utterance": "knight f3"}
+    drew = {"windows": [{"ply": 2 * n - 1, "shapes": [arrow]} for n in range(3, 19, 2)]}          # arrows on 8 of 13 moves, no words
+    r["voice"] = "on"
+    f = story.build(r, {"moves": []}, drew, None)["focus"]
+    assert f["key"] == "candidates" and "Voice was on" in f["habit"] and "only 0 of your 13 moves" in f["habit"]
+    r["voice"] = "off"
+    f = story.build(r, {"moves": []}, drew, None)["focus"]
+    assert "record_tip" not in f and "Voice" not in f["habit"]                             # voice off: talking isn't suggested
+    spoke = {"windows": [{"ply": 2 * n - 1, "shapes": [word] + ([arrow] if n == 3 else [])} for n in range(3, 19, 2)]}
+    r["voice"] = "on"
+    f = story.build(r, {"moves": []}, spoke, None)["focus"]
+    assert "Arrows were drawn on only 1 of your 13 moves" in f["habit"]
+    r["summary"]["moves_with_thoughts"], r["voice"] = 2, "off"                             # too little in all, voice off: arrows only
+    f = story.build(r, {"moves": []}, None, None)["focus"]
+    assert f["key"] == "input" and "sentence" not in f["habit"] and "arrow" in f["habit"]
+
+
+def test_swindled_games_say_where_the_win_went_and_what_they_share():
+    """A game you were clearly winning and didn't win: the move that gave it back, how fast it was played and what the
+    clocks said; and with three such games, what they have in common. Counts only."""
+    from thoughtcoach import swindled
+
+    def game(back_at, spent, clock=200.0, opp=400.0):
+        ms = []
+        for n in range(1, 46):
+            wp = 0.5 if n < 10 else 0.9
+            loss = 0.6 if n == back_at else 0.0
+            before = wp if n <= back_at else 0.3
+            ms.append({"ply": 2 * n - 1, "move_number": n, "move_san": "Qh5", "wp_before": before, "wp_after": before - loss, "wp_loss": loss,
+                       "time_spent": spent if n == back_at else 12, "clock_before": clock, "opp_clock": opp})
+        return {"analysis": {"moves": ms}, "report": {"game": {"result": "0-1", "my_color": "white"}}}
+
+    g = game(27, 3)
+    gb = swindled.giveback(g["analysis"], g["report"]["game"])
+    assert gb["move_number"] == 27 and gb["time"] == 3 and gb["usual"] == 12 and gb["peak"] == 0.9
+    won = game(27, 3); won["report"]["game"]["result"] = "1-0"
+    assert swindled.giveback(won["analysis"], won["report"]["game"]) is None        # a win is not a swindle against you
+    assert swindled.across([g, game(35, 2)]) is None                                # two games are not a pattern
+    s = swindled.across([g, game(35, 2), game(40, 30, clock=500.0), won])
+    assert (s["n"], s["games"], s["fast"], s["timed"], s["behind"], s["from"], s["to"]) == (3, 4, 2, 3, 2, 27, 40)
+    text = swindled.sentence(s)
+    assert "In 3 of your 4 games" in text and "quicker than your usual in 2 of 3" in text and "less time than your opponent in 2 of 3" in text
+    assert "between moves 27 and 40" in text
+
+
+def test_a_card_after_what_would_you_play_shows_the_best_move():
+    """The question is "what would you play here?": the next card's board has the engine's best move on it (and the
+    move played), even when the card is about something else, such as their threat."""
+    import inspect
+    from thoughtcoach import story
+    src = inspect.getsource(story.build)
+    assert "_arrow(board, best, GREEN)" in src and "tries[:MAX_TRIES]" in src
+    assert '"try_best"' in src and "try_best" in inspect.getsource(story.render)   # and in words, where a board can't show it
+
+
+def test_a_threat_your_move_removed_is_not_called_left_on_the_board():
+    """Their rook threatened to take yours; you took their rook. That threat is gone, whatever the move cost."""
+    from thoughtcoach.story import threat_gone
+    fen = "8/p3k1pp/1p2P3/1P2KP2/P1Rr4/2p3P1/2n4P/8 w - - 0 50"
+    assert threat_gone({"fen": fen, "move_san": "Rxd4", "q3": {"threat_san": "Rxc4"}}) is True
+    assert threat_gone({"fen": fen, "move_san": "h3", "q3": {"threat_san": "Rxc4"}}) is False     # the rook can still be taken
+    assert threat_gone({"fen": fen, "move_san": "Rxc3", "q3": {"threat_san": "Rxc4"}}) is True    # the rook has moved away
+    assert threat_gone({"fen": fen, "move_san": "h3", "q3": {}}) is False
+
+
+def test_a_won_game_says_what_worked_and_keeps_real_mistakes_as_the_focus():
+    """A win: what went right is counted and kept. With no real mistake it IS the focus ("Keep doing this"); with one,
+    the mistake stays the focus and what worked is said beside it. A loss is unchanged."""
+    from thoughtcoach import story
+
+    def ctx(result, losses):
+        ms = [{"ply": 2 * n - 1, "move_number": n, "move_san": "Nf3", "fen": chess.STARTING_FEN, "wp_before": 0.6, "wp_after": 0.6 - losses.get(n, 0),
+               "wp_loss": losses.get(n, 0), "mistake": losses.get(n, 0) >= 0.05, "gap": "missed_candidate" if losses.get(n) else None,
+               "clock_before": 300, "drawn_candidates": [], "q1": {}, "q3": {}, "q4": {}} for n in range(1, 21)]
+        r = {"game": {"my_color": "white", "result": result, "id": "g"}, "thresholds": {"time_trouble": 30, "mistake": 0.05}, "moves": ms,
+             "summary": {"by_gap": {"missed_candidate": {"wp_lost": sum(losses.values())}}, "q3_real_threats": 10, "q3_handled": 9,
+                         "moves_with_thoughts": 20}, "insights": [], "voice": "off"}
+        return story.Ctx(r, {"moves": []}, None, None)
+
+    f = story.focus(ctx("1-0", {}))
+    assert f["key"] == "keep" and f["title"] == "Keep doing this: you dealt with their threats" and f["tag"] == "What worked"
+    assert "You answered 9 of their 10 real threats" in f["why"] and f["habit"].startswith("Keep asking what your opponent wants")
+    f = story.focus(ctx("1-0", {12: 0.2}))
+    assert f["key"] != "keep" and f["worked"]["title"] == "You dealt with their threats"   # the mistake is the focus, the strength is kept
+    f = story.focus(ctx("1-0", {12: 0.04}))
+    assert f["key"] == "keep"                                                               # a small slip isn't a true mistake
+    f = story.focus(ctx("0-1", {}))
+    assert f["key"] != "keep" and "worked" not in f                                         # a loss: as before
+    src = __import__("inspect").getsource(story.render)
+    assert "What worked, keep it:" in src

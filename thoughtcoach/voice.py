@@ -23,6 +23,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from .progress import report as report_progress
+
 PIECES = {"king": "K", "queen": "Q", "rook": "R", "bishop": "B", "knight": "N", "pawn": "P"}
 TAGS = ["candidate", "opponent_idea", "weakness", "worst_piece", "other"]
 
@@ -121,7 +123,8 @@ def transcribe(recording: dict, model_size: str = "small.en", device: str = "cpu
     model = WhisperModel(model_size, device=device, compute_type="int8" if device == "cpu" else "float16")
     words, segments, unreadable, repaired = [], [], 0, 0
     with tempfile.TemporaryDirectory() as tmp:
-        for start_t, path in audio_files(recording, Path(tmp)):
+        files = list(audio_files(recording, Path(tmp)))
+        for n_file, (start_t, path) in enumerate(files):
             got = load_audio(path)
             if got is None:  # a piece that can't be opened is left out: the rest of the review doesn't wait on it
                 unreadable += 1
@@ -130,7 +133,7 @@ def transcribe(recording: dict, model_size: str = "small.en", device: str = "cpu
             sound, late_ms, mended = got
             start_t += late_ms
             repaired += mended
-            parts, _info = model.transcribe(
+            parts, info = model.transcribe(
                 sound, word_timestamps=True, vad_filter=True, initial_prompt=WHISPER_PROMPT,
                 language="en",
             )
@@ -148,6 +151,10 @@ def transcribe(recording: dict, model_size: str = "small.en", device: str = "cpu
                         "words": seg_words,
                     }
                 )
+                # for the live page: the words so far, and how far through the audio this is (the model works
+                # through the recording in order, so the share heard is the share of the step that is done)
+                through = min(1.0, part.end / info.duration) if getattr(info, "duration", 0) else 0.0
+                report_progress("voice", words=len(words), voice_frac=round((n_file + through) / len(files), 3))
     return {"model": model_size, "words": words, "segments": segments, "unreadable": unreadable, "repaired": repaired}
 
 
@@ -438,7 +445,12 @@ def voice_events(
     use_llm = bool(llm_model) and ollama_available(llm_url)
     cache = {} if cache is None else cache
     events = []
-    for utt in utterances(transcript):
+    said = utterances(transcript)
+    total, done = sum(len(u["text"].split()) for u in said), 0
+    for utt in said:
+        # for the live page: how many of the words have been gone through (counted before this sentence is read)
+        report_progress("tagging", tag_words=done, tag_total=total, tag_frac=round(done / total, 3) if total else 1.0)
+        done += len(utt["text"].split())
         mentions = find_mentions(utt["text"])
         if not mentions:
             continue
@@ -462,6 +474,7 @@ def voice_events(
                     **mention,
                 }
             )
+    report_progress("tagging", tag_words=total, tag_total=total, tag_frac=1.0)
     return events
 
 

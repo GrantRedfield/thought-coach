@@ -111,17 +111,75 @@ def _how(sources: set) -> str:
 FORCING = re.compile(r"[x+#]")  # a capture, check or mate in the move's SAN
 
 
+def _arrows(window: dict | None) -> list[dict]:
+    """Your arrows for moves on one decision (your candidates and their ideas), in the order drawn."""
+    return sorted((s for s in (window or {}).get("shapes", [])
+                   if s["kind"] in ("candidate", "opponent_idea") and s.get("source", "arrow") == "arrow"
+                   and s.get("drawn_s") is not None and s["from"] and s["to"]), key=lambda s: s["drawn_s"])
+
+
+def passes(window: dict | None) -> list[list[dict]]:
+    """One decision's arrows split into passes: a new pass starts with the first arrow drawn after the board was
+    cleared of the ones before it. (Most arrows are cleared within a second or two, so most passes are one arrow.)
+    Your own arrows that are not moves are left out, as everywhere in the order."""
+    out, clear_at = [], None
+    for s in _arrows(window):
+        if s["kind"] == "candidate" and not s.get("legal"):
+            continue
+        if not out or (clear_at is not None and clear_at <= s["drawn_s"]):
+            out.append([])
+            clear_at = float("-inf")
+        out[-1].append(s)
+        gone = None if s.get("on_board_s") is None else s["drawn_s"] + s["on_board_s"]  # None: still there at the move
+        clear_at = None if gone is None or clear_at is None else max(clear_at, gone)
+    return out
+
+
+def _pass_counts(window: dict | None) -> dict:
+    ps = passes(window)
+    return {"passes": len(ps), "their_starts": sum(p[0]["kind"] == "opponent_idea" for p in ps)}
+
+
+def starts(order: dict | None) -> tuple[int, int] | None:
+    """(passes that started with their idea, passes) on one decision: every pass counts, not only the first. None
+    unless you drew both a move of your own and one of theirs. (A review saved before passes were counted, and not yet
+    brought up to date by repass, counts as one pass: its first arrow.)"""
+    if not order or order.get("threat_first") is None:
+        return None
+    if order.get("passes"):
+        return order["their_starts"], order["passes"]
+    return int(bool(order["threat_first"])), 1
+
+
+def their_led(order: dict | None) -> bool | None:
+    """One decision as a whole: at least half its passes started with their idea. None as for starts()."""
+    s = starts(order)
+    return None if s is None else 2 * s[0] >= s[1]
+
+
+def repass(report: dict, thinking: dict | None) -> int:
+    """Bring a saved report up to counting every pass, from the saved arrows (no engine work). Returns how many
+    decisions were brought up to date; a report that already has them is left as it is."""
+    windows = {w["ply"]: w for w in (thinking or {}).get("windows", [])}
+    n = 0
+    for m in report.get("moves", []):
+        o = m.get("order")
+        if o and "passes" not in o and m["ply"] in windows:
+            o.update(_pass_counts(windows[m["ply"]]))
+            n += 1
+    return n
+
+
 def move_order(window: dict | None, drawn_list: list[dict], played_uci: str) -> dict | None:
     """The order you drew things in, for one move (arrows only: speech timing is too loose to order by).
     first: the move you drew first; ideas: how many different legal moves you drew; theirs: how many different legal
     moves of theirs you drew; threat_first: their idea drawn
-    before your first candidate (None unless you drew both); first_forcing: your first candidate was a check or
+    before your first candidate (None unless you drew both); passes, their_starts: how many passes you made (see
+    passes()) and how many of them started with their idea, which is what "their idea first" is counted from; first_forcing: your first candidate was a check or
     capture; forcing_drawn: any forcing candidate; returned: you drew your first idea, moved on to another, and came
     back to it; first_played: you played your first idea; best_rank: where the first good move (within the engine's
     margin of the best) came among your candidates, 1 = first; best_s: when it was drawn (s after their move)."""
-    shapes = sorted((s for s in (window or {}).get("shapes", [])
-                     if s["kind"] in ("candidate", "opponent_idea") and s.get("source", "arrow") == "arrow"
-                     and s.get("drawn_s") is not None and s["from"] and s["to"]), key=lambda s: s["drawn_s"])
+    shapes = _arrows(window)
     cand = [s for s in shapes if s["kind"] == "candidate" and s.get("legal")]
     if not cand:
         return None
@@ -136,7 +194,7 @@ def move_order(window: dict | None, drawn_list: list[dict], played_uci: str) -> 
     forcing = [k for k in distinct if FORCING.search(san(k))]
     theirs = len({(s["from"], s["to"]) for s in ideas if s.get("legal")})
     return {"first": san(first), "ideas": len(distinct), "theirs": theirs,
-            "threat_first": (ideas[0]["drawn_s"] <= cand[0]["drawn_s"]) if ideas else None,
+            "threat_first": (ideas[0]["drawn_s"] <= cand[0]["drawn_s"]) if ideas else None, **_pass_counts(window),
             "first_forcing": first in forcing, "forcing_drawn": bool(forcing),
             "returned": returned, "first_played": first == played_uci,
             "best_rank": good[0] + 1 if good else None,
