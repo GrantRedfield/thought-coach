@@ -66,6 +66,8 @@
   .hero .row .btn { padding:12px 20px; }
   .hero .alt { margin:12px 0 0; font-size:14.5px; color:var(--fg2); } .hero .alt a { color:var(--accent); font-weight:600; }
   .hero .trustline { color:var(--muted); font-size:13.5px; margin:16px 0 0; letter-spacing:.02em; }
+  .hero .tally { color:var(--fg2); font-size:14px; line-height:1.5; margin:14px 0 0; max-width:46ch; }
+  .hero .tally b { color:var(--fg); font-weight:700; font-variant-numeric:tabular-nums; }
   .hero .freebadge { display:inline-flex; align-items:center; gap:9px; margin:0 0 18px; padding:7px 14px; border-radius:999px;
     border:1px solid color-mix(in srgb, var(--accent) 55%, var(--line)); background:color-mix(in srgb, var(--accent) 11%, transparent);
     color:var(--fg); font-weight:700; font-size:14.5px; letter-spacing:.01em; text-decoration:none; }
@@ -367,6 +369,8 @@
       </div>
       <p class="alt">No install needed for puzzles. Or <a href="/sample/">see a sample review</a>.</p>
       <p class="trustline">Nothing shown during the game</p>
+      <p class="tally" id="tally" hidden><b id="tally-w"></b> words and <b id="tally-a"></b> arrows of thinking recorded
+        so far, across <span id="tally-g"></span> games by masters and players here.</p>
       <ol class="hsteps" aria-label="How it works">
         <li><b>Play</b><span>Draw your candidate moves and their threats as arrows. Talk if you like.</span></li>
         <li><b>Review</b><span>Minutes later: the moments that mattered, and what your thinking did at each.</span></li>
@@ -440,6 +444,12 @@ try { const h = document.referrer ? new URL(document.referrer).hostname : '';
   if (h !== location.hostname) ev('src_' + (!h ? 'direct' : /google\.|bing\.|duckduckgo|yahoo\.|ecosia|brave\./.test(h) ? 'search' : /lichess/.test(h) ? 'lichess'
     : /reddit/.test(h) ? 'reddit' : /youtube|youtu\.be/.test(h) ? 'youtube' : /twitter|x\.com|t\.co$|facebook|discord|bsky|mastodon|twitch/.test(h) ? 'social' : 'other')); } catch (e) {}
 document.addEventListener('click', (e) => { const a = e.target.closest('[data-ev]'); if (a) ev(a.dataset.ev); });
+fetch('/api/totals').then((r) => r.json()).then((t) => {
+  if (!t || !t.ok) return;
+  const n = (x) => Number(x).toLocaleString('en-US'), set = (id, x) => { document.getElementById(id).textContent = n(x); };
+  set('tally-w', t.words); set('tally-a', t.arrows); set('tally-g', t.games);
+  document.getElementById('tally').hidden = false;
+}).catch(() => {});
 fetch('/api/me').then((r) => r.json()).then((me) => {
   if (!me.signed_in) return;
   // Coming back to thoughtcoach.org signed in: straight to your games (but not when you clicked "home" on the site).

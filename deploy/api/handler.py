@@ -2152,6 +2152,40 @@ def set_admins(event: dict) -> dict:
     return reply(200, {"admins": now}, cors=False)
 
 
+TOTALS_KEY, MASTER_TOTALS_KEY = "totals/site.json", "totals/masters.json"
+TOTALS_FRESH_S = 3600
+MIN_PEOPLE = 10   # the privacy page: no figure is published for a group of fewer than 10 players
+
+
+def totals(now: float | None = None) -> dict:
+    """GET /api/totals, for the front page: arrows drawn and words said in every reviewed game, as plain counts.
+    Players whose sharing switch is off are left out, the masters' recorded games are added (one file of counts, written
+    when the master games are counted), and nothing is given for fewer than MIN_PEOPLE people. Added up at most once an
+    hour: the sum is kept in the data bucket."""
+    now = now or time.time()
+    public = {"Content-Type": "application/json", "Cache-Control": "public, max-age=600", **CORS}
+    kept = _get_json(DATA, TOTALS_KEY)
+    if not kept or now - (kept.get("at") or 0) > TOTALS_FRESH_S:
+        num = lambda d, k: max(0, int((d or {}).get(k) or 0))  # noqa: E731
+        masters = _get_json(DATA, MASTER_TOTALS_KEY) or {}
+        kept = {"at": round(now), "people": num(masters, "people"), "games": num(masters, "games"),
+                "arrows": num(masters, "arrows"), "words": num(masters, "words")}
+        for o in _list(DATA, "users/"):
+            user = _get_json(DATA, o["Key"]) or {}
+            if not user.get("id") or user.get("puzzles", True) is False:
+                continue  # switched off: left out of every pooled figure
+            mine = _get_json(DATA, f"data/{user['id']}/totals.json")
+            if mine and num(mine, "games"):
+                kept["people"] += 1
+                for k in ("games", "arrows", "words"):
+                    kept[k] += num(mine, k)
+        _put_json(DATA, TOTALS_KEY, kept)
+    if kept.get("people", 0) < MIN_PEOPLE:
+        return {"statusCode": 200, "headers": public, "body": json.dumps({"ok": False})}
+    return {"statusCode": 200, "headers": public,
+            "body": json.dumps({"ok": True, **{k: kept[k] for k in ("games", "arrows", "words")}})}
+
+
 # The admin page's look and its small script (tabs, finding a row, showing games by state). Without the script every
 # section is shown one under the other, as the page used to be.
 ADMIN_CSS = """
@@ -2849,6 +2883,8 @@ def handler(event: dict, context) -> dict:
             return admin(event)
         if path == "/api/me":
             return me(event)
+        if path == "/api/totals":
+            return totals()
         if path == "/api/home":
             return home(event)
         if path == "/api/logout":

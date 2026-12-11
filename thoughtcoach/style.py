@@ -382,15 +382,29 @@ def talk_profile(games: list[dict]) -> dict | None:
 
 
 def trail(games: list[dict], last: int = 10) -> list[dict]:
-    """Your recent games on the map (oldest first): each with enough moves on both axes."""
-    out = []
+    """Your recent games on the map (oldest first), one dot each where a game has enough decisions on both axes.
+    Games with too few are put together with the ones after them until there are enough, so a player who records a
+    little in each game still gets a path: such a dot carries every game in it ("ids", "games"), and is named after
+    the newest. Thin games left over at the end join the last dot, so the latest dot is never games out of date."""
+    out, held = [], []
+
+    def dot(group: list[tuple]) -> dict:
+        (bk, bn), (tk, tn) = ([sum(c[ax][i] for _, c in group) for i in (0, 1)] for ax in ("breadth", "their_first"))
+        return {"id": group[-1][0], "ids": [gid for gid, _ in group], "games": len(group), "n": bn,
+                "counts": {"breadth": (bk, bn), "their_first": (tk, tn)},
+                "breadth": round(bk / bn, 3), "their_first": round(tk / tn, 3)}
+
     for g in games:
         c = counts(g["report"])
-        if c["breadth"][1] >= MIN_GAME and c["their_first"][1] >= MIN_GAME:
-            out.append({"id": g.get("id") or (g["report"].get("game") or {}).get("id"),
-                        "breadth": round(c["breadth"][0] / c["breadth"][1], 3),
-                        "their_first": round(c["their_first"][0] / c["their_first"][1], 3)})
-    return out[-last:]
+        if not (c["breadth"][1] or c["their_first"][1]):
+            continue  # nothing recorded that the map can read: not part of any dot
+        held.append((g.get("id") or (g["report"].get("game") or {}).get("id"), c))
+        if all(sum(x[ax][1] for _, x in held) >= MIN_GAME for ax in ("breadth", "their_first")):
+            out.append(held)
+            held = []
+    if held and out:
+        out[-1] = out[-1] + held
+    return [dot(group) for group in out[-last:]]
 
 
 CORNER_OF = {(True, True): "sv", (True, False): "cr", (False, True): "gu", (False, False): "hu"}

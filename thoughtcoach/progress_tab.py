@@ -345,6 +345,8 @@ def style_trail(games: list[dict], rows: list[dict] | None = None) -> str:
     for i, (t, (x, y)) in enumerate(zip(trail, pts)):
         r = by_row.get(t["id"]) or {}
         tip = " · ".join(str(v) for v in (r.get("date"), f"vs {r['opp']}" if r.get("opp") else None) if v) or "Game"
+        if t.get("games", 1) > 1:  # several games with little recorded in each, placed together
+            tip = f"{t['games']} games together" + (f", up to {r['date']}" if r.get("date") else "")
         latest = i == len(trail) - 1
         dots.append(f"<a class='pmd{' latest @LATEST@' if latest else ''}' href='{_e(game_url(t['id']))}' title='{_e(tip)}' "
                     f"aria-label='{_e(tip)}' style='left:{x:.1f}%;top:{y:.1f}%;opacity:{0.35 + 0.65 * (i + 1) / len(trail):.2f}'></a>")
@@ -366,28 +368,32 @@ def style_trail(games: list[dict], rows: list[dict] | None = None) -> str:
     veil = f"<i class='pmveil' style='left:{mx0:.1f}%;top:{my0:.1f}%;width:{mx1 - mx0:.1f}%;height:{my1 - my0:.1f}%'><span>Masters</span></i>"
     last = trail[-1]
     now = style.corner(last["breadth"], last["their_first"])
+    ids = [i for t in trail for i in t.get("ids") or [t["id"]]]
+    pooled = any(t.get("games", 1) > 1 for t in trail)
+    latest_words = f"latest {last['games']} games" if last.get("games", 1) > 1 else "latest game"
     if name and settled:
         same = now[0] == name[0]
-        head = (f"Your usual: <b style='color:{STYLE_COLOR[name[1]]}'>{name[0]}</b>. Your latest game: "
+        head = (f"Your usual: <b style='color:{STYLE_COLOR[name[1]]}'>{name[0]}</b>. Your {latest_words}: "
                 + ("the same." if same else f"<b style='color:{STYLE_COLOR[now[1]]}'>{now[0]}</b>."))
     else:
-        head = (f"Your latest game: <b style='color:{STYLE_COLOR[now[1]]}'>{now[0]}</b>. Your usual isn't settled yet"
+        head = (f"Your {latest_words}: <b style='color:{STYLE_COLOR[now[1]]}'>{now[0]}</b>. Your usual isn't settled yet"
                 f" (it takes {style.MIN_MOVES} recorded decisions over {style.MIN_GAMES} games).")
-    shift = _shift(games, [t["id"] for t in trail]) or ["No clear shift between your recent games and the ones before."
+    shift = _shift(games, ids) or ["No clear shift between your recent games and the ones before."
                                                         if len(trail) > RECENT else ""]
-    n = sum(style.counts(g["report"])["breadth"][1] for g in games if g["id"] in {t["id"] for t in trail})
+    n = sum(style.counts(g["report"])["breadth"][1] for g in games if g["id"] in set(ids))
     usual_key = "<span><i class='k usual'></i>your usual</span>" if usual and not put.get("usual") else ""
-    latest_key = "" if put.get("latest") else "<span><i class='k latest'></i>latest game</span>"
+    latest_key = "" if put.get("latest") else f"<span><i class='k latest'></i>{latest_words}</span>"
     return (f"<section class='pmapw'><h2>Your style map over time <small>beta</small></h2>"
-            f"<div class='pmap' style='--cx:{cx:.1f}%;--cy:{cy:.1f}%' role='img' aria-label='Your last {len(trail)} games on the thinking-style map'>"
+            f"<div class='pmap' style='--cx:{cx:.1f}%;--cy:{cy:.1f}%' role='img' aria-label='Your last {len(ids)} games on the thinking-style map'>"
             f"{quads}<i class='pml v' style='left:{cx:.1f}%'></i><i class='pml h' style='top:{cy:.1f}%'></i>{band}{line}{usual}{''.join(dots)}{veil}</div>"
             f"<p class='pmaxis'><span>&larr; Focused</span><span class='t'>how wide you look</span><span>Explorer &rarr;</span></p>"
             f"<p class='pmkey'>{latest_key}<span><i class='k'></i>earlier games, oldest faintest</span>"
             f"{usual_key}</p>"
             f"<p class='pms'>{head} {' '.join(_e(s) for s in shift if s)}</p>"
             f"<p class='pms muted'><span class='ax'>Up is their idea first, down is your own moves first. </span>Moving on this map is a change, "
-            f"not an improvement: no corner is better.</p>"
-            f"{ui.evidence(n, f'recorded decisions in {len(trail)} games')}</section>")
+            f"not an improvement: no corner is better."
+            + (" A dot can be several games: games with few recorded decisions are placed together." if pooled else "") + "</p>"
+            f"{ui.evidence(n, f'recorded decisions in {len(ids)} games')}</section>")
 
 
 # ---------------------------------------------------------------- streaks and milestones

@@ -185,3 +185,21 @@ def test_noticed_card_and_list():
     assert "What happened" in card and "u-ev" in card  # labelled as an observation, with what it rests on
     assert "What we&#x27;ve noticed" in sec or "What we've noticed" in sec
     assert "<summary>One slip tends to bring another</summary>" in sec and "Why." in sec
+
+
+def test_thin_games_are_placed_together_on_the_style_map():
+    """A game with too few recorded decisions joins the ones after it until there are enough for one dot; thin games
+    left at the end join the last dot, so the latest dot is never out of date; a full game stays a dot of its own."""
+    from thoughtcoach import style
+
+    thin = [_game(f"t{i}", decisions=2, wide=1, their=1) for i in range(7)]     # 2 decisions each: 3 games to a dot
+    full = _game("f0", decisions=20, wide=15, their=4)
+    trail = style.trail(thin[:3] + [full] + thin[3:])
+    assert [t["ids"] for t in trail] == [["t0", "t1", "t2"], ["f0"], ["t3", "t4", "t5", "t6"]]
+    assert trail[0]["id"] == "t2" and trail[0]["games"] == 3 and trail[0]["breadth"] == 0.5 and trail[1]["games"] == 1
+    assert style.trail(thin[:2]) == []                                         # never enough: no dot
+    assert style.trail([_game("none"), full])[0]["ids"] == ["f0"]              # nothing recorded: in no dot
+    page = pt.style_trail(thin[:3] + [full] + thin[3:])
+    assert page.count("class='pmd") == 3 and "Your latest 4 games" in page and "3 games together" in page
+    assert "A dot can be several games" in page and "recorded decisions in 8 games" in page
+    assert "A dot can be several games" not in pt.style_trail([full, full])

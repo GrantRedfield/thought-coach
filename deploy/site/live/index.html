@@ -20,7 +20,9 @@
   .res { display:inline-block; font-size:13px; font-weight:800; padding:3px 10px; border-radius:20px; color:#fff; background:var(--glow); vertical-align:middle; margin-left:6px; }
   .diff { font-weight:700; } .diff.up { color:var(--good); } .diff.down { color:var(--warn); }
 
-  .eta { display:flex; align-items:baseline; gap:12px; margin:6px 0 10px; }
+  .eta { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 12px; margin:6px 0 10px; }
+  /* the note keeps its line whether or not it shows, so nothing moves when a step runs long */
+  .eta small { flex-basis:100%; font-size:13px; line-height:1.3; color:var(--fg2); white-space:nowrap; } .eta small.off { visibility:hidden; }
   .eta b { font-size:44px; font-variant-numeric:tabular-nums; line-height:1; white-space:nowrap; }
   .eta span { color:var(--fg2); }
   /* Progress: one track for the whole review, and under it a chip per step. The chips are all one width, wide enough for
@@ -110,7 +112,7 @@
     body:not(.done):not(.error) .hero .eyebrow { margin:0; } body:not(.done):not(.error) .hero h1 { font-size:24px; margin:0; }
     body:not(.done):not(.error) .hero .sub { margin:0; font-size:14px; } body:not(.done):not(.error) .hero .sub:empty { display:none; }
     body:not(.done):not(.error) .hero .progress-only { grid-column:2; grid-row:1 / span 3; display:grid; grid-template-columns:auto minmax(0, 1fr); align-items:center; gap:4px 18px; }
-    body:not(.done):not(.error) .eta { margin:0; } body:not(.done):not(.error) .eta b { font-size:32px; }
+    body:not(.done):not(.error) .eta { margin:0; width:236px; } body:not(.done):not(.error) .eta b { font-size:32px; }
     body:not(.done):not(.error) .now { grid-column:1 / -1; margin:0; font-size:14.5px; } body:not(.done):not(.error) #maint, body:not(.done):not(.error) #queue-note, body:not(.done):not(.error) .mile, body:not(.done):not(.error) .bg { grid-column:1 / -1; margin:0; }
     body:not(.done):not(.error) .rfl { grid-area:rfl; margin-top:0; } body:not(.done):not(.error) .spotp { grid-area:spot; padding:14px 18px; }
     body:not(.done):not(.error) .curve { grid-area:curve; padding:14px 18px; } body:not(.done):not(.error) .feed { grid-area:feed; padding:14px 18px; }
@@ -194,7 +196,7 @@
       <h1 id="title">Your game</h1>
       <p class="sub" id="sub">&nbsp;</p>
       <div class="progress-only">
-        <div class="eta"><b id="eta">—</b><span id="eta-label">getting started</span></div>
+        <div class="eta"><b id="eta">—</b><span id="eta-label">getting started</span><small id="eta-over" class="off">this step is taking longer than usual</small></div>
         <div class="bar" id="bar" role="img" aria-label="Progress, step by step"></div>
         <p class="now"><span class="knight" aria-hidden="true">&#9822;</span><span id="now">Starting…</span></p>
         <p class="mile" id="mile" aria-live="polite"></p>
@@ -807,7 +809,8 @@
     if (stepLeft !== null) { stepLeft = Math.max(0, stepLeft - 1); const nx = stepNext && (STAGES.find(([k]) => k === stepNext) || [, ''])[1];
       $('mile').innerHTML = `Step ${stepN[0]} of ${stepN[1]}` + (overNow || stepLeft < 3 ? ' · <b>nearly done</b>' : ` · <b>~${fmt(stepLeft)}</b> to go`)
         + (nx ? ` · next: ${esc(nx.charAt(0).toLowerCase() + nx.slice(1))}` : ' · the last step'); }
-    $('eta-label').textContent = overNow ? 'left · this step is taking longer than usual' : 'left';
+    $('eta-label').textContent = 'left';
+    $('eta-over').classList.toggle('off', !overNow);
     tip();
   }, 1000);
 

@@ -88,6 +88,18 @@ def _publish(s3, data: str, site: str, user: str, gid: str, out: Path, games: Pa
             s3.upload_file(str(path), data, f"data/{user}/{gid}{suffix}")
 
 
+def _save_totals(s3, data: str, user: str, out: Path) -> None:
+    """How much thinking this player has recorded, for the site's running total (counts only). Written wherever the
+    home page is written; a count never stops a page."""
+    try:
+        from . import totals
+
+        s3.put_object(Bucket=data, Key=f"data/{user}/totals.json", Body=json.dumps(totals.of_player(out)).encode(),
+                      ContentType="application/json")
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+
+
 def _publish_home(s3, data: str, site: str, user: str, out: Path, games: Path) -> None:
     html = {"html": "text/html; charset=utf-8"}
     # The home page: every game reviewed so far, with the patterns across them. Fetch any review another server
@@ -102,6 +114,7 @@ def _publish_home(s3, data: str, site: str, user: str, out: Path, games: Path) -
     page = list_page(reviews, owner=user)
     s3.put_object(Bucket=site, Key=f"u/{user}/index.html", Body=page.encode("utf-8"), ContentType=html["html"],
                   CacheControl="no-cache")
+    _save_totals(s3, data, user, out)
 
 
 def _strip_audio(s3, data: str, user: str, gid: str, path: Path) -> None:
@@ -368,6 +381,7 @@ def pages_one(s3, data: str, site: str, user: str) -> int:
     reviews.status = {p.name.split(".")[0]: {"game_id": p.name.split(".")[0], "state": "done"} for p in out.glob("*.gaps.json")}
     s3.put_object(Bucket=site, Key=f"u/{user}/index.html", Body=list_page(reviews, owner=user).encode("utf-8"),
                   ContentType=page["ContentType"], CacheControl="no-cache")
+    _save_totals(s3, data, user, out)
     return done
 
 
